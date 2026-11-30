@@ -336,6 +336,7 @@ func (a *App) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	md.Status, md.uploadID = "ready", ""
 	a.wakeWorker(md.Kind)
+	a.notifyMedia(ctx, md.AlbumID, md.Uploader.ID, md.ID)
 	if err := a.withURL(ctx, md); err != nil {
 		a.serverError(w, r, err)
 		return

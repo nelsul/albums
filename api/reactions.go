@@ -92,9 +92,15 @@ func (a *App) setLike(w http.ResponseWriter, r *http.Request, like bool) {
 	if like {
 		q = `INSERT INTO media_likes (media_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`
 	}
-	if _, err := a.db.Exec(ctx, q, md.ID, me); err != nil {
+	tag, err := a.db.Exec(ctx, q, md.ID, me)
+	if err != nil {
 		a.serverError(w, r, err)
 		return
+	}
+	if like && tag.RowsAffected() > 0 {
+		a.notify(ctx, "like", md.Uploader.ID, me, md.AlbumID, &md.ID, nil)
+	} else if !like && tag.RowsAffected() > 0 {
+		a.unnotifyLike(ctx, me, md.ID)
 	}
 	var out likeState
 	if err := a.db.QueryRow(ctx, `SELECT count(*), coalesce(bool_or(user_id = $2), false) FROM media_likes WHERE media_id = $1`, md.ID, me).
@@ -204,6 +210,7 @@ func (a *App) handleAddComment(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, r, err)
 		return
 	}
+	a.notify(ctx, "comment", md.Uploader.ID, currentUser(ctx), md.AlbumID, &md.ID, &id)
 	writeJSON(w, 201, c)
 }
 

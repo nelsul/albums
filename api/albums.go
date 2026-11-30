@@ -28,6 +28,13 @@ type Album struct {
 	CreatedBy   string    `json:"created_by"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// The cover the owner chose (cover.go): CoverURL is signed; CoverMediaID is set when it's one of
+	// the album's photos. Both empty: the apps show the newest photo.
+	CoverURL     string  `json:"cover_url,omitempty"`
+	CoverMediaID *string `json:"cover_media_id"`
+
+	coverObject string // the bucket key to sign for CoverURL
+	coverKey    string // a photo of its own, to delete when replaced
 }
 
 // albumKinds are the kinds of event. Each has its own look and extras in the apps.
@@ -40,12 +47,20 @@ const (
 
 // albumCols selects an Album for the member m (joined as m).
 const albumCols = `a.id, a.kind, a.title, a.place, a.starts_on::text, a.ends_on::text, a.invite_code, m.role,
-	(SELECT count(*) FROM album_members x WHERE x.album_id = a.id), a.created_by, a.created_at, a.updated_at`
+	(SELECT count(*) FROM album_members x WHERE x.album_id = a.id), a.created_by, a.created_at, a.updated_at,
+	a.cover_media_id::text, a.cover_key,
+	coalesce((SELECT coalesce(nullif(c.display_key, ''), nullif(c.poster_key, ''), nullif(c.thumb_key, ''), c.preview_key)
+		FROM media c WHERE c.id = a.cover_media_id), '')`
 
 func scanAlbum(row pgx.Row) (Album, error) {
 	var al Album
+	var mediaKey string
 	err := row.Scan(&al.ID, &al.Kind, &al.Title, &al.Place, &al.StartsOn, &al.EndsOn, &al.InviteCode, &al.Role,
-		&al.MemberCount, &al.CreatedBy, &al.CreatedAt, &al.UpdatedAt)
+		&al.MemberCount, &al.CreatedBy, &al.CreatedAt, &al.UpdatedAt, &al.CoverMediaID, &al.coverKey, &mediaKey)
+	al.coverObject = al.coverKey
+	if al.coverObject == "" {
+		al.coverObject = mediaKey
+	}
 	return al, err
 }
 
@@ -61,7 +76,20 @@ func (a *App) loadAlbum(ctx context.Context, id, userID string) (*Album, error) 
 	if err != nil {
 		return nil, err
 	}
+	if err := a.signCover(ctx, &al); err != nil {
+		return nil, err
+	}
 	return &al, nil
+}
+
+// signCover fills CoverURL from the chosen cover's bucket key.
+func (a *App) signCover(ctx context.Context, al *Album) error {
+	if al.coverObject == "" {
+		return nil
+	}
+	u, err := a.store.GetURL(ctx, al.coverObject)
+	al.CoverURL = u
+	return err
 }
 
 // memberAlbum loads the album in the URL for the current user, or writes a 404.
@@ -107,6 +135,9 @@ func (a *App) handleListAlbums(w http.ResponseWriter, r *http.Request) {
 	out := []Album{}
 	for rows.Next() {
 		al, err := scanAlbum(rows)
+		if err == nil {
+			err = a.signCover(r.Context(), &al)
+		}
 		if err != nil {
 			a.serverError(w, r, err)
 			return
@@ -270,6 +301,7 @@ func (a *App) handleDeleteAlbum(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.removeObjects(ctx, items)
+	a.dropOldCover(r, al.coverKey)
 	w.WriteHeader(204)
 }
 
