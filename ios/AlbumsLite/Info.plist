@@ -33,6 +33,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Para salvar na sua galeria as fotos e vídeos dos álbuns, no original.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

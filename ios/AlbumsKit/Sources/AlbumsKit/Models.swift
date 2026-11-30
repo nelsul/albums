@@ -285,8 +285,33 @@ public struct Media: Codable, Hashable, Sendable, Identifiable {
 		// The original is decoded on the phone only as a last resort (HEIC originals are big).
 		return firstNonEmpty(displayURL, previewURL, url)
 	}
-	/// A quick picture to show under `fullURL` while it loads.
-	public var quickURL: String { firstNonEmpty(thumbURL, previewURL) }
+	/// A quick picture to show under `fullURL` while it loads: the phone's preview, with the photo's own
+	/// shape. Never the square thumbnail, which would stick out around a wide or tall photo.
+	public var quickURL: String { previewURL }
+	/// Can be saved to the phone: the original is in (`url` only comes with ready media).
+	public var canSave: Bool { !url.isEmpty }
+	/// The file name to save the original as: its own, else one made from the id and the type.
+	public var saveName: String {
+		let own = (originalName.split(separator: "/").last.map(String.init) ?? "").trimmingCharacters(in: .whitespaces)
+		if !own.isEmpty { return own }
+		let ext: String
+		switch contentType.lowercased() {
+		case "image/heic": ext = "heic"
+		case "image/heif": ext = "heif"
+		case "image/png": ext = "png"
+		case "image/webp": ext = "webp"
+		case "image/gif": ext = "gif"
+		case "video/quicktime": ext = "mov"
+		case "video/mp4": ext = "mp4"
+		default: ext = isVideo ? "mp4" : "jpg"
+		}
+		return "\(id).\(ext)"
+	}
+	/// Width over height, when the server knows them (once processed).
+	public var aspect: Double? {
+		guard let width, let height, width > 0, height > 0 else { return nil }
+		return Double(width) / Double(height)
+	}
 	/// What the video player should open: the light MP4, else the original.
 	public var playURL: String { firstNonEmpty(videoURL, url) }
 	/// For covers: a screen-sized version when there is one.

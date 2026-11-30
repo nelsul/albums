@@ -20,6 +20,10 @@ struct AlbumView: View {
 	@State private var choosingCover = false
 	@State private var pickingCover = false
 	@State private var coverBusy = false
+	// Choosing items to save to Photos, all at once.
+	@State private var selecting = false
+	@State private var chosen: Set<String> = []
+	@ObservedObject private var saver = Saver.shared
 
 	var body: some View {
 		if let album = repo.album(albumID) {
@@ -62,27 +66,57 @@ struct AlbumView: View {
 					changeCover: album.isOwner ? { coverMenu = true } : nil, coverBusy: coverBusy)
 					VStack(alignment: .leading, spacing: 0) {
 						if days.count > 1 { DayTickets(count: days.count, selected: $selected, palette: p).padding(.top, 14) }
-						HStack(alignment: .lastTextBaseline) {
-							Text(selected.map { "Dia \($0)" } ?? "Todas as fotos").font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
-							Spacer()
+						HStack(spacing: 0) {
 							let n = items.count + mine.count
-							if feed != nil { Text("\(n) \(n == 1 ? "item" : "itens")").font(Type.small).foregroundStyle(p.muted) }
+							if selecting {
+								Text(chosen.isEmpty ? "Escolha o que baixar" : "\(chosen.count) \(chosen.count == 1 ? "escolhido" : "escolhidos")")
+									.font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
+								Spacer()
+								let all = Set(items.filter(\.canSave).map(\.id))
+								headerAction(!all.isEmpty && chosen.isSuperset(of: all) ? "Nenhuma" : "Todas", p) {
+									chosen = chosen.isSuperset(of: all) ? chosen.subtracting(all) : chosen.union(all)
+								}
+								headerAction("Cancelar", p) { selecting = false; chosen = [] }
+							} else {
+								Text(selected.map { "Dia \($0)" } ?? "Todas as fotos").font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
+								Spacer()
+								if feed != nil { Text("\(n) \(n == 1 ? "item" : "itens")").font(Type.small).foregroundStyle(p.muted) }
+								if items.contains(where: \.canSave) { headerAction("Selecionar", p) { selecting = true } }
+							}
 						}
-						.padding(.top, 14).padding(.bottom, 6)
+						.padding(.top, 8).padding(.bottom, 2)
 						LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-							AddTile(palette: p) { picking = true }
-							ForEach(mine) { j in
-								LocalTile(job: j, sent: uploader.sent(j)).onTapGesture { repo.path.append(.uploads(albumID)) }
+							if !selecting {
+								AddTile(palette: p) { picking = true }
+								ForEach(mine) { j in
+									LocalTile(job: j, sent: uploader.sent(j)).onTapGesture { repo.path.append(.uploads(albumID)) }
+								}
 							}
 							ForEach(items) { m in
+								let picked = chosen.contains(m.id)
 								Tile(media: m, palette: p)
+									.opacity(selecting && !m.canSave ? 0.4 : 1)
 									.overlay {
-										if choosingCover && m.id == album.coverMediaID {
+										if (choosingCover && m.id == album.coverMediaID) || (selecting && picked) {
 											RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(TripColors.accent, lineWidth: 3)
 										}
 									}
+									.overlay(alignment: .topTrailing) {
+										// Choosing: a ring that fills with a check.
+										if selecting && m.canSave {
+											ZStack {
+												Circle().fill(picked ? TripColors.accent : Color(argb: 0x59000000))
+												Circle().strokeBorder(.white, lineWidth: 2)
+												if picked { Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(TripColors.accentInk) }
+											}
+											.frame(width: 24, height: 24).padding(6)
+										}
+									}
+									.accessibilityAddTraits(selecting && picked ? .isSelected : [])
 									.onTapGesture {
-										if choosingCover {
+										if selecting {
+											if m.canSave { if picked { chosen.remove(m.id) } else { chosen.insert(m.id) } }
+										} else if choosingCover {
 											choosingCover = false
 											changeCover { try await API.setCover(albumID, mediaID: m.id) }
 										} else {
@@ -118,7 +152,8 @@ struct AlbumView: View {
 
 			if !choosingCover { VStack(spacing: 10) {
 				if let error { Text(error).font(Type.label).foregroundStyle(Color(hex: 0xFF9C9C)) }
-				if copying > 0 || sending > 0 || failed > 0 {
+				if let status = saver.status { SaveStatus(text: status, busy: saver.active) }
+				if !selecting && (copying > 0 || sending > 0 || failed > 0) {
 					Button { repo.path.append(.uploads(albumID)) } label: {
 						Text(copying > 0 ? "Preparando \(copying) \(copying == 1 ? "arquivo" : "arquivos")…"
 							: failed > 0 ? "\(failed) com erro · ver envios" : "Enviando \(sending) \(sending == 1 ? "arquivo" : "arquivos")…")
@@ -128,8 +163,18 @@ struct AlbumView: View {
 					}
 					.buttonStyle(.plain)
 				}
-				TactileButton(title: selected.map { "Adicionar ao dia \($0)" } ?? "Adicionar fotos", systemImage: "plus",
-					fill: p.accent, edge: p.accentEdge, ink: p.accentInk) { picking = true }
+				if selecting {
+					TactileButton(title: chosen.isEmpty ? "Toque nas fotos" : "Baixar \(chosen.count) \(chosen.count == 1 ? "item" : "itens")",
+						systemImage: "arrow.down.to.line", fill: p.accent, edge: p.accentEdge, ink: p.accentInk) {
+						guard !chosen.isEmpty else { return }
+						saver.save(items.filter { chosen.contains($0.id) })
+						selecting = false
+						chosen = []
+					}
+				} else {
+					TactileButton(title: selected.map { "Adicionar ao dia \($0)" } ?? "Adicionar fotos", systemImage: "plus",
+						fill: p.accent, edge: p.accentEdge, ink: p.accentInk) { picking = true }
+				}
 			}
 			.padding(16) }
 		}
@@ -181,6 +226,14 @@ struct AlbumView: View {
 			uploader.add(albumID, files: files)
 			repo.path.append(.uploads(albumID))
 		}
+	}
+
+	/// A small word-button in the grid's header, 44 pt tall to tap.
+	private func headerAction(_ text: String, _ p: AlbumPalette, action: @escaping () -> Void) -> some View {
+		Button(action: action) {
+			Text(text).font(.system(size: 13, weight: .heavy)).foregroundStyle(p.accent).padding(.horizontal, 10).frame(height: 44).contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
 	}
 
 	private func changeCover(_ call: @escaping () async throws -> Album) {

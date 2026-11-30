@@ -53,6 +53,7 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIUserInterfaceStyle: Dark
+        NSPhotoLibraryAddUsageDescription: Para salvar na sua galeria as fotos e vídeos dos álbuns, no original.
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAppTransportSecurity:

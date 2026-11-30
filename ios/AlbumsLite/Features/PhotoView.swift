@@ -5,6 +5,7 @@ import SwiftUI
 /// One photo or video at a time, full screen; swipe for the next. Double tap likes.
 struct PhotoView: View {
 	@EnvironmentObject private var repo: Repo
+	@ObservedObject private var saver = Saver.shared
 	@Environment(\.dismiss) private var dismiss
 	let albumID: String
 	let mediaID: String
@@ -45,6 +46,7 @@ struct PhotoView: View {
 				VStack {
 					topBar(index: items.firstIndex(of: current) ?? 0, count: items.count, palette: p)
 					Spacer()
+					if let status = saver.status { SaveStatus(text: status, busy: saver.active) }
 					card(current, album: album, palette: p)
 				}
 			}
@@ -158,6 +160,15 @@ struct PhotoView: View {
 				}
 				.accessibilityLabel("Comentários")
 				Spacer()
+				// Anyone can save the original (full quality, as sent) to their Photos.
+				if m.canSave {
+					Button { saver.save([m]) } label: {
+						Image(systemName: "arrow.down.to.line").font(.system(size: 17, weight: .semibold)).foregroundStyle(p.text)
+							.frame(width: 44, height: 44).background(p.surface, in: Circle())
+					}
+					.disabled(saver.active)
+					.accessibilityLabel("Salvar na galeria")
+				}
 				// The owner can make this photo the album's cover.
 				if album?.isOwner == true {
 					let isCover = album?.coverMediaID == m.id

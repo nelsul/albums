@@ -155,12 +155,28 @@ data class Media(
 	val gridUrl get() = thumbUrl.ifEmpty { previewUrl }
 	/** For full screen, the best there is: the display version, else the original (photos only; decoded on the phone). */
 	val fullUrl get() = if (isVideo) posterUrl.ifEmpty { previewUrl.ifEmpty { thumbUrl } } else displayUrl.ifEmpty { url.ifEmpty { previewUrl } }
-	/** A quick picture to show under [fullUrl] while it loads. */
-	val quickUrl get() = thumbUrl.ifEmpty { previewUrl }
+	/**
+	 * A quick picture to show under [fullUrl] while it loads: the phone's preview, with the photo's own shape.
+	 * Never the square thumbnail, which would stick out around a wide or tall photo.
+	 */
+	val quickUrl get() = previewUrl
 	/** What a video player should open: the light MP4, else the original. */
 	val playUrl get() = videoUrl.ifEmpty { url }
 	/** For covers: a screen-sized version when there is one. */
 	val coverUrl get() = displayUrl.ifEmpty { posterUrl.ifEmpty { thumbUrl.ifEmpty { previewUrl } } }
+	/** Can be saved to the phone: the original is in (`url` only comes with ready media). */
+	val canSave get() = url.isNotEmpty()
+	/** The file name to save the original as: its own, else one made from the id and the type. */
+	val saveName: String get() {
+		val own = originalName.substringAfterLast('/').trim()
+		if (own.isNotEmpty()) return own
+		val ext = when (contentType.lowercase()) {
+			"image/heic" -> "heic"; "image/heif" -> "heif"; "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"
+			"video/quicktime" -> "mov"; "video/mp4" -> "mp4"
+			else -> if (isVideo) "mp4" else "jpg"
+		}
+		return "$id.$ext"
+	}
 	val aspect get() = if (width != null && height != null && width > 0 && height > 0) width.toFloat() / height else null
 }
 

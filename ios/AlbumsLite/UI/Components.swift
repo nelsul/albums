@@ -265,14 +265,40 @@ struct ProgressiveImage: View {
 	var contentMode: ContentMode = .fill
 
 	var body: some View {
+		if full, let aspect = media.aspect {
+			// Full screen with the shape known: every layer fills the same box, so a lower one never sticks
+			// out around the sharp one, and the screen around a wide or tall photo stays black.
+			layers(.fill).aspectRatio(aspect, contentMode: .fit)
+		} else {
+			layers(contentMode)
+		}
+	}
+
+	private func layers(_ mode: ContentMode) -> some View {
 		let quick = full ? media.quickURL : media.gridURL
-		Color.clear
-			.overlay { if !media.placeholder.isEmpty { Placeholder(dataURI: media.placeholder, contentMode: contentMode) } }
-			.overlay { if !quick.isEmpty { RemoteImage(url: quick, pixelSize: full ? 480 : 240, contentMode: contentMode) } }
+		return Color.clear
+			.overlay { if !media.placeholder.isEmpty { Placeholder(dataURI: media.placeholder, contentMode: mode) } }
+			.overlay { if !quick.isEmpty { RemoteImage(url: quick, pixelSize: full ? 480 : 240, contentMode: mode) } }
 			.overlay {
 				// 1600 px is the display version's own size: never decode an original at full size.
-				if full, !media.fullURL.isEmpty, media.fullURL != quick { RemoteImage(url: media.fullURL, pixelSize: 1600, contentMode: contentMode) }
+				if full, !media.fullURL.isEmpty, media.fullURL != quick { RemoteImage(url: media.fullURL, pixelSize: 1600, contentMode: mode) }
 			}
 			.clipped()
+	}
+}
+
+/// How saving to Photos is going: a small glass pill above the bottom controls.
+struct SaveStatus: View {
+	let text: String
+	let busy: Bool
+
+	var body: some View {
+		HStack(spacing: 8) {
+			if busy { ProgressView().tint(.white).scaleEffect(0.8) } else { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white) }
+			Text(text).font(Type.label).foregroundStyle(.white)
+		}
+		.padding(.horizontal, 14).frame(height: 36)
+		.glass(Capsule(), tint: TripColors.glass)
+		.accessibilityElement(children: .combine)
 	}
 }

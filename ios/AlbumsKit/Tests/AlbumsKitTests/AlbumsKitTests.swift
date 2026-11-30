@@ -61,7 +61,7 @@ import Testing
 		 "status":"ready","processing":"done","thumb_url":"https://t","display_url":"https://d","url":"https://o","unknown_field":1}
 		"""#
 		let m = try JSONDecoder().decode(Media.self, from: Data(json.utf8))
-		#expect(m.gridURL == "https://t" && m.fullURL == "https://d" && m.quickURL == "https://t")
+		#expect(m.gridURL == "https://t" && m.fullURL == "https://d" && m.quickURL == "" && m.aspect == nil)
 		#expect(!m.isPending && m.likeCount == 0 && m.caption == "" && m.lat == nil)
 		#expect(m.uploader.handle == "")
 		#expect(m.moment == "2026-11-14T19:00:00.123456+00:00")
