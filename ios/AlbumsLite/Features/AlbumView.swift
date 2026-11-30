@@ -53,7 +53,7 @@ struct AlbumView: View {
 		return ZStack(alignment: .bottom) {
 			ScrollView {
 				VStack(alignment: .leading, spacing: 0) {
-					Hero(album: album, cover: repo.covers[albumID], palette: p, back: { dismiss() })
+					Hero(album: album, cover: repo.covers[albumID], palette: p, back: { dismiss() }, people: { repo.path.append(.members(albumID)) })
 					VStack(alignment: .leading, spacing: 0) {
 						if days.count > 1 { DayTickets(count: days.count, selected: $selected, palette: p).padding(.top, 14) }
 						HStack(alignment: .lastTextBaseline) {
@@ -157,6 +157,7 @@ private struct Hero: View {
 	let cover: String?
 	let palette: AlbumPalette
 	let back: () -> Void
+	let people: () -> Void
 
 	var body: some View {
 		let start = Day(album.startsOn), end = Day(album.endsOn)
@@ -169,7 +170,12 @@ private struct Hero: View {
 				HStack(spacing: 6) {
 					let range = Trips.range(start, end)
 					if !range.isEmpty { Sticker(text: range, color: Stickers.butter, rotation: -3) }
-					Sticker(text: "\(album.memberCount) \(album.memberCount == 1 ? "pessoa" : "pessoas")", color: Stickers.peach, rotation: 2)
+					// Who's in: a tap opens the list (44 pt tall to tap; the sticker stays small).
+					Button(action: people) {
+						Sticker(text: "\(album.memberCount) \(album.memberCount == 1 ? "pessoa" : "pessoas") ›", color: Stickers.peach, rotation: 2).touchTarget()
+					}
+					.buttonStyle(.plain)
+					.accessibilityLabel("Ver pessoas")
 				}
 				.padding(.bottom, 4)
 				Text(album.title).font(Type.display).foregroundStyle(palette.text).lineLimit(2)

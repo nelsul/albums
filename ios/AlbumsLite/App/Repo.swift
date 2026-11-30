@@ -12,6 +12,14 @@ final class Repo: ObservableObject {
 	@Published var covers: [String: String] = [:]
 	/// Each album's photos and videos, newest moment first.
 	@Published var feeds: [String: [Media]] = [:]
+	/// Me at the account service. A new account has only its email until it picks a name and an @.
+	@Published var account: AccountMe?
+	/// Friends and friend requests, from the account service.
+	@Published var friends: [Person]?
+	@Published var requests = FriendRequests()
+
+	/// True while a signed-in account still lacks a name or an @ (the new-account screen shows).
+	var needsProfile: Bool { account?.needsProfile == true }
 
 	func loadHome() async throws {
 		async let meNow = try? API.me()
@@ -85,8 +93,46 @@ final class Repo: ObservableObject {
 	func happeningNow(_ a: Album) -> Bool { Trips.today(Day(a.startsOn), Day(a.endsOn ?? a.startsOn)) != nil }
 
 	func signedInNow() async {
+		account = try? await People.me()
 		me = try? await API.syncMe()
 		signedIn = true
+	}
+
+	/// Who I am at the account service (on launch, so a new account half set up comes back to finish).
+	func loadAccount() async {
+		do { account = try await People.me() } catch { _ = handle(error) }
+	}
+
+	/// After a profile change at the account service: keep it, and copy it into Albums now.
+	func took(_ a: AccountMe) async {
+		account = a
+		if let m = try? await API.syncMe() { me = m }
+	}
+
+	func loadPeople() async throws {
+		async let f = People.friends()
+		async let r = People.requests()
+		friends = try await f
+		requests = try await r
+	}
+
+	/// Friendship changes go to the account service, then the lists are fetched again.
+	@discardableResult
+	func befriend(_ handle: String) async throws -> Relation {
+		let r = try await People.requestFriend(handle)
+		try? await loadPeople()
+		return r
+	}
+	func accept(_ id: String) async throws { try await People.accept(id); try? await loadPeople() }
+	func decline(_ id: String) async throws { try await People.decline(id); try? await loadPeople() }
+	func cancel(_ id: String) async throws { try await People.cancel(id); try? await loadPeople() }
+	func unfriend(_ accountID: String) async throws { try await People.unfriend(accountID); try? await loadPeople() }
+
+	/// I left an album, or it's gone: forget it here.
+	func dropAlbum(_ id: String) {
+		albums?.removeAll { $0.id == id }
+		feeds[id] = nil
+		covers[id] = nil
 	}
 
 	/// A 401 anywhere means the session is gone: back to the welcome screen.
@@ -103,6 +149,9 @@ final class Repo: ObservableObject {
 	private func reset() {
 		path = []
 		me = nil
+		account = nil
+		friends = nil
+		requests = FriendRequests()
 		albums = nil
 		covers = [:]
 		feeds = [:]

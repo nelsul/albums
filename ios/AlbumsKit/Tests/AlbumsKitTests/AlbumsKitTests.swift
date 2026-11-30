@@ -103,3 +103,20 @@ import Testing
 		#expect(Feeds.mergeTop([m("a", "2026-11-11T10:00:00Z")], []).map(\.id) == ["a"])
 	}
 }
+
+@Suite struct PeopleTests {
+	@Test func handles() {
+		#expect(Handles.clean(" @Ana.Lima! ") == "ana.lima")
+		#expect(Handles.isValid("ana_l") && !Handles.isValid("an") && !Handles.isValid("Ana"))
+		#expect(Handles.suggestion(name: "Ana Lúcia Souza", email: "x@example.test") == "analuciasouza")
+		#expect(Handles.suggestion(name: "", email: "bruno.dev@example.test") == "bruno.dev")
+		#expect(Handles.suggestion(name: "Jo", email: "jo@example.test") == "")
+	}
+
+	@Test func aNewAccountNeedsAProfile() throws {
+		let new = try JSONDecoder().decode(AccountMe.self, from: Data(#"{"id":"1","email":"new@example.test","name":"","handle":null,"avatar_url":""}"#.utf8))
+		#expect(new.needsProfile)
+		let done = try JSONDecoder().decode(AccountMe.self, from: Data(#"{"id":"1","email":"a@example.test","name":"Ana","handle":"ana"}"#.utf8))
+		#expect(!done.needsProfile)
+	}
+}

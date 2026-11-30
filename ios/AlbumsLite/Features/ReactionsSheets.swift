@@ -16,6 +16,7 @@ struct CommentsSheet: View {
 	@State private var sending = false
 	@State private var error: String?
 	@State private var deleting: Comment?
+	@State private var person: Person?
 
 	var body: some View {
 		let p = palette
@@ -61,6 +62,7 @@ struct CommentsSheet: View {
 		}
 		.background(p.surface.ignoresSafeArea())
 		.task { await load() }
+		.personSheet($person) { repo.path.append(.profile) }
 		.confirmationDialog("Apagar comentário?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
 			Button("Apagar", role: .destructive) { if let c = deleting { delete(c) } }
 		} message: { Text("Ele some para todo mundo.") }
@@ -69,6 +71,7 @@ struct CommentsSheet: View {
 	private func row(_ c: Comment) -> some View {
 		HStack(alignment: .top, spacing: 10) {
 			Avatar(name: c.author.name, id: c.author.id, url: c.author.avatarURL, size: 36)
+				.onTapGesture { person = c.author }
 			VStack(alignment: .leading, spacing: 2) {
 				HStack(spacing: 0) {
 					Text(c.author.name.isEmpty ? "Alguém" : c.author.name).font(.system(size: 13, weight: .heavy)).foregroundStyle(palette.text).lineLimit(1)
@@ -132,6 +135,7 @@ struct LikesSheet: View {
 	let palette: AlbumPalette
 	@State private var people: [Person]?
 	@State private var error: String?
+	@State private var person: Person?
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
@@ -149,6 +153,8 @@ struct LikesSheet: View {
 								}
 							}
 							.padding(.horizontal, 16).padding(.vertical, 8)
+							.contentShape(Rectangle())
+							.onTapGesture { person = u }
 						}
 					} else {
 						Text(error ?? "Carregando…").font(.system(size: 13)).foregroundStyle(palette.muted).padding(20)
@@ -158,6 +164,7 @@ struct LikesSheet: View {
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(palette.surface.ignoresSafeArea())
+		.personSheet($person) { repo.path.append(.profile) }
 		.task {
 			do { people = try await API.likes(mediaID) } catch { self.error = repo.handle(error) }
 		}
