@@ -10,6 +10,7 @@ Albums are shared photo and video albums for events: trips, weddings, birthdays,
 |---|---|---|
 | `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17, S3-compatible storage (Cloudflare R2 in production) |
 | `android/` | `:core` (API, login, uploads) and `:lite`, Albums Lite for Android 11+. See [android/README.md](android/README.md) | Kotlin, Jetpack Compose, OkHttp, kotlinx.serialization, Coil 3, WorkManager |
+| `ios/` | Albums Lite for iOS 16+, 1:1 with Android Lite. `AlbumsKit` (Swift package: API, login, Keychain) and the SwiftUI app. See [ios/README.md](ios/README.md) | Swift 6, SwiftUI, Nuke, XcodeGen |
 | `.github/workflows/` | `ci.yml` (`check` for the API, `android` for the apps) | GitHub Actions |
 | `docs/research/` | Why the stack is what it is | |
 
@@ -61,6 +62,14 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 - Stable library versions only, from `android/gradle/libs.versions.toml`.
 - Check a change on the emulator at phone size, against the local stack (`android/README.md`), not only by building.
 - Never log or print the session token; it lives only in `TokenStore` (Android Keystore).
+
+### iOS
+
+- **iOS 16 is the floor:** `ObservableObject` (no `@Observable`), no `#Preview` or SwiftData, newer APIs behind `if #available`. Apple's Xcode skills suggest iOS 17+ APIs; iOS 16 wins.
+- Edit `ios/project.yml`, never the generated `.xcodeproj`; run `xcodegen generate` after.
+- Verify with `swift test` in `ios/AlbumsKit`, `xcodebuild build` for `generic/platform=iOS Simulator`, then the app on the iPhone SE (3rd generation) simulator with a screenshot, against the local stack.
+- The same design rules as Android: 375×667 pt first, touch targets ≥ 44 pt, Apple Invites outside albums and the album's own look inside.
+- Never edit signing, entitlements or the team ID (`ios/Config/Local.xcconfig` is Nelson's).
 
 ## Agent skills
 

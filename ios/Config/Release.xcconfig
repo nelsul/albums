@@ -1,0 +1,3 @@
+#include "Base.xcconfig"
+ALBUMS_API_BASE_URL = https:/$()/albums.nelsul.com
+ACCOUNTS_BASE_URL = https:/$()/accounts.nelsul.com

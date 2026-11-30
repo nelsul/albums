@@ -1,0 +1,76 @@
+import AlbumsKit
+import Nuke
+import SwiftUI
+
+@main
+struct AlbumsLiteApp: App {
+	@StateObject private var repo = Repo()
+
+	init() {
+		// Photos on disk by their path (signed URLs change daily), up to 300 MB; in memory, Nuke's
+		// default share of the device's RAM (small on an iPhone 8's 2 GB).
+		ImagePipeline.shared = ImagePipeline(configuration: .withDataCache(name: "com.nelsul.albums.images", sizeLimit: 300 * 1024 * 1024))
+		#if DEBUG
+		// Simulator testing against the local stack: `-devToken tok-ana` signs in as a test person.
+		if let token = UserDefaults.standard.string(forKey: "devToken"), !token.isEmpty { TokenStore.shared.save(token) }
+		#endif
+	}
+
+	var body: some Scene {
+		WindowGroup {
+			RootView()
+				.environmentObject(repo)
+				.preferredColorScheme(.dark)
+		}
+	}
+}
+
+/// The welcome screen, or the app once signed in.
+struct RootView: View {
+	@EnvironmentObject private var repo: Repo
+
+	var body: some View {
+		Group {
+			if repo.signedIn { MainView() } else { WelcomeView() }
+		}
+		.animation(.easeInOut(duration: 0.25), value: repo.signedIn)
+	}
+}
+
+enum Route: Hashable {
+	case album(String)
+	case photo(albumID: String, mediaID: String)
+}
+
+/// Every screen after the welcome one, in one navigation stack with the app's own headers.
+struct MainView: View {
+	@EnvironmentObject private var repo: Repo
+
+	var body: some View {
+		NavigationStack(path: $repo.path) {
+			HomeView()
+				.toolbar(.hidden, for: .navigationBar)
+				.navigationDestination(for: Route.self) { route in
+					Group {
+						switch route {
+						case .album(let id): AlbumView(albumID: id)
+						case .photo(let albumID, let mediaID): PhotoView(albumID: albumID, mediaID: mediaID)
+						}
+					}
+					.toolbar(.hidden, for: .navigationBar)
+				}
+		}
+	}
+}
+
+/// With the navigation bar hidden, UIKit turns off the swipe from the left edge to go back. Keep it.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+	override open func viewDidLoad() {
+		super.viewDidLoad()
+		interactivePopGestureRecognizer?.delegate = self
+	}
+
+	public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+		viewControllers.count > 1
+	}
+}

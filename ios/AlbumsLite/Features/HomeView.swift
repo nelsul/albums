@@ -1,0 +1,263 @@
+import AlbumsKit
+import SwiftUI
+
+private let filters: [(AlbumKind?, String)] = [
+	(nil, "Todos"), (.trip, "Viagens"), (.wedding, "Casamentos"), (.birthday, "Aniversários"), (.dayOut, "Rolês de dia"), (.nightOut, "Rolês de noite"),
+]
+
+/// The albums I'm in, as in Apple Invites: the featured one big, the others in a grid.
+struct HomeView: View {
+	@EnvironmentObject private var repo: Repo
+	@State private var filter: AlbumKind?
+	@State private var error: String?
+	@State private var joining = false
+	@State private var menu = false
+
+	var body: some View {
+		let shown = (repo.albums ?? []).filter { filter == nil || $0.albumKind == filter }
+		// The featured album: one happening now, else the newest event.
+		let featured = shown.first(where: repo.happeningNow) ?? shown.first
+		let others = shown.filter { $0.id != featured?.id }
+
+		ZStack(alignment: .bottom) {
+			Backdrop(kind: featured?.albumKind ?? .trip, url: featured.flatMap { repo.covers[$0.id] })
+			ScrollView {
+				VStack(alignment: .leading, spacing: 0) {
+					header
+					filterRow
+					if repo.albums == nil && error == nil {
+						Text("Carregando…").font(Type.label).foregroundStyle(AppColors.muted).padding(24)
+					} else if let error, repo.albums == nil {
+						Text(error).font(Type.label).foregroundStyle(AppColors.error).padding(24)
+					} else if let featured {
+						FeaturedCard(album: featured, cover: repo.covers[featured.id]) { repo.path.append(.album(featured.id)) }
+						if !others.isEmpty {
+							Text("Outros álbuns").font(Type.heading).foregroundStyle(AppColors.text).padding(.leading, 16).padding(.top, 20).padding(.bottom, 10)
+							LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+								ForEach(others) { a in
+									SmallCard(album: a, cover: repo.covers[a.id]) { repo.path.append(.album(a.id)) }
+								}
+							}
+							.padding(.horizontal, 16)
+						}
+					} else {
+						empty
+					}
+				}
+				.padding(.bottom, 120)
+			}
+			.refreshable { await load() }
+
+			Button { joining = true } label: {
+				HStack(spacing: 8) {
+					Image(systemName: "qrcode").font(.system(size: 16, weight: .semibold))
+					Text("Entrar com código").font(.system(size: 14, weight: .semibold))
+				}
+				.foregroundStyle(AppColors.text)
+				.padding(.horizontal, 20).frame(height: 52)
+				.glass(Capsule())
+			}
+			.buttonStyle(.plain)
+			.padding(.bottom, 8)
+		}
+		.task { await load() }
+		.sheet(isPresented: $joining) {
+			JoinSheet { id in joining = false; repo.path.append(.album(id)) }
+				.presentationDetents([.height(360)])
+		}
+		.confirmationDialog("Sua conta", isPresented: $menu) {
+			Button("Sair", role: .destructive) { Task { await repo.signOut() } }
+		}
+	}
+
+	private func load() async {
+		do { try await repo.loadHome(); error = nil } catch { self.error = repo.handle(error) }
+	}
+
+	private var header: some View {
+		HStack(spacing: 8) {
+			Text("Álbuns").font(.system(size: 28, weight: .heavy)).foregroundStyle(AppColors.text)
+			Spacer()
+			Button { menu = true } label: {
+				Avatar(name: repo.me?.name ?? "", id: repo.me?.id ?? "", url: repo.me?.avatarURL ?? "", size: 40)
+					.overlay(Circle().stroke(Color(argb: 0x8CFFFFFF), lineWidth: 2).frame(width: 44, height: 44))
+					.frame(width: 44, height: 44)
+			}
+			.buttonStyle(.plain)
+			.accessibilityLabel("Perfil")
+		}
+		.padding(.horizontal, 16).padding(.top, 6)
+	}
+
+	private var filterRow: some View {
+		ScrollView(.horizontal, showsIndicators: false) {
+			HStack(spacing: 8) {
+				ForEach(filters, id: \.1) { kind, label in
+					let on = filter == kind
+					Button { filter = kind } label: {
+						Text(label).font(Type.label)
+							.foregroundStyle(on ? AppColors.pillInk : AppColors.text)
+							.padding(.horizontal, 14).frame(height: 36)
+							.background(on ? AnyShapeStyle(AppColors.pill) : AnyShapeStyle(AppColors.glass), in: Capsule())
+							.overlay(Capsule().stroke(on ? .clear : AppColors.glassLine, lineWidth: 1))
+					}
+					.buttonStyle(.plain)
+				}
+			}
+			.padding(.horizontal, 16)
+		}
+		.padding(.top, 12)
+	}
+
+	private var empty: some View {
+		VStack(spacing: 8) {
+			Text(filter == nil ? "Nenhum álbum ainda" : "Nenhum álbum deste tipo").font(Type.title).foregroundStyle(AppColors.text)
+			Text("Entre num álbum com o código que te mandaram.").font(Type.body).foregroundStyle(AppColors.muted).multilineTextAlignment(.center)
+		}
+		.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 48)
+	}
+}
+
+private struct FeaturedCard: View {
+	let album: Album
+	let cover: String?
+	let open: () -> Void
+
+	var body: some View {
+		let start = Day(album.startsOn), end = Day(album.endsOn ?? album.startsOn)
+		let day = Trips.today(start, end)
+		Button(action: open) {
+			Cover(kind: album.albumKind, url: cover)
+				.frame(height: 296)
+				.overlay(alignment: .topLeading) {
+					if let day {
+						HStack(spacing: 6) {
+							Circle().fill(AppColors.live).frame(width: 8, height: 8)
+							Text(start != nil && end != start ? "Dia \(day) de \(Trips.days(start, end).count)" : "Hoje").font(Type.small).foregroundStyle(AppColors.text)
+						}
+						.padding(.horizontal, 10).frame(height: 28).glass(Capsule()).padding(12)
+					}
+				}
+				.overlay(alignment: .bottom) {
+					HStack {
+						VStack(alignment: .leading, spacing: 2) {
+							Text(album.title).font(.system(size: 24, weight: .heavy)).foregroundStyle(AppColors.text).lineLimit(1)
+							Text([album.albumKind.label, Trips.range(start, Day(album.endsOn)), "\(album.memberCount) \(album.memberCount == 1 ? "pessoa" : "pessoas")"]
+								.filter { !$0.isEmpty }.joined(separator: " · "))
+								.font(Type.small).foregroundStyle(AppColors.muted).lineLimit(1)
+						}
+						Spacer()
+						Text("Abrir").font(.system(size: 14, weight: .semibold)).foregroundStyle(AppColors.pillInk)
+							.padding(.horizontal, 16).frame(height: 44).background(AppColors.pill, in: Capsule())
+					}
+					.padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+					.glass(RoundedRectangle(cornerRadius: 20, style: .continuous))
+					.padding(10)
+				}
+				.clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+		}
+		.buttonStyle(.plain)
+		.padding(.horizontal, 16).padding(.top, 14)
+		.accessibilityLabel("Abrir \(album.title)")
+	}
+}
+
+private struct SmallCard: View {
+	let album: Album
+	let cover: String?
+	let open: () -> Void
+
+	var body: some View {
+		Button(action: open) {
+			Cover(kind: album.albumKind, url: cover, pixelSize: 480)
+				.frame(height: 140)
+				.overlay(alignment: .bottom) {
+					VStack(alignment: .leading, spacing: 0) {
+						Text(album.title).font(.system(size: 15, weight: .bold)).foregroundStyle(AppColors.text).lineLimit(1)
+						Text(album.albumKind.label).font(Type.small).foregroundStyle(AppColors.muted)
+					}
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.horizontal, 10).padding(.vertical, 8)
+					.glass(RoundedRectangle(cornerRadius: 14, style: .continuous))
+					.padding(6)
+				}
+				.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+		}
+		.buttonStyle(.plain)
+		.accessibilityLabel("Abrir \(album.title)")
+	}
+}
+
+/// Joining an album with its code: type it, see which album it is, then join.
+struct JoinSheet: View {
+	@EnvironmentObject private var repo: Repo
+	let onJoined: (String) -> Void
+	@State private var code = ""
+	@State private var preview: InvitePreview?
+	@State private var busy = false
+	@State private var error: String?
+	@FocusState private var focused: Bool
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 12) {
+			Text("Entrar com código").font(.system(size: 22, weight: .heavy)).foregroundStyle(AppColors.text)
+			if let p = preview {
+				HStack(spacing: 12) {
+					Avatar(name: p.owner.name, id: p.owner.id, url: p.owner.avatarURL, size: 44)
+					VStack(alignment: .leading, spacing: 2) {
+						Text(p.title).font(Type.heading).foregroundStyle(AppColors.text)
+						Text("\(AlbumKind.of(p.kind).label) de \(p.owner.name.isEmpty ? "alguém" : p.owner.name) · \(p.memberCount) \(p.memberCount == 1 ? "pessoa" : "pessoas")")
+							.font(Type.small).foregroundStyle(AppColors.muted)
+					}
+				}
+				if let error { Text(error).font(Type.label).foregroundStyle(AppColors.error) }
+				if p.isMember {
+					PillButton(title: "Abrir álbum") { onJoined(p.albumID) }
+				} else {
+					PillButton(title: "Entrar no álbum", loading: busy, action: join)
+				}
+				Text("Quem entra vê e envia fotos.").font(.system(size: 12)).foregroundStyle(AppColors.faint).frame(maxWidth: .infinity)
+			} else {
+				VStack(alignment: .leading, spacing: 4) {
+					Text("Código do convite").font(Type.small).foregroundStyle(AppColors.muted)
+					TextField("", text: $code)
+						.font(.system(size: 22, weight: .heavy)).kerning(3).foregroundStyle(AppColors.text)
+						.textInputAutocapitalization(.characters).autocorrectionDisabled()
+						.submitLabel(.go).onSubmit(look)
+						.focused($focused)
+						.onChange(of: code) { v in if v.count > 12 || v != v.uppercased() { code = String(v.uppercased().prefix(12)) } }
+				}
+				.padding(.horizontal, 14).padding(.vertical, 10)
+				.background(AppColors.field, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+				if let error { Text(error).font(Type.label).foregroundStyle(AppColors.error) }
+				PillButton(title: "Ver álbum", enabled: code.count >= 6, loading: busy, action: look)
+			}
+			Spacer(minLength: 0)
+		}
+		.padding(20)
+		.frame(maxWidth: .infinity, maxHeight: .infinity)
+		.background(Color(hex: 0x16161C).ignoresSafeArea())
+		.onAppear { focused = true }
+	}
+
+	private func look() {
+		guard !busy, code.count >= 6 else { return }
+		busy = true; error = nil
+		Task {
+			defer { busy = false }
+			do { preview = try await API.invite(code) } catch { self.error = repo.handle(error) }
+		}
+	}
+
+	private func join() {
+		guard let p = preview else { return }
+		busy = true; error = nil
+		Task {
+			defer { busy = false }
+			do {
+				_ = try await API.join(code)
+				onJoined(p.albumID)
+			} catch { self.error = repo.handle(error) }
+		}
+	}
+}

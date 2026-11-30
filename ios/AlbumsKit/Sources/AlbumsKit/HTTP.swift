@@ -1,0 +1,151 @@
+import Foundation
+
+/// An error from either service. Both answer {"error": "..."} in Portuguese, ready to show.
+public struct APIError: Error, Sendable, LocalizedError {
+	public let status: Int
+	public let message: String
+	public var isUnauthorized: Bool { status == 401 }
+	public var errorDescription: String? { message }
+}
+
+/// Where the two services are. Read from the app's Info.plist (`AlbumsAPIBaseURL`, `AccountsBaseURL`),
+/// set per build configuration: the local stack in Debug, production in Release.
+public enum Endpoints {
+	public static let api = url("AlbumsAPIBaseURL", default: "https://albums.nelsul.com")
+	public static let accounts = url("AccountsBaseURL", default: "https://accounts.nelsul.com")
+
+	static func url(_ key: String, default value: String) -> URL {
+		let s = (Bundle.main.object(forInfoDictionaryKey: key) as? String).flatMap { $0.isEmpty ? nil : $0 } ?? value
+		return URL(string: s)!
+	}
+}
+
+/// HTTP for both services. The session goes as a bearer token; the app sends no cookie and no Origin,
+/// which the account service treats as a native app.
+public enum HTTP {
+	static let session: URLSession = {
+		let c = URLSessionConfiguration.default
+		c.timeoutIntervalForRequest = 30
+		c.httpCookieAcceptPolicy = .never
+		c.httpShouldSetCookies = false
+		return URLSession(configuration: c)
+	}()
+
+	static let decoder = JSONDecoder()
+	static let encoder = JSONEncoder()
+
+	public static func request(_ base: URL, _ method: String, _ path: String, query: [String: String?] = [:], body: Data? = nil, contentType: String = "application/json") -> URLRequest {
+		var comps = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)!
+		let items = query.compactMap { k, v in v.map { URLQueryItem(name: k, value: $0) } }
+		if !items.isEmpty { comps.queryItems = items.sorted { $0.name < $1.name } }
+		var r = URLRequest(url: comps.url!)
+		r.httpMethod = method
+		r.setValue("application/json", forHTTPHeaderField: "Accept")
+		if let body {
+			r.httpBody = body
+			r.setValue(contentType, forHTTPHeaderField: "Content-Type")
+		}
+		if let token = TokenStore.shared.token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+		return r
+	}
+
+	/// Runs a request and answers its body, or throws an `APIError` with the server's message.
+	@discardableResult
+	public static func send(_ r: URLRequest) async throws -> Data {
+		let data: Data, response: URLResponse
+		do {
+			(data, response) = try await session.data(for: r)
+		} catch {
+			throw APIError(status: 0, message: "Sem conexão. Tente de novo em instantes.")
+		}
+		let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+		guard (200..<300).contains(code) else {
+			let msg = (try? decoder.decode([String: String].self, from: data))?["error"]
+			throw APIError(status: code, message: msg ?? "Algo deu errado (\(code)).")
+		}
+		return data
+	}
+
+	public static func json<T: Decodable>(_ type: T.Type = T.self, _ r: URLRequest) async throws -> T {
+		let data = try await send(r)
+		do { return try decoder.decode(T.self, from: data) } catch {
+			throw APIError(status: 0, message: "Resposta inesperada do servidor. Atualize o app.")
+		}
+	}
+
+	public static func body<B: Encodable>(_ b: B) -> Data { (try? encoder.encode(b)) ?? Data() }
+}
+
+/// The Albums API (api/API.md).
+public enum API {
+	static var base: URL { Endpoints.api }
+
+	static func get<T: Decodable>(_ path: String, query: [String: String?] = [:]) async throws -> T {
+		try await HTTP.json(T.self, HTTP.request(base, "GET", path, query: query))
+	}
+
+	static func send<B: Encodable, T: Decodable>(_ method: String, _ path: String, _ body: B) async throws -> T {
+		try await HTTP.json(T.self, HTTP.request(base, method, path, body: HTTP.body(body)))
+	}
+
+	static func call(_ method: String, _ path: String) async throws {
+		try await HTTP.send(HTTP.request(base, method, path, body: method == "GET" || method == "DELETE" ? nil : Data()))
+	}
+
+	public static func me() async throws -> Person { try await get("/api/me") }
+	public static func syncMe() async throws -> Person { try await HTTP.json(Person.self, HTTP.request(base, "POST", "/api/me/sync", body: Data())) }
+	public static func albums() async throws -> [Album] { try await get("/api/albums") }
+	public static func album(_ id: String) async throws -> Album { try await get("/api/albums/\(id)") }
+	public static func createAlbum(_ a: NewAlbum) async throws -> Album { try await send("POST", "/api/albums", a) }
+	public static func members(_ albumID: String) async throws -> [Member] { try await get("/api/albums/\(albumID)/members") }
+	/// The owner removes someone, or I leave (my own id).
+	public static func removeMember(_ albumID: String, _ userID: String) async throws { try await call("DELETE", "/api/albums/\(albumID)/members/\(userID)") }
+	public static func feed(_ albumID: String, before: String? = nil, limit: Int = 60) async throws -> Feed {
+		try await get("/api/albums/\(albumID)/media", query: ["before": before, "limit": String(limit)])
+	}
+	public static func media(_ id: String) async throws -> Media { try await get("/api/media/\(id)") }
+	public static func deleteMedia(_ id: String) async throws { try await call("DELETE", "/api/media/\(id)") }
+	public static func setCaption(_ id: String, _ caption: String) async throws -> Media { try await send("PATCH", "/api/media/\(id)", ["caption": caption]) }
+	public static func invite(_ code: String) async throws -> InvitePreview { try await get("/api/invites/\(clean(code))") }
+	public static func join(_ code: String) async throws -> Album { try await HTTP.json(Album.self, HTTP.request(base, "POST", "/api/invites/\(clean(code))/join", body: Data())) }
+
+	public static func like(_ mediaID: String) async throws -> LikeState { try await HTTP.json(LikeState.self, HTTP.request(base, "PUT", "/api/media/\(mediaID)/like", body: Data())) }
+	public static func unlike(_ mediaID: String) async throws -> LikeState { try await HTTP.json(LikeState.self, HTTP.request(base, "DELETE", "/api/media/\(mediaID)/like")) }
+	public static func likes(_ mediaID: String) async throws -> [Person] { try await get("/api/media/\(mediaID)/likes") }
+	public static func comments(_ mediaID: String) async throws -> [Comment] { try await get("/api/media/\(mediaID)/comments") }
+	public static func comment(_ mediaID: String, _ body: String) async throws -> Comment { try await send("POST", "/api/media/\(mediaID)/comments", ["body": body]) }
+	public static func deleteComment(_ id: String) async throws { try await call("DELETE", "/api/comments/\(id)") }
+
+	public static func forgetSession() async { _ = try? await HTTP.send(HTTP.request(base, "POST", "/api/session/forget", body: Data())) }
+
+	static func clean(_ code: String) -> String {
+		code.trimmingCharacters(in: .whitespaces).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code
+	}
+}
+
+/// Login at the account service (github.com/nelsul/accounts): an email code, then a session token.
+public enum Accounts {
+	static var base: URL { Endpoints.accounts }
+
+	public static func requestCode(_ email: String) async throws {
+		struct In: Encodable { let email: String; let app = "albums" }
+		try await HTTP.send(HTTP.request(base, "POST", "/api/auth/request-code", body: HTTP.body(In(email: email.trimmingCharacters(in: .whitespaces)))))
+	}
+
+	/// Checks the code and keeps the session.
+	public static func verify(_ email: String, _ code: String) async throws {
+		struct In: Encodable { let email: String; let code: String }
+		struct Out: Decodable { let session_token: String? }
+		let out = try await HTTP.json(Out.self, HTTP.request(base, "POST", "/api/auth/verify",
+			body: HTTP.body(In(email: email.trimmingCharacters(in: .whitespaces), code: code.trimmingCharacters(in: .whitespaces)))))
+		guard let token = out.session_token, !token.isEmpty else { throw APIError(status: 0, message: "O login não devolveu uma sessão. Atualize o app.") }
+		TokenStore.shared.save(token)
+	}
+
+	/// Ends the session at the account service and here.
+	public static func logout() async {
+		await API.forgetSession()
+		_ = try? await HTTP.send(HTTP.request(base, "POST", "/api/auth/logout", body: Data()))
+		TokenStore.shared.clear()
+	}
+}
