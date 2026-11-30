@@ -1,0 +1,3 @@
+// The signing team lives only on Nelson's Mac: Config/Local.xcconfig (git-ignored), with
+// DEVELOPMENT_TEAM = <team id>. Simulator builds don't need it.
+#include? "Local.xcconfig"

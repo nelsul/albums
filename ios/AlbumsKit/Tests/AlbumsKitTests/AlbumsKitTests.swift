@@ -1,0 +1,81 @@
+import Foundation
+import Testing
+@testable import AlbumsKit
+
+@Suite struct TripsTests {
+	let start = Day("2026-11-11")!
+	let end = Day("2026-11-18")!
+
+	@Test func daysOfATrip() {
+		let days = Trips.days(start, end)
+		#expect(days.count == 8)
+		#expect(days.first == start && days.last == end)
+		#expect(Trips.days(end, start).isEmpty)
+		#expect(Trips.days(nil, end).isEmpty)
+	}
+
+	@Test func dayNumberUsesThePhonesZone() {
+		let sp = TimeZone(identifier: "America/Sao_Paulo")!
+		// 01:30 UTC on the 12th is still the 11th in Brazil: day 1.
+		#expect(Trips.dayNumber(start, end, moment: "2026-11-12T01:30:00Z", zone: sp) == 1)
+		#expect(Trips.dayNumber(start, end, moment: "2026-11-12T01:30:00Z", zone: TimeZone(identifier: "UTC")!) == 2)
+		#expect(Trips.dayNumber(start, end, moment: "2026-11-20T12:00:00Z", zone: sp) == nil)
+		// Postgres sends microseconds and an offset.
+		#expect(Trips.dayNumber(start, end, moment: "2026-11-14T15:43:51.123456-03:00", zone: sp) == 4)
+	}
+
+	@Test func ranges() {
+		#expect(Trips.range(Day("2026-02-03"), Day("2026-02-10")) == "3–10 fev")
+		#expect(Trips.range(Day("2026-01-28"), Day("2026-02-04")) == "28 jan – 4 fev")
+		#expect(Trips.range(Day("2026-01-12"), nil) == "12 jan")
+		#expect(Trips.range(nil, nil) == "")
+	}
+
+	@Test func today() {
+		#expect(Trips.today(start, end, today: Day("2026-11-13")!) == 3)
+		#expect(Trips.today(start, end, today: Day("2026-11-19")!) == nil)
+	}
+}
+
+@Suite struct LabelTests {
+	let sp = TimeZone(identifier: "America/Sao_Paulo")!
+
+	@Test func moment() {
+		#expect(Labels.moment("2026-02-05T14:42:00Z", zone: sp) == "Qui, 5 fev · 11:42")
+	}
+
+	@Test func ago() {
+		let now = Moments.parse("2026-11-30T12:00:00Z")!
+		#expect(Labels.ago("2026-11-30T11:59:30Z", now: now) == "agora")
+		#expect(Labels.ago("2026-11-30T11:55:00Z", now: now) == "5 min")
+		#expect(Labels.ago("2026-11-30T09:00:00Z", now: now) == "3 h")
+		#expect(Labels.ago("2026-11-28T12:00:00Z", now: now) == "2 d")
+		#expect(Labels.ago("2026-11-01T12:00:00Z", now: now, zone: sp) == "1 nov")
+	}
+}
+
+@Suite struct ModelTests {
+	@Test func mediaDecodesWithDefaultsAndPicksVersions() throws {
+		let json = #"""
+		{"id":"m1","album_id":"a1","kind":"photo","uploader":{"id":"u1","name":"Ana"},"created_at":"2026-11-14T19:00:00.123456+00:00",
+		 "status":"ready","processing":"done","thumb_url":"https://t","display_url":"https://d","url":"https://o","unknown_field":1}
+		"""#
+		let m = try JSONDecoder().decode(Media.self, from: Data(json.utf8))
+		#expect(m.gridURL == "https://t" && m.fullURL == "https://d" && m.quickURL == "https://t")
+		#expect(!m.isPending && m.likeCount == 0 && m.caption == "" && m.lat == nil)
+		#expect(m.uploader.handle == "")
+		#expect(m.moment == "2026-11-14T19:00:00.123456+00:00")
+	}
+
+	@Test func pendingMediaFallsBackToThePreview() throws {
+		let json = #"{"id":"m1","album_id":"a1","kind":"video","uploader":{"id":"u1"},"status":"uploading","preview_url":"https://p"}"#
+		let m = try JSONDecoder().decode(Media.self, from: Data(json.utf8))
+		#expect(m.isPending && m.gridURL == "https://p" && m.fullURL == "https://p" && m.playURL == "")
+	}
+
+	@Test func albumKinds() throws {
+		let a = try JSONDecoder().decode(Album.self, from: Data(#"{"id":"a","kind":"night_out","title":"Sexta","role":"owner"}"#.utf8))
+		#expect(a.albumKind == .nightOut && a.isOwner && a.memberCount == 1)
+		#expect(AlbumKind.of("party") == .other)
+	}
+}
