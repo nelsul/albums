@@ -59,6 +59,7 @@ import com.nelsul.albums.core.InvitePreview
 import com.nelsul.albums.core.Trips
 import com.nelsul.albums.core.upload.Uploads
 import com.nelsul.albums.lite.Repo
+import com.nelsul.albums.lite.coverOf
 import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Avatar
 import com.nelsul.albums.lite.ui.Backdrop
@@ -74,7 +75,7 @@ private val filters = listOf(null to "Todos", AlbumKind.Trip to "Viagens", Album
 
 /** The albums I'm in, as in Apple Invites: the featured one big, the others in a grid. */
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () -> Unit, onExpired: () -> Unit) {
+fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit, onExpired: () -> Unit) {
 	val albums by Repo.albums.collectAsState()
 	val covers by Repo.covers.collectAsState()
 	val me by Repo.me.collectAsState()
@@ -83,6 +84,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 	var error by remember { mutableStateOf<String?>(null) }
 	var joining by rememberSaveable { mutableStateOf(false) }
 	val requests by Repo.requests.collectAsState()
+	val unread by Repo.unread.collectAsState()
 
 	LaunchedEffect(arrivals) {
 		try { Repo.loadHome(); error = null } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
@@ -96,11 +98,19 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 	val others = shown.filter { it.id != featured?.id }
 
 	Box(Modifier.fillMaxSize()) {
-		Backdrop(featured?.albumKind ?: AlbumKind.Trip, featured?.let { covers[it.id] })
+		Backdrop(featured?.albumKind ?: AlbumKind.Trip, featured?.let { coverOf(it, covers) })
 		LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 120.dp)) {
 			item {
 				Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
 					Text("Álbuns", style = Type.title.copy(fontSize = 28.sp), color = AppColors.text, modifier = Modifier.weight(1f))
+					Box {
+						GlassIconButton(Icons.bell, if (unread > 0) "Notificações, $unread novas" else "Notificações", onNotifications)
+						if (unread > 0) Box(
+							Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(AppColors.error),
+							contentAlignment = Alignment.Center,
+						) { Text(if (unread > 9) "9+" else "$unread", style = Type.small.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = AppColors.pillInk) }
+					}
+					Spacer(Modifier.size(8.dp))
 					GlassIconButton(Icons.plus, "Nova viagem", onNewTrip)
 					Spacer(Modifier.size(8.dp))
 					Box {
@@ -128,13 +138,13 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 				error != null && albums == null -> item { Text(error!!, style = Type.label, color = AppColors.error, modifier = Modifier.padding(24.dp)) }
 				featured == null -> item { Empty(filter == null, onNewTrip) }
 				else -> {
-					item { Featured(featured, covers[featured.id]) { onOpen(featured.id) } }
+					item { Featured(featured, coverOf(featured, covers)) { onOpen(featured.id) } }
 					if (others.isNotEmpty()) item {
 						Text("Outros álbuns", style = Type.heading, color = AppColors.text, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 10.dp))
 					}
 					items(others.chunked(2)) { pair ->
 						Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-							pair.forEach { a -> Small(a, covers[a.id], Modifier.weight(1f)) { onOpen(a.id) } }
+							pair.forEach { a -> Small(a, coverOf(a, covers), Modifier.weight(1f)) { onOpen(a.id) } }
 							if (pair.size == 1) Spacer(Modifier.weight(1f))
 						}
 					}

@@ -15,6 +15,11 @@ struct AlbumView: View {
 	@State private var picking = false
 	@State private var pickerItems: [PhotosPickerItem] = []
 	@State private var copying = 0
+	// The owner's cover: the options, "tap the cover photo" mode, and a photo of its own.
+	@State private var coverMenu = false
+	@State private var choosingCover = false
+	@State private var pickingCover = false
+	@State private var coverBusy = false
 
 	var body: some View {
 		if let album = repo.album(albumID) {
@@ -53,7 +58,8 @@ struct AlbumView: View {
 		return ZStack(alignment: .bottom) {
 			ScrollView {
 				VStack(alignment: .leading, spacing: 0) {
-					Hero(album: album, cover: repo.covers[albumID], palette: p, back: { dismiss() }, people: { repo.path.append(.members(albumID)) })
+					Hero(album: album, cover: repo.coverOf(album), palette: p, back: { dismiss() }, people: { repo.path.append(.members(albumID)) },
+					changeCover: album.isOwner ? { coverMenu = true } : nil, coverBusy: coverBusy)
 					VStack(alignment: .leading, spacing: 0) {
 						if days.count > 1 { DayTickets(count: days.count, selected: $selected, palette: p).padding(.top, 14) }
 						HStack(alignment: .lastTextBaseline) {
@@ -69,7 +75,20 @@ struct AlbumView: View {
 								LocalTile(job: j, sent: uploader.sent(j)).onTapGesture { repo.path.append(.uploads(albumID)) }
 							}
 							ForEach(items) { m in
-								Tile(media: m, palette: p).onTapGesture { repo.path.append(.photo(albumID: albumID, mediaID: m.id)) }
+								Tile(media: m, palette: p)
+									.overlay {
+										if choosingCover && m.id == album.coverMediaID {
+											RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(TripColors.accent, lineWidth: 3)
+										}
+									}
+									.onTapGesture {
+										if choosingCover {
+											choosingCover = false
+											changeCover { try await API.setCover(albumID, mediaID: m.id) }
+										} else {
+											repo.path.append(.photo(albumID: albumID, mediaID: m.id))
+										}
+									}
 							}
 						}
 						if feed != nil && items.isEmpty && mine.isEmpty {
@@ -83,7 +102,22 @@ struct AlbumView: View {
 			}
 			.ignoresSafeArea(edges: .top)
 
-			VStack(spacing: 10) {
+			if choosingCover {
+				VStack {
+					HStack {
+						Text("Toque na foto que vai ser a capa").font(Type.label).foregroundStyle(p.text)
+						Spacer()
+						Button("Cancelar") { choosingCover = false }.font(.system(size: 13, weight: .heavy)).foregroundStyle(p.accent).touchTarget()
+					}
+					.padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 4)
+					.glass(RoundedRectangle(cornerRadius: 22, style: .continuous), tint: Color(argb: 0xF00E141E))
+					.padding(12)
+					Spacer()
+				}
+			}
+
+			if !choosingCover { VStack(spacing: 10) {
+				if let error { Text(error).font(Type.label).foregroundStyle(Color(hex: 0xFF9C9C)) }
 				if copying > 0 || sending > 0 || failed > 0 {
 					Button { repo.path.append(.uploads(albumID)) } label: {
 						Text(copying > 0 ? "Preparando \(copying) \(copying == 1 ? "arquivo" : "arquivos")…"
@@ -97,8 +131,16 @@ struct AlbumView: View {
 				TactileButton(title: selected.map { "Adicionar ao dia \($0)" } ?? "Adicionar fotos", systemImage: "plus",
 					fill: p.accent, edge: p.accentEdge, ink: p.accentInk) { picking = true }
 			}
-			.padding(16)
+			.padding(16) }
 		}
+		.confirmationDialog("Capa do álbum", isPresented: $coverMenu, titleVisibility: .visible) {
+			Button("Escolher uma foto do álbum") { choosingCover = true }
+			Button("Enviar outra foto") { pickingCover = true }
+			if !album.coverURL.isEmpty {
+				Button("Automática (a foto mais nova)") { changeCover { try await API.clearCover(albumID) } }
+			}
+		} message: { Text("Todo mundo do álbum vê a capa.") }
+		.coverPicker(isPresented: $pickingCover) { jpeg in changeCover { try await API.setCoverPhoto(albumID, jpeg: jpeg) } }
 		.background(p.bg.ignoresSafeArea())
 		.photosPicker(isPresented: $picking, selection: $pickerItems, maxSelectionCount: 50, matching: .any(of: [.images, .videos]),
 			preferredItemEncoding: .current, photoLibrary: .shared())
@@ -141,6 +183,14 @@ struct AlbumView: View {
 		}
 	}
 
+	private func changeCover(_ call: @escaping () async throws -> Album) {
+		coverBusy = true; error = nil
+		Task {
+			defer { coverBusy = false }
+			do { repo.put(try await call()) } catch { self.error = repo.handle(error) }
+		}
+	}
+
 	private func loadAlbum() async {
 		do { try await repo.loadAlbum(albumID) } catch { self.error = repo.handle(error) }
 	}
@@ -158,6 +208,9 @@ private struct Hero: View {
 	let palette: AlbumPalette
 	let back: () -> Void
 	let people: () -> Void
+	/// The owner changes the cover (nil for everyone else).
+	var changeCover: (() -> Void)?
+	var coverBusy = false
 
 	var body: some View {
 		let start = Day(album.startsOn), end = Day(album.endsOn)
@@ -187,6 +240,15 @@ private struct Hero: View {
 			HStack {
 				GlassIconButton(systemName: "chevron.left", label: "Voltar", tint: palette.glass, action: back)
 				Spacer()
+				if let changeCover {
+					Button(action: changeCover) {
+						ZStack {
+							if coverBusy { ProgressView().tint(palette.text) } else { Image(systemName: "photo").font(.system(size: 16, weight: .semibold)).foregroundStyle(palette.text) }
+						}
+						.frame(width: 44, height: 44).glass(Circle(), tint: palette.glass)
+					}
+					.buttonStyle(.plain).disabled(coverBusy).accessibilityLabel("Mudar a capa")
+				}
 				ShareLink(item: inviteText) {
 					HStack(spacing: 6) {
 						Image(systemName: "person.badge.plus").font(.system(size: 15, weight: .semibold))

@@ -54,10 +54,14 @@ public struct Album: Codable, Hashable, Sendable, Identifiable {
 	public var role: String
 	public var memberCount: Int
 	public var createdBy: String
+	/// The cover the owner chose (signed), empty for automatic (the newest photo).
+	public var coverURL: String
+	public var coverMediaID: String?
 
 	enum CodingKeys: String, CodingKey {
 		case id, kind, title, place, role
 		case startsOn = "starts_on", endsOn = "ends_on", inviteCode = "invite_code", memberCount = "member_count", createdBy = "created_by"
+		case coverURL = "cover_url", coverMediaID = "cover_media_id"
 	}
 
 	public init(from d: Decoder) throws {
@@ -72,6 +76,8 @@ public struct Album: Codable, Hashable, Sendable, Identifiable {
 		role = try c.decodeIfPresent(String.self, forKey: .role) ?? "member"
 		memberCount = try c.decodeIfPresent(Int.self, forKey: .memberCount) ?? 1
 		createdBy = try c.decodeIfPresent(String.self, forKey: .createdBy) ?? ""
+		coverURL = try c.decodeIfPresent(String.self, forKey: .coverURL) ?? ""
+		coverMediaID = try c.decodeIfPresent(String.self, forKey: .coverMediaID)
 	}
 
 	public var albumKind: AlbumKind { .of(kind) }
@@ -268,4 +274,53 @@ public struct LikeState: Codable, Sendable {
 	public var likeCount: Int
 	public var liked: Bool
 	enum CodingKeys: String, CodingKey { case liked, likeCount = "like_count" }
+}
+
+/// Something that happened that I should know (api/API.md "Notifications"). `text` is ready to show.
+public struct AppNotification: Codable, Hashable, Sendable, Identifiable {
+	public var id: String
+	public var kind: String
+	public var text: String
+	public var actor: Person
+	public var albumID: String
+	public var albumTitle: String
+	public var mediaID: String?
+	public var thumbURL: String
+	public var count: Int
+	public var createdAt: String
+	public var read: Bool
+
+	enum CodingKeys: String, CodingKey {
+		case id, kind, text, actor, count, read
+		case albumID = "album_id", albumTitle = "album_title", mediaID = "media_id", thumbURL = "thumb_url", createdAt = "created_at"
+	}
+
+	public init(from d: Decoder) throws {
+		let c = try d.container(keyedBy: CodingKeys.self)
+		id = try c.decode(String.self, forKey: .id)
+		kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
+		text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+		actor = try c.decode(Person.self, forKey: .actor)
+		albumID = try c.decode(String.self, forKey: .albumID)
+		albumTitle = try c.decodeIfPresent(String.self, forKey: .albumTitle) ?? ""
+		mediaID = try c.decodeIfPresent(String.self, forKey: .mediaID)
+		thumbURL = try c.decodeIfPresent(String.self, forKey: .thumbURL) ?? ""
+		count = try c.decodeIfPresent(Int.self, forKey: .count) ?? 1
+		createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
+		read = try c.decodeIfPresent(Bool.self, forKey: .read) ?? false
+	}
+}
+
+public struct NotificationPage: Codable, Sendable {
+	public var items: [AppNotification]
+	public var next: String?
+	public var unread: Int
+
+	public init(from d: Decoder) throws {
+		let c = try d.container(keyedBy: CodingKeys.self)
+		items = try c.decodeIfPresent([AppNotification].self, forKey: .items) ?? []
+		next = try c.decodeIfPresent(String.self, forKey: .next)
+		unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
+	}
+	enum CodingKeys: String, CodingKey { case items, next, unread }
 }

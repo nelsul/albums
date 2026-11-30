@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -109,6 +110,17 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	var error by remember { mutableStateOf<String?>(null) }
 	val ctx = LocalContext.current
 	val scope = rememberCoroutineScope()
+	// The owner's cover: the options sheet, and "tap the cover photo" mode on the grid.
+	var coverSheet by remember { mutableStateOf(false) }
+	var choosingCover by remember { mutableStateOf(false) }
+	var coverBusy by remember { mutableStateOf(false) }
+	fun changeCover(call: suspend () -> com.nelsul.albums.core.Album) {
+		coverBusy = true; error = null
+		scope.launch {
+			try { Repo.put(call()) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message } finally { coverBusy = false }
+		}
+	}
+	val coverPicker = com.nelsul.albums.lite.feature.people.rememberCoverPicker { jpeg -> changeCover { com.nelsul.albums.core.Api.setCoverPhoto(albumId, jpeg) } }
 
 	LaunchedEffect(albumId) {
 		try { Repo.loadAlbum(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
@@ -184,7 +196,8 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			horizontalArrangement = Arrangement.spacedBy(6.dp),
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
-			item(span = { GridItemSpan(maxLineSpan) }) { Hero(album, covers[albumId], p, onBack, onInvite = { share(ctx, album) }, onPeople = onPeople) }
+			item(span = { GridItemSpan(maxLineSpan) }) { Hero(album, com.nelsul.albums.lite.coverOf(album, covers), p, onBack, onInvite = { share(ctx, album) }, onPeople = onPeople,
+				onCover = if (album.isOwner) ({ coverSheet = true }) else null, coverBusy = coverBusy) }
 			if (days.size > 1) item(span = { GridItemSpan(maxLineSpan) }) { DayTickets(days.size, selected, p) { selected = it } }
 			item(span = { GridItemSpan(maxLineSpan) }) {
 				Row(Modifier.padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
@@ -195,14 +208,27 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			}
 			item { AddTile(p, addPhotos) }
 			items(mine, key = { "local-" + it.id }) { j -> LocalTile(j, sentBytes[j.id], onClick = onUploads) }
-			items(items, key = { it.id }) { m -> Tile(m, onClick = { onPhoto(m.id) }) }
+			items(items, key = { it.id }) { m ->
+				Tile(m, chosen = choosingCover && m.id == album.coverMediaId, onClick = {
+					if (choosingCover) { choosingCover = false; changeCover { com.nelsul.albums.core.Api.setCover(albumId, m.id) } } else onPhoto(m.id)
+				})
+			}
 			if (feed != null && items.isEmpty() && mine.isEmpty()) item(span = { GridItemSpan(2) }) {
 				Text(if (selected != null) "Nenhuma foto deste dia ainda." else "Nenhuma foto ainda. Toque em Foto para enviar as suas.",
 					style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted, modifier = Modifier.padding(8.dp))
 			}
 		}
 
-		Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+		if (choosingCover) Glass(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(12.dp).fillMaxWidth(), RoundedCornerShape(22.dp), color = Color(0xF00E141E)) {
+			Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+				Text("Toque na foto que vai ser a capa", style = Type.label, color = p.text, modifier = Modifier.weight(1f))
+				Text("Cancelar", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.accent,
+					modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { choosingCover = false }.padding(horizontal = 14.dp, vertical = 13.dp))
+			}
+		}
+
+		if (!choosingCover) Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+			error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C), modifier = Modifier.padding(bottom = 8.dp)) }
 			if (sending > 0 || failed > 0) {
 				Glass(Modifier.padding(bottom = 10.dp).height(36.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onUploads), CircleShape, color = TripColors.glass) {
 					Text(
@@ -217,11 +243,47 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 				fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.plus,
 			)
 		}
+
+		if (coverSheet) CoverSheet(album, p, onClose = { coverSheet = false },
+			fromAlbum = { coverSheet = false; choosingCover = true },
+			ownPhoto = { coverSheet = false; coverPicker.pick() },
+			automatic = { coverSheet = false; changeCover { com.nelsul.albums.core.Api.clearCover(albumId) } })
+		com.nelsul.albums.lite.feature.people.AvatarCropHost(coverPicker)
+	}
+}
+
+/** The owner's cover choices, in the album's colors. */
+@Composable
+private fun CoverSheet(a: Album, p: AlbumPalette, onClose: () -> Unit, fromAlbum: () -> Unit, ownPhoto: () -> Unit, automatic: () -> Unit) {
+	androidx.activity.compose.BackHandler(onBack = onClose)
+	Box(Modifier.fillMaxSize().background(Color(0x990B0B0F)).clickable(onClick = onClose)) {
+		Column(
+			Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(p.surface)
+				.clickable(enabled = false) {}.navigationBarsPadding().padding(16.dp),
+			verticalArrangement = Arrangement.spacedBy(10.dp),
+		) {
+			Text("Capa do álbum", style = Type.heading.copy(fontWeight = FontWeight.ExtraBold), color = p.text)
+			Text("Todo mundo do álbum vê a capa.", style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted)
+			SheetRow(Icons.image, "Escolher uma foto do álbum", p, fromAlbum)
+			SheetRow(Icons.camera, "Enviar outra foto", p, ownPhoto)
+			if (a.coverUrl.isNotEmpty()) SheetRow(Icons.retry, "Automática (a foto mais nova)", p, automatic)
+		}
 	}
 }
 
 @Composable
-private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, onInvite: () -> Unit, onPeople: () -> Unit) {
+private fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, p: AlbumPalette, onClick: () -> Unit) {
+	Row(
+		Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp)).background(p.bg).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
+		verticalAlignment = Alignment.CenterVertically,
+	) {
+		Icon(icon, null, Modifier.size(20.dp), tint = p.accent)
+		Text(text, style = Type.label.copy(fontWeight = FontWeight.ExtraBold, fontSize = 14.sp), color = p.text, modifier = Modifier.padding(start = 12.dp))
+	}
+}
+
+@Composable
+private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, onInvite: () -> Unit, onPeople: () -> Unit, onCover: (() -> Unit)?, coverBusy: Boolean) {
 	val start = Trips.parse(a.startsOn)
 	val end = Trips.parse(a.endsOn)
 	Box(Modifier.fillMaxWidth()) {
@@ -234,6 +296,14 @@ private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, 
 				Icon(Icons.back, "Voltar", Modifier.align(Alignment.Center).size(22.dp), tint = p.text)
 			}
 			Spacer(Modifier.weight(1f))
+			// The owner changes the cover.
+			if (onCover != null) {
+				Glass(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !coverBusy, role = Role.Button, onClickLabel = "Mudar a capa", onClick = onCover), CircleShape, color = TripColors.glass) {
+					if (coverBusy) CircularProgressIndicator(Modifier.align(Alignment.Center).size(18.dp), color = p.text, strokeWidth = 2.dp)
+					else Icon(Icons.image, "Mudar a capa", Modifier.align(Alignment.Center).size(20.dp), tint = p.text)
+				}
+				Spacer(Modifier.size(8.dp))
+			}
 			Glass(Modifier.height(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Convidar pessoas", onClick = onInvite), CircleShape, color = TripColors.glass) {
 				Row(Modifier.align(Alignment.Center).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
 					Icon(Icons.invite, null, Modifier.size(18.dp), tint = p.text)
@@ -310,8 +380,10 @@ private fun AddTile(p: AlbumPalette, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Tile(m: Media, onClick: () -> Unit) {
-	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(TripColors.surface).clickable(role = Role.Image, onClickLabel = "Abrir", onClick = onClick)) {
+private fun Tile(m: Media, chosen: Boolean = false, onClick: () -> Unit) {
+	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(TripColors.surface)
+		.then(if (chosen) Modifier.border(3.dp, TripColors.accent, RoundedCornerShape(16.dp)) else Modifier)
+		.clickable(role = Role.Image, onClickLabel = "Abrir", onClick = onClick)) {
 		if (m.isVideo) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF26445C), Color(0xFF14202C)))))
 		ProgressiveImage(m, full = false, Modifier.fillMaxSize())
 		if (m.isVideo) Row(

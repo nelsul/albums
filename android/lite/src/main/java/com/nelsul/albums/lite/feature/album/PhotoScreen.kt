@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,9 +90,26 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 	val ctx = LocalContext.current
 	val p = paletteOf(album?.albumKind ?: com.nelsul.albums.core.AlbumKind.Trip)
 
+	// Opened from a notification, the album may not be loaded yet: load it, then show the photo.
+	if (feeds[albumId] == null) {
+		Box(Modifier.fillMaxSize().background(Color.Black))
+		LaunchedEffect(albumId) {
+			runCatching { Repo.loadAlbum(albumId) }
+			if (runCatching { Repo.loadFeed(albumId) }.isFailure) onBack()
+		}
+		return
+	}
 	if (items.isEmpty()) {
 		Box(Modifier.fillMaxSize().background(Color.Black)) { LaunchedBack(onBack) }
 		return
+	}
+	// The pager may have been made before the photos arrived: put it on the photo asked for, once.
+	var positioned by rememberSaveable { mutableStateOf(false) }
+	LaunchedEffect(Unit) {
+		if (!positioned) {
+			if (pager.currentPage != startIndex) pager.scrollToPage(startIndex)
+			positioned = true
+		}
 	}
 	val current = items[pager.currentPage.coerceIn(0, items.size - 1)]
 	val start = Trips.parse(album?.startsOn)
@@ -195,6 +213,19 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 						if (current.commentCount > 0) Text("${current.commentCount}", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.text, modifier = Modifier.padding(start = 6.dp))
 					}
 					Spacer(Modifier.weight(1f))
+					// The owner can make this photo the album's cover.
+					if (album?.isOwner == true) {
+						val isCover = album.coverMediaId == current.id
+						Box(
+							Modifier.padding(end = 8.dp).size(44.dp).clip(CircleShape).background(if (isCover) p.accent else p.surface)
+								.clickable(enabled = !isCover, role = Role.Button, onClickLabel = "Usar como capa") {
+									scope.launch {
+										try { Repo.put(Api.setCover(albumId, current.id)); error = null } catch (e: ApiError) { error = e.message }
+									}
+								},
+							contentAlignment = Alignment.Center,
+						) { Icon(Icons.image, if (isCover) "É a capa" else "Usar como capa", Modifier.size(19.dp), tint = if (isCover) p.accentInk else p.text) }
+					}
 					if (canDelete) Box(
 						Modifier.size(44.dp).clip(CircleShape).background(p.surface).clickable(role = Role.Button, onClickLabel = "Apagar") { confirm = true },
 						contentAlignment = Alignment.Center,

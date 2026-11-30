@@ -23,6 +23,19 @@ object AvatarImage {
 			decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
 		}
 
+	/** A framed rectangle (the bitmap's pixels) at most [maxWidth] wide, as JPEG: album covers. */
+	fun cropRect(bitmap: Bitmap, left: Int, top: Int, width: Int, height: Int, maxWidth: Int = 1600): ByteArray {
+		val l = left.coerceIn(0, bitmap.width - 1)
+		val t = top.coerceIn(0, bitmap.height - 1)
+		val w = width.coerceIn(1, bitmap.width - l)
+		val h = height.coerceIn(1, bitmap.height - t)
+		val part = Bitmap.createBitmap(bitmap, l, t, w, h)
+		val scaled = if (w <= maxWidth) part else Bitmap.createScaledBitmap(part, maxWidth, (h * maxWidth.toFloat() / w).toInt().coerceAtLeast(1), true)
+		val out = ByteArrayOutputStream()
+		scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
+		return out.toByteArray()
+	}
+
 	/** The square the person framed (in the bitmap's pixels), as a 512 px JPEG. */
 	fun crop(bitmap: Bitmap, left: Int, top: Int, side: Int): ByteArray {
 		val l = left.coerceIn(0, bitmap.width - 1)

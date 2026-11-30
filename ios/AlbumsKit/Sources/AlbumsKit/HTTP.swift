@@ -152,6 +152,20 @@ public enum API {
 
 	public static func completeBody(etags: [String]) -> Data { HTTP.body(["etags": etags]) }
 
+	public static func notifications(before: String? = nil) async throws -> NotificationPage { try await get("/api/notifications", query: ["before": before]) }
+	public static func unreadNotifications() async throws -> Int {
+		struct Out: Decodable { let unread: Int }
+		return try await HTTP.json(Out.self, HTTP.request(base, "GET", "/api/notifications/unread")).unread
+	}
+	public static func readNotifications() async throws { try await call("POST", "/api/notifications/read") }
+
+	/// The owner's cover: one of the album's photos, a photo of its own (JPEG), or automatic.
+	public static func setCover(_ albumID: String, mediaID: String) async throws -> Album { try await send("PUT", "/api/albums/\(albumID)/cover", ["media_id": mediaID]) }
+	public static func setCoverPhoto(_ albumID: String, jpeg: Data) async throws -> Album {
+		try await HTTP.json(Album.self, HTTP.request(base, "PUT", "/api/albums/\(albumID)/cover", body: jpeg, contentType: "image/jpeg"))
+	}
+	public static func clearCover(_ albumID: String) async throws -> Album { try await HTTP.json(Album.self, HTTP.request(base, "DELETE", "/api/albums/\(albumID)/cover")) }
+
 	public static func forgetSession() async { _ = try? await HTTP.send(HTTP.request(base, "POST", "/api/session/forget", body: Data())) }
 
 	static func clean(_ code: String) -> String {

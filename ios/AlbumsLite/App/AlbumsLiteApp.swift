@@ -51,6 +51,7 @@ enum Route: Hashable {
 	case profile
 	case friends
 	case members(String)
+	case notifications
 }
 
 /// Every screen after the welcome one, in one navigation stack with the app's own headers.
@@ -71,6 +72,7 @@ struct MainView: View {
 						case .profile: ProfileView()
 						case .friends: FriendsView()
 						case .members(let albumID): MembersView(albumID: albumID)
+						case .notifications: NotificationsView()
 						}
 					}
 					.toolbar(.hidden, for: .navigationBar)

@@ -18,6 +18,8 @@ class LiteApp : Application(), SingletonImageLoader.Factory {
 		super.onCreate()
 		TokenStore.init(this)
 		Uploads.init(this)
+		com.nelsul.albums.core.NotificationCheck.launcher = MainActivity::class.java
+		com.nelsul.albums.core.NotificationCheck.init(this)
 	}
 
 	/**
