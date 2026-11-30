@@ -103,6 +103,10 @@ data class Media(
 	@SerialName("video_url") val videoUrl: String = "",
 	/** The low-res picture the uploader's phone sent while the original travels. */
 	@SerialName("preview_url") val previewUrl: String = "",
+	/** What the sender wrote about it, and where it was taken (null when unknown). */
+	val caption: String = "",
+	val lat: Double? = null,
+	val lng: Double? = null,
 	/** Everyone's likes and comments; [liked]: whether I liked it. */
 	@SerialName("like_count") val likeCount: Int = 0,
 	val liked: Boolean = false,

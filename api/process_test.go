@@ -180,7 +180,11 @@ func TestToolProcessor(t *testing.T) {
 			if len(d.Placeholder) > 2000 {
 				t.Fatalf("placeholder too big: %d bytes", len(d.Placeholder))
 			}
-			t.Logf("%s → %dx%d, placeholder %d B", name, d.Width, d.Height, len(d.Placeholder))
+			gps := "no GPS"
+			if d.Lat != nil {
+				gps = "GPS"
+			}
+			t.Logf("%s → %dx%d, placeholder %d B, %s", name, d.Width, d.Height, len(d.Placeholder), gps)
 		})
 	}
 	_ = http.StatusOK
@@ -241,4 +245,47 @@ func TestPhotosDontWaitForVideos(t *testing.T) {
 	}
 	close(gate)
 	waitFor(st.Media.ID)
+}
+
+func TestParseGPS(t *testing.T) {
+	for _, tc := range []struct {
+		name, json string
+		ok         bool
+		lat, lng   float64
+	}{
+		{"photo", `[{"SourceFile":"a.heic","GPSLatitude":-25.4284,"GPSLongitude":-49.2733}]`, true, -25.4284, -49.2733},
+		{"video", `[{"SourceFile":"a.mov","GPSCoordinates":"-25.4284 -49.2733 934.2"}]`, true, -25.4284, -49.2733},
+		{"none", `[{"SourceFile":"a.jpg"}]`, false, 0, 0},
+		{"no fix", `[{"GPSLatitude":0,"GPSLongitude":0}]`, false, 0, 0},
+		{"broken", `not json`, false, 0, 0},
+	} {
+		lat, lng := parseGPS([]byte(tc.json))
+		if (lat != nil) != tc.ok || (tc.ok && (*lat != tc.lat || *lng != tc.lng)) {
+			t.Errorf("%s: got %v %v", tc.name, lat, lng)
+		}
+	}
+}
+
+func TestProcessingKeepsALocationAlreadyThere(t *testing.T) {
+	ta := newTestApp(t, "ana")
+	var al Album
+	ta.as("ana").do("POST", "/api/albums", map[string]any{"kind": "trip", "title": "Praia"}, &al)
+	path := "/api/albums/" + al.ID
+	ta.App.proc.(*fakeProcessor).gps = &[2]float64{-25.43, -49.27}
+	fromFile := upload(t, ta, "ana", path, 1000, nil)
+	placed := upload(t, ta, "ana", path, 1000, nil)
+	// A location already set (brought from Viagem) wins over the file's.
+	if _, err := ta.db.Exec(context.Background(), `UPDATE media SET lat = 1, lng = 2 WHERE id = $1`, placed.ID); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, ta)
+	var a, b Media
+	ta.as("ana").do("GET", "/api/media/"+fromFile.ID, nil, &a)
+	ta.as("ana").do("GET", "/api/media/"+placed.ID, nil, &b)
+	if a.Lat == nil || *a.Lat != -25.43 || *a.Lng != -49.27 {
+		t.Fatalf("from the file: %v %v", a.Lat, a.Lng)
+	}
+	if *b.Lat != 1 || *b.Lng != 2 {
+		t.Fatalf("already placed: %v %v", *b.Lat, *b.Lng)
+	}
 }

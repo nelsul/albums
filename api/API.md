@@ -95,6 +95,9 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
   "poster_url": "",
   "video_url": "",
   "preview_url": "",
+  "caption": "Jardim Botânico",
+  "lat": -25.4419,
+  "lng": -49.2399,
   "like_count": 3,
   "liked": true,
   "comment_count": 2
@@ -109,6 +112,7 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
   - `placeholder` is a ~24 px JPEG as a `data:` URI (about 1 KB): blur it and show it at once.
 - `width`, `height` (of the display or video version) and `duration_s` (videos) come with processing.
 - `taken_at` comes from the phone (EXIF or video metadata) and may be null.
+- `caption` is what the sender wrote (may be empty). `lat` and `lng` are where it was taken, read from the file's GPS by the media worker (null when unknown, and until processed).
 - `like_count` and `comment_count` count everyone's; `liked` says whether the person asking liked it. They come with the feed and with `GET /api/media/{id}`.
 - `url` reads the original and only comes with `ready` media. It is signed once per UTC day, so it stays the same all day: **cache by the path without the query**, which never changes.
 - Accepted types: `image/jpeg`, `image/heic`, `image/heif`, `image/png`, `image/webp`, `image/avif`, `video/mp4`, `video/quicktime`, `video/3gpp`, `video/webm`. Photos can be up to 200 MB and videos up to 4 GB.
@@ -129,6 +133,7 @@ Only the uploader asks for parts or completes. An upload left unfinished for 3 d
 |---|---|
 | `GET /api/albums/{id}/media?limit=&before=` | the feed: `{items: [media], next}`. Ready items, and items still uploading that have a preview; newest moment first (`taken_at`, else when sent). `limit` 1–100 (default 50); pass `next` as `before` for the next page; `next` is null on the last page |
 | `GET /api/media/{id}` | one item (an upload in progress only for the uploader, or once it has a preview) |
+| `PATCH /api/media/{id}` `{caption}` | the item with its new caption (up to 2000 characters, trimmed). Only the uploader |
 | `DELETE /api/media/{id}` | 204. The uploader or the album's owner. Cancels an upload in progress |
 
 Deleting an album, or one item, deletes the originals and every version from the bucket, and its likes and comments.

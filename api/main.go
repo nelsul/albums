@@ -120,7 +120,11 @@ type App struct {
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	if err := run(log); err != nil {
+	cmd := run
+	if len(os.Args) > 1 && os.Args[1] == "import-viagem" {
+		cmd = runImportViagem // a one-off, see import_viagem.go
+	}
+	if err := cmd(log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
@@ -265,6 +269,7 @@ func (a *App) routes() http.Handler {
 			r.Get("/albums/{id}/media", a.handleListMedia)
 			r.Post("/albums/{id}/media", a.handleStartUpload)
 			r.Get("/media/{id}", a.handleGetMedia)
+			r.Patch("/media/{id}", a.handleUpdateMedia)
 			r.Delete("/media/{id}", a.handleDeleteMedia)
 			r.Post("/media/{id}/parts", a.handlePartURLs)
 			r.Post("/media/{id}/complete", a.handleCompleteUpload)

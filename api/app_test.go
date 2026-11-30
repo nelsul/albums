@@ -87,6 +87,18 @@ func (f *fakeAccounts) Session(_ context.Context, token string) (*Account, error
 
 func (f *fakeAccounts) Forget(string) {}
 
+func (f *fakeAccounts) ByEmail(_ context.Context, emails []string) ([]Account, error) {
+	var out []Account
+	for _, e := range emails {
+		for _, p := range f.people {
+			if strings.EqualFold(p.Email, e) {
+				out = append(out, *p)
+			}
+		}
+	}
+	return out, nil
+}
+
 // client calls the API in-process as one person.
 type client struct {
 	t     *testing.T
@@ -135,6 +147,13 @@ func (s *fakeStore) NewUpload(_ context.Context, key, _ string) (string, error) 
 
 func (s *fakeStore) PartURL(_ context.Context, key, uploadID string, part int) (string, error) {
 	return fmt.Sprintf("https://bucket.test/%s?partNumber=%d&uploadId=%s", key, part, uploadID), nil
+}
+
+// object stores a whole file at once (a copy from another bucket).
+func (s *fakeStore) object(key string, n int64) {
+	s.mu.Lock()
+	s.objects[key] = n
+	s.mu.Unlock()
 }
 
 func (s *fakeStore) put(key string, n int64) {
@@ -218,6 +237,8 @@ type fakeProcessor struct {
 	calls int
 	// videoGate, when set, holds every video until it is closed (a slow video).
 	videoGate chan struct{}
+	// gps, when set, is the location "read" from every photo.
+	gps *[2]float64
 }
 
 func (p *fakeProcessor) make(dir string, names ...string) (map[string]string, error) {
@@ -244,7 +265,11 @@ func (p *fakeProcessor) Photo(_ context.Context, _, dir string) (Derived, error)
 	if err != nil {
 		return Derived{}, err
 	}
-	return Derived{Thumb: f["thumb.webp"], Display: f["display.webp"], Placeholder: "data:image/jpeg;base64,AAA=", Width: 1200, Height: 1600}, nil
+	d := Derived{Thumb: f["thumb.webp"], Display: f["display.webp"], Placeholder: "data:image/jpeg;base64,AAA=", Width: 1200, Height: 1600}
+	if p.gps != nil {
+		d.Lat, d.Lng = &p.gps[0], &p.gps[1]
+	}
+	return d, nil
 }
 
 func (p *fakeProcessor) Video(ctx context.Context, _, dir string) (Derived, error) {
