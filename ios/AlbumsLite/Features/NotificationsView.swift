@@ -2,7 +2,8 @@ import AlbumsKit
 import SwiftUI
 
 /// What happened in my albums, newest first: likes and comments on my photos, new photos, people
-/// joining. Opening it marks everything read; a tap opens the photo (or the album). The same as Android.
+/// joining, invites and requests to join. Opening it marks everything read; a tap opens the photo, the
+/// album, its people (a request) or the home screen (an invite, answered there). The same as Android.
 struct NotificationsView: View {
 	@EnvironmentObject private var repo: Repo
 	@Environment(\.dismiss) private var dismiss
@@ -45,7 +46,13 @@ struct NotificationsView: View {
 
 	private func row(_ n: AppNotification) -> some View {
 		Button {
-			if let m = n.mediaID, n.kind != "media" { repo.path.append(.photo(albumID: n.albumID, mediaID: m)) } else { repo.path.append(.album(n.albumID)) }
+			// An invite is answered on the home screen; a request in the album's people.
+			switch n.kind {
+			case "invite": repo.path = []
+			case "request": repo.path.append(contentsOf: [.album(n.albumID), .members(n.albumID)])
+			default:
+				if let m = n.mediaID, n.kind != "media" { repo.path.append(.photo(albumID: n.albumID, mediaID: m)) } else { repo.path.append(.album(n.albumID)) }
+			}
 		} label: {
 			HStack(spacing: 12) {
 				Avatar(name: n.actor.name, id: n.actor.id, url: n.actor.avatarURL, size: 44)

@@ -114,7 +114,26 @@ object Api {
 	suspend fun comment(mediaId: String, body: String): Comment = post("/api/media/$mediaId/comments", NewComment(body))
 	suspend fun deleteComment(id: String) = delete("/api/comments/$id")
 	suspend fun invite(code: String): InvitePreview = get("/api/invites/${code.trim()}")
-	suspend fun join(code: String): Album = postEmpty("/api/invites/${code.trim()}/join")
+	/** In at once (already in, or invited), or a request the owner has to approve. */
+	suspend fun join(code: String): JoinResult {
+		val text = Http.execute(Http.request(base, "POST", "/api/invites/${code.trim()}/join"))
+		val obj = Http.json.parseToJsonElement(text).jsonObject
+		return if ("album_id" in obj) JoinResult(null, Http.json.decodeFromString<InvitePreview>(text))
+		else JoinResult(Http.json.decodeFromString<Album>(text), null)
+	}
+
+	/** Albums I'm invited to and albums I asked to join. */
+	suspend fun waiting(): List<InvitePreview> = get("/api/albums/waiting")
+	suspend fun acceptInvite(albumId: String): Album = postEmpty("/api/albums/$albumId/invite/accept")
+	suspend fun declineInvite(albumId: String) { Http.execute(Http.request(base, "POST", "/api/albums/$albumId/invite/decline")) }
+	suspend fun withdrawRequest(albumId: String) = delete("/api/albums/$albumId/request")
+
+	/** The owner's side: invites not answered yet, and requests to join. */
+	suspend fun albumWaiting(albumId: String): AlbumWaiting = get("/api/albums/$albumId/invites")
+	suspend fun inviteFriend(albumId: String, accountId: String): InviteResult = post("/api/albums/$albumId/invites", InviteBody(accountId))
+	suspend fun cancelInvite(albumId: String, userId: String) = delete("/api/albums/$albumId/invites/$userId")
+	suspend fun approve(albumId: String, userId: String): Member = postEmpty("/api/albums/$albumId/requests/$userId/approve")
+	suspend fun decline(albumId: String, userId: String) = delete("/api/albums/$albumId/requests/$userId")
 	suspend fun forgetSession() { runCatching { Http.execute(Http.request(base, "POST", "/api/session/forget")) } }
 }
 
@@ -144,3 +163,6 @@ object Accounts {
 		TokenStore.clear()
 	}
 }
+
+@Serializable
+data class InviteBody(@SerialName("account_id") val accountId: String)

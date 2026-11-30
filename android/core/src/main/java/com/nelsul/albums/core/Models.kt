@@ -77,7 +77,37 @@ data class InvitePreview(
 	@SerialName("member_count") val memberCount: Int = 1,
 	val owner: Person,
 	@SerialName("is_member") val isMember: Boolean = false,
+	/** The chosen cover, else the newest photo: all someone outside sees of the album. */
+	@SerialName("cover_url") val coverUrl: String = "",
+	/** member, invited (waiting for my answer), requested (waiting for the owner), or "". */
+	val state: String = "",
+	/** In my waiting list: who invited me, and since when. */
+	@SerialName("invited_by") val invitedBy: Person? = null,
+	val since: String? = null,
+) {
+	val isInvited get() = state == "invited"
+	val isRequested get() = state == "requested"
+}
+
+/** Someone the owner invited, or someone asking to join (the owner's side). */
+@Serializable
+data class Waiting(
+	val id: String,
+	val name: String = "",
+	val handle: String = "",
+	@SerialName("avatar_url") val avatarUrl: String = "",
+	@SerialName("invited_by") val invitedBy: Person? = null,
+	val since: String = "",
 )
+
+@Serializable
+data class AlbumWaiting(val invited: List<Waiting> = emptyList(), val requests: List<Waiting> = emptyList())
+
+@Serializable
+data class InviteResult(val person: Person, val state: String)
+
+/** What the code did: I'm in ([album]), or I asked the owner ([requested]). */
+data class JoinResult(val album: Album?, val requested: InvitePreview?)
 
 @Serializable
 data class Media(

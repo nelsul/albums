@@ -41,7 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.ApiError
+import com.nelsul.albums.core.AlbumWaiting
 import com.nelsul.albums.core.Member
+import com.nelsul.albums.core.Waiting
 import com.nelsul.albums.lite.Repo
 import com.nelsul.albums.lite.feature.people.PersonRef
 import com.nelsul.albums.lite.feature.people.PersonSheet
@@ -56,7 +58,10 @@ import com.nelsul.albums.lite.ui.TripColors
 import com.nelsul.albums.lite.ui.Type
 import kotlinx.coroutines.launch
 
-/** Who's in the album, in the album's own look. The owner can remove people; anyone else can leave. */
+/**
+ * Who's in the album, in the album's own look. The owner approves who asks to join (with the code),
+ * invites friends and removes people; anyone else can leave. Anyone can share the code.
+ */
 @Composable
 fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onProfile: () -> Unit, onExpired: () -> Unit) {
 	val albums by Repo.albums.collectAsState()
@@ -67,6 +72,9 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 	var removing by remember { mutableStateOf<Member?>(null) }
 	var leaving by remember { mutableStateOf(false) }
 	var open by remember { mutableStateOf<PersonRef?>(null) }
+	var waiting by remember { mutableStateOf(AlbumWaiting()) }
+	var inviting by remember { mutableStateOf(false) }
+	var answering by remember { mutableStateOf<String?>(null) }
 	val scope = rememberCoroutineScope()
 	val ctx = LocalContext.current
 	val p = paletteOf(album?.albumKind ?: com.nelsul.albums.core.AlbumKind.Trip)
@@ -74,7 +82,15 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 	fun failed(e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
 	suspend fun load() {
 		members = Api.members(albumId)
-		runCatching { Repo.loadAlbum(albumId) }
+		val a = runCatching { Repo.loadAlbum(albumId) }.getOrNull()
+		if (a?.isOwner == true) waiting = Api.albumWaiting(albumId)
+	}
+	// Approving, declining or taking an invite back; then everything again.
+	fun act(id: String, action: suspend () -> Unit) {
+		answering = id; error = null
+		scope.launch {
+			try { action(); load() } catch (e: ApiError) { failed(e) } finally { answering = null }
+		}
 	}
 	LaunchedEffect(albumId) {
 		if (Repo.me.value == null) runCatching { Repo.me.value = Api.me() }
@@ -95,6 +111,16 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 			error?.let { Text(it, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
 			val list = members
 			LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)) {
+				if (waiting.requests.isNotEmpty()) {
+					item { Section("Pedidos para entrar", p) }
+					items(waiting.requests, key = { "r" + it.id }) { w ->
+						WaitingRow(w, p, "pediu pelo código", { open = PersonRef(w.name, w.handle, w.avatarUrl, w.id) }) {
+							SmallAction("Recusar", p.surface, p.text, answering == null) { act(w.id) { Api.decline(albumId, w.id) } }
+							SmallAction("Aprovar", p.accent, p.accentInk, answering == null) { act(w.id) { Api.approve(albumId, w.id) } }
+						}
+					}
+				}
+				if (waiting.requests.isNotEmpty() || waiting.invited.isNotEmpty()) item { Section("No álbum", p) }
 				if (list == null) item { Text("Carregando…", style = Type.label, color = p.muted, modifier = Modifier.padding(20.dp)) }
 				else items(list, key = { it.id }) { m ->
 					val isMe = m.id == me?.id
@@ -117,14 +143,31 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 						}
 					}
 				}
+				if (waiting.invited.isNotEmpty()) {
+					item { Section("Convidados", p) }
+					items(waiting.invited, key = { "i" + it.id }) { w ->
+						WaitingRow(w, p, "Ainda não respondeu", { open = PersonRef(w.name, w.handle, w.avatarUrl, w.id) }) {
+							SmallAction("Cancelar", p.surface, p.text, answering == null) { act(w.id) { Api.cancelInvite(albumId, w.id) } }
+						}
+					}
+				}
 			}
 			Column(Modifier.navigationBarsPadding().padding(16.dp)) {
 				album?.let { a ->
-					TactileButton(
-						"Convidar pessoas", {
-							val text = "Entra no álbum “${a.title}” no Albums! Abra o app, toque em Entrar com código e use: ${a.inviteCode}"
-							ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Convidar para ${a.title}"))
-						}, Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.invite,
+					val share = {
+						val text = "Entra no álbum “${a.title}” no Albums! Abra o app, toque em Entrar com código e use: ${a.inviteCode}"
+						ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Convidar para ${a.title}"))
+					}
+					if (a.isOwner) {
+						TactileButton("Convidar amigos", { inviting = true }, Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.invite)
+						Text(
+							"Compartilhar código · ${a.inviteCode}", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.text,
+							modifier = Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable(role = Role.Button, onClick = share).padding(horizontal = 16.dp, vertical = 13.dp),
+						)
+					} else TactileButton("Compartilhar código", share, Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.invite)
+					if (!a.isOwner) Text(
+						"Quem entrar com o código espera ${members?.firstOrNull { it.role == "owner" }?.name?.ifEmpty { null } ?: "o dono"} aprovar.",
+						style = Type.small, color = p.muted, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp),
 					)
 					if (!a.isOwner) {
 						Spacer(Modifier.height(4.dp))
@@ -136,6 +179,14 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 				}
 			}
 		}
+		if (inviting) InviteFriendsSheet(
+			albumId, p,
+			inAlbum = members.orEmpty().map { it.handle }.toSet(),
+			invited = waiting.invited.map { it.handle }.toSet(),
+			onInvited = { scope.launch { runCatching { load() } } },
+			onClose = { inviting = false },
+			onExpired = onExpired,
+		)
 		open?.let { PersonSheet(it, onClose = { open = null }, onProfile = { open = null; onProfile() }) }
 	}
 
@@ -143,7 +194,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 		AlertDialog(
 			onDismissRequest = { removing = null },
 			title = { Text("Remover ${m.name.ifEmpty { "essa pessoa" }}?") },
-			text = { Text("Sai do álbum e deixa de ver as fotos. As fotos que enviou continuam. Dá para voltar com o código do convite.") },
+			text = { Text("Sai do álbum e deixa de ver as fotos. As fotos que enviou continuam. Para voltar, precisa de um convite seu ou da sua aprovação.") },
 			confirmButton = {
 				TextButton(onClick = {
 					removing = null
@@ -156,7 +207,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 	if (leaving) AlertDialog(
 		onDismissRequest = { leaving = false },
 		title = { Text("Sair de ${album?.title ?: "este álbum"}?") },
-		text = { Text("Você deixa de ver as fotos. As que enviou continuam no álbum. Dá para voltar com o código do convite.") },
+		text = { Text("Você deixa de ver as fotos. As que enviou continuam no álbum. Para voltar, quem criou o álbum precisa aprovar.") },
 		confirmButton = {
 			TextButton(onClick = {
 				leaving = false
@@ -168,4 +219,30 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 		},
 		dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancelar") } },
 	)
+}
+
+@Composable
+private fun Section(text: String, p: AlbumPalette) {
+	Text(text, style = Type.heading.copy(fontSize = 15.sp), color = p.muted, modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
+}
+
+/** Someone asking to join, or invited and not answering yet, with the owner's buttons. */
+@Composable
+private fun WaitingRow(w: Waiting, p: AlbumPalette, note: String, onOpen: () -> Unit, actions: @Composable () -> Unit) {
+	Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Ver ${w.name}", onClick = onOpen).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+		Avatar(w.name, w.id, w.avatarUrl, 46.dp)
+		Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+			Text(w.name.ifEmpty { "Alguém" }, style = Type.heading.copy(fontSize = 16.sp, fontWeight = FontWeight.ExtraBold), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Text(if (w.handle.isNotEmpty()) "@${w.handle} · $note" else note, style = Type.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+		}
+		Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) { actions() }
+	}
+}
+
+@Composable
+private fun SmallAction(text: String, fill: androidx.compose.ui.graphics.Color, ink: androidx.compose.ui.graphics.Color, enabled: Boolean, onClick: () -> Unit) {
+	Box(
+		Modifier.height(44.dp).clip(CircleShape).background(fill).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+		contentAlignment = Alignment.Center,
+	) { Text(text, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = ink) }
 }

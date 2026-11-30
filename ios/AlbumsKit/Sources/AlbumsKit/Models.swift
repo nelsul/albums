@@ -129,10 +129,21 @@ public struct InvitePreview: Codable, Hashable, Sendable {
 	public var memberCount: Int
 	public var owner: Person
 	public var isMember: Bool
+	/// The chosen cover, else the newest photo: all someone outside sees of the album.
+	public var coverURL: String
+	/// member, invited (waiting for my answer), requested (waiting for the owner), or "".
+	public var state: String
+	/// In my waiting list: who invited me, and since when.
+	public var invitedBy: Person?
+	public var since: String?
+
+	public var isInvited: Bool { state == "invited" }
+	public var isRequested: Bool { state == "requested" }
 
 	enum CodingKeys: String, CodingKey {
-		case kind, title, place, owner
+		case kind, title, place, owner, state, since
 		case albumID = "album_id", startsOn = "starts_on", endsOn = "ends_on", memberCount = "member_count", isMember = "is_member"
+		case coverURL = "cover_url", invitedBy = "invited_by"
 	}
 
 	public init(from d: Decoder) throws {
@@ -146,7 +157,45 @@ public struct InvitePreview: Codable, Hashable, Sendable {
 		memberCount = try c.decodeIfPresent(Int.self, forKey: .memberCount) ?? 1
 		owner = try c.decode(Person.self, forKey: .owner)
 		isMember = try c.decodeIfPresent(Bool.self, forKey: .isMember) ?? false
+		coverURL = try c.decodeIfPresent(String.self, forKey: .coverURL) ?? ""
+		state = try c.decodeIfPresent(String.self, forKey: .state) ?? (isMember ? "member" : "")
+		invitedBy = try c.decodeIfPresent(Person.self, forKey: .invitedBy)
+		since = try c.decodeIfPresent(String.self, forKey: .since)
 	}
+}
+
+/// Someone the owner invited, or someone asking to join (the owner's side).
+public struct Waiting: Codable, Hashable, Sendable, Identifiable {
+	public var id: String
+	public var name: String
+	public var handle: String
+	public var avatarURL: String
+	public var invitedBy: Person?
+
+	enum CodingKeys: String, CodingKey { case id, name, handle, avatarURL = "avatar_url", invitedBy = "invited_by" }
+
+	public init(from d: Decoder) throws {
+		let c = try d.container(keyedBy: CodingKeys.self)
+		id = try c.decode(String.self, forKey: .id)
+		name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+		handle = try c.decodeIfPresent(String.self, forKey: .handle) ?? ""
+		avatarURL = try c.decodeIfPresent(String.self, forKey: .avatarURL) ?? ""
+		invitedBy = try c.decodeIfPresent(Person.self, forKey: .invitedBy)
+	}
+
+	public var person: Person { Person(id: id, name: name, handle: handle, avatarURL: avatarURL) }
+}
+
+public struct AlbumWaiting: Codable, Hashable, Sendable {
+	public var invited: [Waiting]
+	public var requests: [Waiting]
+	public init(invited: [Waiting] = [], requests: [Waiting] = []) { self.invited = invited; self.requests = requests }
+}
+
+/// What the code did: I'm in (`album`), or I asked the owner (`requested`).
+public enum JoinResult: Sendable {
+	case joined(Album)
+	case requested(InvitePreview)
 }
 
 /// A photo or video in an album.

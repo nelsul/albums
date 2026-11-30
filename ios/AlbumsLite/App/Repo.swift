@@ -12,6 +12,8 @@ final class Repo: ObservableObject {
 	@Published var covers: [String: String] = [:]
 	/// Unread notifications, for the bell.
 	@Published var unread = 0
+	/// Albums I'm invited to, and albums I asked to join: only their cover, name and owner.
+	@Published var waiting: [InvitePreview] = []
 	/// Each album's photos and videos, newest moment first.
 	@Published var feeds: [String: [Media]] = [:]
 	/// Me at the account service. A new account has only its email until it picks a name and an @.
@@ -23,12 +25,15 @@ final class Repo: ObservableObject {
 	/// True while a signed-in account still lacks a name or an @ (the new-account screen shows).
 	var needsProfile: Bool { account?.needsProfile == true }
 
+	func loadWaiting() async throws { waiting = try await API.waiting() }
+
 	func loadHome() async throws {
 		async let meNow = try? API.me()
 		let list = try await API.albums()
 		albums = list
 		if let m = await meNow { me = m }
 		if let n = try? await API.unreadNotifications() { unread = n }
+		if let w = try? await API.waiting() { waiting = w }
 		// Automatic covers: the newest photo of each album without a chosen one (one small request each).
 		await withTaskGroup(of: (String, String)?.self) { group in
 			for a in list where covers[a.id] == nil && a.coverURL.isEmpty {
@@ -167,6 +172,7 @@ final class Repo: ObservableObject {
 		covers = [:]
 		feeds = [:]
 		unread = 0
+		waiting = []
 		signedIn = false
 	}
 

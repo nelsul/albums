@@ -53,10 +53,11 @@ import kotlinx.coroutines.launch
 
 /**
  * What happened in my albums, newest first: likes and comments on my photos, new photos, people
- * joining. Opening it marks everything read; a tap opens the photo (or the album).
+ * joining, invites and requests to join. Opening it marks everything read; a tap opens the photo, the
+ * album, the album's people (a request) or the home screen (an invite, answered there).
  */
 @Composable
-fun NotificationsScreen(onBack: () -> Unit, onPhoto: (albumId: String, mediaId: String) -> Unit, onAlbum: (String) -> Unit, onExpired: () -> Unit) {
+fun NotificationsScreen(onBack: () -> Unit, onPhoto: (albumId: String, mediaId: String) -> Unit, onAlbum: (String) -> Unit, onInvites: () -> Unit, onPeople: (String) -> Unit, onExpired: () -> Unit) {
 	val ctx = LocalContext.current
 	var items by remember { mutableStateOf<List<Notification>?>(null) }
 	var next by remember { mutableStateOf<String?>(null) }
@@ -96,7 +97,12 @@ fun NotificationsScreen(onBack: () -> Unit, onPhoto: (albumId: String, mediaId: 
 						Row(
 							Modifier.fillMaxWidth().clickable(role = Role.Button) {
 								val m = n.mediaId
-								if (m != null && n.kind != "media") onPhoto(n.albumId, m) else onAlbum(n.albumId)
+								when {
+									n.kind == "invite" -> onInvites()
+									n.kind == "request" -> onPeople(n.albumId)
+									m != null && n.kind != "media" -> onPhoto(n.albumId, m)
+									else -> onAlbum(n.albumId)
+								}
 							}.background(if (n.read) AppColors.bg else AppColors.field).padding(horizontal = 16.dp, vertical = 10.dp),
 							verticalAlignment = Alignment.CenterVertically,
 						) {

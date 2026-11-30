@@ -85,6 +85,18 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 	var joining by rememberSaveable { mutableStateOf(false) }
 	val requests by Repo.requests.collectAsState()
 	val unread by Repo.unread.collectAsState()
+	val waiting by Repo.waiting.collectAsState()
+	val scope = rememberCoroutineScope()
+	var busyId by remember { mutableStateOf<String?>(null) }
+	// Answering an invite or dropping a request, then the lists again.
+	fun answer(id: String, action: suspend () -> Unit, then: () -> Unit = {}) {
+		busyId = id
+		scope.launch {
+			try { action(); runCatching { Repo.loadWaiting() }; error = null; then() }
+			catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
+			finally { busyId = null }
+		}
+	}
 
 	LaunchedEffect(arrivals) {
 		try { Repo.loadHome(); error = null } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
@@ -133,6 +145,18 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 					}
 				}
 			}
+			if (waiting.isNotEmpty()) {
+				item {
+					Text("Convites e pedidos", style = Type.heading, color = AppColors.text, modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp))
+				}
+				items(waiting, key = { "w" + it.albumId }) { w ->
+					WaitingCard(w, busy = busyId == w.albumId,
+						onAccept = { answer(w.albumId, { Api.acceptInvite(w.albumId); Repo.loadHome() }) { onOpen(w.albumId) } },
+						onDecline = { answer(w.albumId, { if (w.isInvited) Api.declineInvite(w.albumId) else Api.withdrawRequest(w.albumId) }) },
+					)
+				}
+			}
+			if (error != null && albums != null) item { Text(error!!, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
 			when {
 				albums == null && error == null -> item { Text("Carregando…", style = Type.label, color = AppColors.muted, modifier = Modifier.padding(24.dp)) }
 				error != null && albums == null -> item { Text(error!!, style = Type.label, color = AppColors.error, modifier = Modifier.padding(24.dp)) }
@@ -162,8 +186,53 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 					Text("Entrar com código", style = Type.label.copy(fontSize = 14.sp), color = AppColors.text, modifier = Modifier.padding(start = 8.dp))
 				}
 			}
-		} else JoinSheet(onClose = { joining = false }, onJoined = { id -> joining = false; onOpen(id) }, onExpired = onExpired)
+		} else JoinSheet(
+			onClose = { joining = false; scope.launch { runCatching { Repo.loadWaiting() } } },
+			onJoined = { id -> joining = false; scope.launch { runCatching { Repo.loadHome() } }; onOpen(id) },
+			onExpired = onExpired,
+		)
 	}
+}
+
+/**
+ * An album I'm not in yet: invited (accept or decline) or asked to join (waiting for the owner). Only
+ * its cover, name and owner show until then.
+ */
+@Composable
+private fun WaitingCard(w: InvitePreview, busy: Boolean, onAccept: () -> Unit, onDecline: () -> Unit) {
+	val kind = AlbumKind.of(w.kind)
+	Glass(Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth(), RoundedCornerShape(22.dp)) {
+		Column(Modifier.padding(10.dp)) {
+			Row(verticalAlignment = Alignment.CenterVertically) {
+				Cover(kind, w.coverUrl, Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)), sizePx = 192)
+				Column(Modifier.weight(1f).padding(start = 12.dp)) {
+					Text(w.title, style = Type.heading.copy(fontSize = 16.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+					Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+						val who = if (w.isInvited) w.invitedBy ?: w.owner else w.owner
+						Avatar(who.name, who.id, who.avatarUrl, 20.dp)
+						Text(
+							if (w.isInvited) "${who.name.ifEmpty { "Alguém" }} te convidou" else "Esperando ${w.owner.name.ifEmpty { "o dono" }} aprovar",
+							style = Type.small, color = AppColors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp),
+						)
+					}
+				}
+			}
+			Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+				if (w.isInvited) {
+					SecondaryPill("Recusar", onDecline, Modifier.weight(1f), enabled = !busy)
+					PillButton("Aceitar", onAccept, Modifier.weight(1f), loading = busy)
+				} else SecondaryPill("Cancelar pedido", onDecline, Modifier.fillMaxWidth(), enabled = !busy)
+			}
+		}
+	}
+}
+
+@Composable
+private fun SecondaryPill(text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true) {
+	Box(
+		modifier.height(50.dp).clip(CircleShape).background(AppColors.field).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+		contentAlignment = Alignment.Center,
+	) { Text(text, style = Type.label.copy(fontSize = 14.sp), color = AppColors.text) }
 }
 
 @Composable
@@ -238,11 +307,23 @@ private fun JoinSheet(onClose: () -> Unit, onJoined: (String) -> Unit, onExpired
 		}
 	}
 
+	// The code lets me in at once only when I was invited; otherwise it asks the owner.
 	fun join() {
 		val p = preview ?: return
 		busy = true; error = null
 		scope.launch {
-			try { Api.join(code); onJoined(p.albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message } finally { busy = false }
+			try {
+				val r = Api.join(code)
+				if (r.album != null) onJoined(p.albumId) else preview = r.requested ?: p.copy(state = "requested")
+			} catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message } finally { busy = false }
+		}
+	}
+
+	fun withdraw() {
+		val p = preview ?: return
+		busy = true; error = null
+		scope.launch {
+			try { Api.withdrawRequest(p.albumId); preview = p.copy(state = "") } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message } finally { busy = false }
 		}
 	}
 
@@ -269,6 +350,8 @@ private fun JoinSheet(onClose: () -> Unit, onJoined: (String) -> Unit, onExpired
 					error?.let { Text(it, style = Type.label, color = AppColors.error) }
 					PillButton("Ver álbum", ::look, Modifier.fillMaxWidth(), enabled = code.length >= 6, loading = busy)
 				} else {
+					// Outside, only the cover, the name and the owner.
+					Cover(AlbumKind.of(p.kind), p.coverUrl, Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(20.dp)), sizePx = 720)
 					Row(verticalAlignment = Alignment.CenterVertically) {
 						Avatar(p.owner.name, p.owner.id, p.owner.avatarUrl, 44.dp)
 						Column(Modifier.padding(start = 12.dp)) {
@@ -277,9 +360,22 @@ private fun JoinSheet(onClose: () -> Unit, onJoined: (String) -> Unit, onExpired
 						}
 					}
 					error?.let { Text(it, style = Type.label, color = AppColors.error) }
-					if (p.isMember) PillButton("Abrir álbum", { onJoined(p.albumId) }, Modifier.fillMaxWidth())
-					else PillButton("Entrar no álbum", ::join, Modifier.fillMaxWidth(), loading = busy)
-					Text("Quem entra vê e envia fotos.", style = Type.small.copy(fontWeight = FontWeight.Normal), color = AppColors.faint, modifier = Modifier.align(Alignment.CenterHorizontally))
+					when {
+						p.isMember -> PillButton("Abrir álbum", { onJoined(p.albumId) }, Modifier.fillMaxWidth())
+						p.isInvited -> PillButton("Aceitar convite", ::join, Modifier.fillMaxWidth(), loading = busy)
+						p.isRequested -> {
+							Text("Pedido enviado. ${p.owner.name.ifEmpty { "O dono" }} precisa aprovar sua entrada; você recebe uma notificação.", style = Type.body.copy(fontSize = 14.sp), color = AppColors.text)
+							PillButton("Ok", onClose, Modifier.fillMaxWidth())
+							Text(
+								"Cancelar pedido", style = Type.label, color = AppColors.muted,
+								modifier = Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable(enabled = !busy, role = Role.Button, onClick = ::withdraw).padding(horizontal = 16.dp, vertical = 12.dp),
+							)
+						}
+						else -> {
+							PillButton("Pedir para entrar", ::join, Modifier.fillMaxWidth(), loading = busy)
+							Text("${p.owner.name.ifEmpty { "Quem criou o álbum" }} aprova quem entra. Quem entra vê e envia fotos.", style = Type.small.copy(fontWeight = FontWeight.Normal), color = AppColors.faint, modifier = Modifier.align(Alignment.CenterHorizontally))
+						}
+					}
 				}
 			}
 		}
