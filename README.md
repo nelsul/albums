@@ -14,7 +14,17 @@ Behind them are a Go API with Postgres, live at https://albums.nelsul.com, and t
 | Folder | What |
 |---|---|
 | `api/` | Go API (chi, pgx, embedded SQL migrations), Postgres 17 |
+| `android/` | `:core` (shared API client, login, uploads) and `:lite` (Albums Lite). See [android/README.md](android/README.md) |
 | `docs/research/` | Research notes behind the stack decisions |
 | `docs/agents/` | Settings for the AI agent skills (issue tracker, labels, domain docs) |
 
 Design prototypes for Albums Lite (360×640 dp) are on a canvas outside the repo.
+
+## Albums Lite (in progress)
+
+| Boas-vindas | Início | Viagem | Foto | Envio |
+|---|---|---|---|---|
+| ![](docs/screenshots/lite-boas-vindas.png) | ![](docs/screenshots/lite-inicio.png) | ![](docs/screenshots/lite-viagem.png) | ![](docs/screenshots/lite-foto.png) | ![](docs/screenshots/lite-envio.png) |
+
+Screenshots from the emulator at 720×1280 (360×640 dp), with test data.
+

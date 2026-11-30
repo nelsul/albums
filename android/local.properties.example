@@ -1,0 +1,5 @@
+# Copy to local.properties (git-ignored).
+sdk.dir=/Users/<you>/Library/Android/sdk
+# Debug builds against the local stack (adb reverse tcp:8096 tcp:8096 and tcp:8092 tcp:8092):
+# apiBaseUrl=http://127.0.0.1:8096
+# accountsBaseUrl=http://127.0.0.1:8092

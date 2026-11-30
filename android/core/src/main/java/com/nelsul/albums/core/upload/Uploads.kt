@@ -1,0 +1,146 @@
+package com.nelsul.albums.core.upload
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.nelsul.albums.core.Http
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/** One photo or video on its way to an album. Saved to disk so uploads survive the app being closed. */
+@Serializable
+data class UploadJob(
+	val id: String,
+	val albumId: String,
+	/** What we read the file from: the MediaStore original when we may, otherwise the picker's copy. */
+	val sourceUri: String,
+	/** Stable id of the gallery item, so the same photo isn't queued twice. */
+	val assetId: String,
+	val name: String = "",
+	val mime: String = "",
+	val size: Long = 0,
+	val isVideo: Boolean = false,
+	val takenAt: String? = null,
+	val state: State = State.Waiting,
+	val mediaId: String? = null,
+	val partSize: Long = 0,
+	val partCount: Int = 0,
+	/** ETag of each part sent, by part number. */
+	val etags: Map<Int, String> = emptyMap(),
+	val error: String? = null,
+	val wifiOnly: Boolean = false,
+) {
+	enum class State { Waiting, Uploading, Finishing, Done, Failed }
+	val active get() = state == State.Waiting || state == State.Uploading || state == State.Finishing
+}
+
+/** All upload jobs, persisted as JSON in the app's files; the workers update them as they go. */
+object Uploads {
+	const val CHANNEL = "uploads"
+	private lateinit var file: File
+	private lateinit var work: WorkManager
+	private lateinit var prefs: android.content.SharedPreferences
+	private val _jobs = MutableStateFlow<List<UploadJob>>(emptyList())
+	val jobs: StateFlow<List<UploadJob>> = _jobs.asStateFlow()
+	/** Bytes in flight per job (not saved). */
+	private val _sent = MutableStateFlow<Map<String, Long>>(emptyMap())
+	val sent: StateFlow<Map<String, Long>> = _sent.asStateFlow()
+	/** Bumped when a file reaches the server, so the album can refresh. */
+	private val _arrivals = MutableStateFlow(0)
+	val arrivals: StateFlow<Int> = _arrivals.asStateFlow()
+	/** "Só no Wi-Fi", remembered. Videos and big files wait for an unmetered network. */
+	val wifiOnly = MutableStateFlow(false)
+
+	fun init(context: Context) {
+		file = File(context.filesDir, "uploads.json")
+		work = WorkManager.getInstance(context)
+		prefs = context.getSharedPreferences("uploads", Context.MODE_PRIVATE)
+		wifiOnly.value = prefs.getBoolean("wifi-only", false)
+		_jobs.value = runCatching { Http.json.decodeFromString<List<UploadJob>>(file.readText()) }.getOrDefault(emptyList())
+		context.getSystemService(NotificationManager::class.java)
+			.createNotificationChannel(NotificationChannel(CHANNEL, "Envios", NotificationManager.IMPORTANCE_LOW))
+	}
+
+	@Synchronized
+	private fun save() { runCatching { file.writeText(Http.json.encodeToString(_jobs.value)) } }
+
+	fun get(id: String) = _jobs.value.firstOrNull { it.id == id }
+
+	@Synchronized
+	fun update(id: String, change: (UploadJob) -> UploadJob) {
+		_jobs.update { list -> list.map { if (it.id == id) change(it) else it } }
+		save()
+	}
+
+	fun setSent(id: String, bytes: Long?) = _sent.update { if (bytes == null) it - id else it + (id to bytes) }
+
+	fun arrived() = _arrivals.update { it + 1 }
+
+	fun setWifiOnly(on: Boolean) {
+		wifiOnly.value = on
+		prefs.edit().putBoolean("wifi-only", on).apply()
+	}
+
+	/** Queues picked files for an album. The same gallery item already on its way is skipped. */
+	fun add(albumId: String, picked: List<PickedMedia>) {
+		val wifi = wifiOnly.value
+		val fresh = picked.filter { p -> _jobs.value.none { it.albumId == albumId && it.assetId == p.assetId && it.state != UploadJob.State.Failed } }
+			.map { p ->
+				UploadJob(
+					id = UUID.randomUUID().toString(), albumId = albumId, sourceUri = p.sourceUri.toString(), assetId = p.assetId,
+					name = p.name, mime = p.mime, size = p.size, isVideo = p.isVideo, takenAt = p.takenAt?.let(Instant::toString),
+					wifiOnly = wifi,
+				)
+			}
+		if (fresh.isEmpty()) return
+		synchronized(this) {
+			_jobs.update { it + fresh }
+			save()
+		}
+		fresh.forEach { enqueue(it.id) }
+	}
+
+	fun retry(id: String) {
+		update(id) { it.copy(state = UploadJob.State.Waiting, error = null) }
+		enqueue(id)
+	}
+
+	/** Stops an upload and forgets it (the server cancels unfinished uploads by itself after 3 days). */
+	fun cancel(id: String) {
+		val job = get(id) ?: return
+		work.cancelUniqueWork(id)
+		synchronized(this) { _jobs.update { it.filterNot { j -> j.id == id } }; save() }
+		setSent(id, null)
+		if (job.mediaId != null && job.state != UploadJob.State.Done) UploadWorker.cancelOnServer(job.mediaId)
+	}
+
+	fun clearFinished() = synchronized(this) { _jobs.update { it.filterNot { j -> j.state == UploadJob.State.Done } }; save() }
+
+	/** One unique work per file; WorkManager keeps it across restarts and retries when the network returns. */
+	fun enqueue(id: String) {
+		val job = get(id) ?: return
+		val req = OneTimeWorkRequestBuilder<UploadWorker>()
+			.setInputData(workDataOf(UploadWorker.JOB to id))
+			.setConstraints(Constraints.Builder().setRequiredNetworkType(if (job.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+			.setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
+			.apply { if (!job.wifiOnly) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
+			.addTag("upload")
+			.build()
+		work.enqueueUniqueWork(id, ExistingWorkPolicy.REPLACE, req)
+	}
+}

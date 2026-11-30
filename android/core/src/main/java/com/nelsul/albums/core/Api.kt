@@ -1,0 +1,122 @@
+package com.nelsul.albums.core
+
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+class ApiError(val status: Int, override val message: String) : Exception(message) {
+	val isUnauthorized get() = status == 401
+}
+
+/**
+ * HTTP for both services: the Albums API (api/API.md) and the account service (login). Both answer
+ * errors as {"error": "..."} in Portuguese, ready to show. The session goes as a bearer token; the app
+ * sends no Origin and no cookie, which the account service treats as a native app.
+ */
+object Http {
+	val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; encodeDefaults = false }
+	val client: OkHttpClient = OkHttpClient.Builder()
+		.connectTimeout(15, TimeUnit.SECONDS)
+		.readTimeout(30, TimeUnit.SECONDS)
+		.build()
+	private val jsonType = "application/json".toMediaType()
+
+	fun request(base: String, method: String, path: String, query: Map<String, String?> = emptyMap(), body: RequestBody? = null): Request {
+		val url = (base.trimEnd('/') + path).toHttpUrl().newBuilder().apply { query.forEach { (k, v) -> if (v != null) addQueryParameter(k, v) } }.build()
+		return Request.Builder()
+			.url(url)
+			.method(method, body ?: if (method == "POST" || method == "PUT" || method == "PATCH") ByteArray(0).toRequestBody() else null)
+			.header("accept", "application/json")
+			.apply { TokenStore.token?.let { header("authorization", "Bearer $it") } }
+			.build()
+	}
+
+	suspend fun execute(req: Request): String = withContext(Dispatchers.IO) {
+		val response = try {
+			client.newCall(req).execute()
+		} catch (e: IOException) {
+			Log.w("Http", "${req.method} ${req.url.encodedPath} failed: ${e.message}")
+			throw ApiError(0, "Sem conexão. Tente de novo em instantes.")
+		}
+		response.use { r ->
+			val text = r.body.string()
+			if (!r.isSuccessful) {
+				val message = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+				throw ApiError(r.code, message ?: "Algo deu errado (${r.code}).")
+			}
+			text
+		}
+	}
+
+	inline fun <reified B> jsonBody(body: B): RequestBody = json.encodeToString(body).toRequestBody("application/json".toMediaType())
+}
+
+/** The Albums API. */
+object Api {
+	val base: String = BuildConfig.API_BASE_URL
+
+	suspend inline fun <reified T> get(path: String, query: Map<String, String?> = emptyMap()): T =
+		Http.json.decodeFromString(Http.execute(Http.request(base, "GET", path, query)))
+
+	suspend inline fun <reified B, reified T> post(path: String, body: B): T =
+		Http.json.decodeFromString(Http.execute(Http.request(base, "POST", path, body = Http.jsonBody(body))))
+
+	suspend inline fun <reified T> postEmpty(path: String): T =
+		Http.json.decodeFromString(Http.execute(Http.request(base, "POST", path)))
+
+	suspend fun delete(path: String) { Http.execute(Http.request(base, "DELETE", path)) }
+
+	suspend fun me(): Person = get("/api/me")
+	suspend fun syncMe(): Person = postEmpty("/api/me/sync")
+	suspend fun albums(): List<Album> = get("/api/albums")
+	suspend fun album(id: String): Album = get("/api/albums/$id")
+	suspend fun createAlbum(a: NewAlbum): Album = post("/api/albums", a)
+	suspend fun members(albumId: String): List<Member> = get("/api/albums/$albumId/members")
+	suspend fun feed(albumId: String, before: String? = null, limit: Int = 60): Feed =
+		get("/api/albums/$albumId/media", mapOf("before" to before, "limit" to limit.toString()))
+	suspend fun media(id: String): Media = get("/api/media/$id")
+	suspend fun deleteMedia(id: String) = delete("/api/media/$id")
+	suspend fun invite(code: String): InvitePreview = get("/api/invites/${code.trim()}")
+	suspend fun join(code: String): Album = postEmpty("/api/invites/${code.trim()}/join")
+	suspend fun forgetSession() { runCatching { Http.execute(Http.request(base, "POST", "/api/session/forget")) } }
+}
+
+/** Login at the account service (github.com/nelsul/accounts): an email code, then a session token. */
+object Accounts {
+	val base: String = BuildConfig.ACCOUNTS_BASE_URL
+
+	@Serializable private data class CodeRequest(val email: String, val app: String = "albums")
+	@Serializable private data class Verify(val email: String, val code: String)
+	@Serializable private data class Verified(@SerialName("session_token") val sessionToken: String = "")
+
+	suspend fun requestCode(email: String) {
+		Http.execute(Http.request(base, "POST", "/api/auth/request-code", body = Http.jsonBody(CodeRequest(email.trim()))))
+	}
+
+	/** Checks the code and keeps the session. */
+	suspend fun verify(email: String, code: String) {
+		val v: Verified = Http.json.decodeFromString(Http.execute(Http.request(base, "POST", "/api/auth/verify", body = Http.jsonBody(Verify(email.trim(), code.trim())))))
+		if (v.sessionToken.isEmpty()) throw ApiError(0, "O login não devolveu uma sessão. Atualize o app.")
+		TokenStore.save(v.sessionToken)
+	}
+
+	/** Ends the session at the account service and here. */
+	suspend fun logout() {
+		Api.forgetSession()
+		runCatching { Http.execute(Http.request(base, "POST", "/api/auth/logout")) }
+		TokenStore.clear()
+	}
+}

@@ -1,0 +1,57 @@
+# Android
+
+One Gradle project, two modules:
+
+| Module | What |
+|---|---|
+| `:core` | Shared by both apps: the API client (`Api`, `Accounts`), the session in the Android Keystore (`TokenStore`), the models of `api/API.md`, trip dates (`Trips`) and the uploader (`upload/`: WorkManager, multipart straight to the bucket, the original file with its GPS) |
+| `:lite` | **Albums Lite**, Android 11+ (minSdk 30), designed for 4.7" 720p phones (360×640 dp). Jetpack Compose, Navigation Compose, Coil 3 |
+
+Albums (Android 16+) will be a third module on top of `:core`.
+
+## The look
+
+- **The app** (welcome, home, anything outside an album) follows Apple Invites: photos first, glass panels, white pills (`ui/Theme.kt` `AppColors`, `ui/Components.kt`).
+- **Inside a trip album**: Cotinha's style with a cozy island feel, in blue (`TripColors`, `TactileButton`, `Sticker`, the boarding-pass day tickets in `feature/album/AlbumScreen.kt`). The other kinds use the app's palette until they get their own.
+- Lite has no live blur (it arrives in Android 12): glass is a translucent tint, and backdrops are a 24 px decode of the cover stretched out.
+- Fonts are the system sans for now; `Type` in `ui/Theme.kt` is the one place to swap in Inter and Bricolage Grotesque.
+
+## Build
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+cp local.properties.example local.properties   # then set sdk.dir
+./gradlew :core:testDebugUnitTest :lite:assembleDebug   # what CI runs
+./gradlew :lite:assembleRelease                         # minified, ~3.5 MB, unsigned
+```
+
+## Against the local stack
+
+With the API (`./dev.sh`, port 8096), the account service (8092) and SeaweedFS (8336) running on the Mac (see AGENTS.md), set in `local.properties`:
+
+```
+apiBaseUrl=http://127.0.0.1:8096
+accountsBaseUrl=http://127.0.0.1:8092
+```
+
+and forward the ports to the emulator or a phone on USB:
+
+```bash
+adb reverse tcp:8096 tcp:8096 && adb reverse tcp:8092 tcp:8092 && adb reverse tcp:8336 tcp:8336
+```
+
+Debug builds allow plain HTTP to 127.0.0.1 only (`src/debug`). Log in with a test person's email (`gabi@example.test`): the code is printed in the account service's output. Or skip the login with a fixed session:
+
+```bash
+adb shell am start -n com.nelsul.albums.lite.debug/com.nelsul.albums.lite.MainActivity --es devToken tok-ana
+```
+
+To see the app as on a 4.7" phone: `adb shell wm size 720x1280 && adb shell wm density 320` (`wm size reset` / `wm density reset` to undo).
+
+## Things that matter
+
+- **Originals keep their GPS** only when read through MediaStore with `ACCESS_MEDIA_LOCATION` and `setRequireOriginal` (`upload/PickedMedia.kt`); the photo picker's own copies drop the location. The app asks for gallery access before opening the picker; if refused, it uploads the picker's copy.
+- **EXIF times are local times.** `exifMoment` uses `OffsetTimeOriginal` when present, else the phone's time zone, never UTC.
+- **Photo URLs are signed once a day**: Coil's caches are keyed by the URL without its query (`mediaKey`).
+- Uploads survive the app being closed: the queue is saved in `files/uploads.json` and each file is one unique WorkManager job.
+- The session and the queue are excluded from backups (`data_extraction_rules.xml`).
