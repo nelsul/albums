@@ -25,6 +25,7 @@ People, login, profiles and friends live in the shared account service ([nelsul/
 ### Workflow
 
 - Work on a branch and open a PR; never push to `main`.
+- **Merging a PR that touches `api/`, `Dockerfile`, `docker-compose.yml` or the workflows deploys to production** (https://albums.nelsul.com, `.github/workflows/deploy.yml`). Treat a merge as a deploy. Production applies new migrations by itself when the API starts.
 - CI's `check` job must pass: `gofmt`, `go vet`, `go test` (with a Postgres), and the Docker build.
 - Merge with squash. Commit messages and PR descriptions are in English.
 
