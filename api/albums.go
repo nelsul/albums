@@ -252,17 +252,24 @@ func (a *App) handleUpdateAlbum(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, updated)
 }
 
-// handleDeleteAlbum deletes the album for everyone. Only the owner can.
-// When albums hold photos, this must also remove them from storage.
+// handleDeleteAlbum deletes the album for everyone, with its photos and videos. Only the
+// owner can.
 func (a *App) handleDeleteAlbum(w http.ResponseWriter, r *http.Request) {
 	al, ok := a.ownerAlbum(w, r)
 	if !ok {
 		return
 	}
-	if _, err := a.db.Exec(r.Context(), `DELETE FROM albums WHERE id = $1`, al.ID); err != nil {
+	ctx := r.Context()
+	items, err := a.albumMedia(ctx, al.ID)
+	if err != nil {
 		a.serverError(w, r, err)
 		return
 	}
+	if _, err := a.db.Exec(ctx, `DELETE FROM albums WHERE id = $1`, al.ID); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	a.removeObjects(ctx, items)
 	w.WriteHeader(204)
 }
 

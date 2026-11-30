@@ -8,7 +8,7 @@ Albums are shared photo and video albums for events: trips, weddings, birthdays,
 
 | Folder | What | Stack |
 |---|---|---|
-| `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17 |
+| `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17, S3-compatible storage (Cloudflare R2 in production) |
 | `.github/workflows/` | `ci.yml` (the `check` job) | GitHub Actions |
 | `docs/research/` | Why the stack is what it is | |
 
@@ -38,7 +38,7 @@ People, login, profiles and friends live in the shared account service ([nelsul/
 ### Test locally first
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d          # Albums Postgres on 127.0.0.1:5437
+docker compose -f docker-compose.dev.yml up -d          # Albums Postgres on :5437, SeaweedFS S3 on :8336
 docker compose -f accounts.dev.yml up -d --build        # account service on :8092 (internal :8093)
 ./dev.sh                                                # API on :8096
 curl -H 'Authorization: Bearer tok-ana' http://localhost:8096/api/albums
