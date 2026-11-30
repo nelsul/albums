@@ -22,8 +22,10 @@ Albums (Android 16+) will be a third module on top of `:core`.
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 cp local.properties.example local.properties   # then set sdk.dir
 ./gradlew :core:testDebugUnitTest :lite:assembleDebug   # what CI runs
-./gradlew :lite:assembleRelease                         # minified, ~3.5 MB, unsigned
+./gradlew :lite:assembleRelease                         # minified, ~3.5 MB, points to production
 ```
+
+Release builds are signed with the real key when `android/keystore.properties` exists (git-ignored, only on Nelson's Mac: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`), else with this machine's debug key. A debug-key build installs fine for testing, but a phone has to uninstall it before installing one signed with the real key.
 
 ## Against the local stack
 
