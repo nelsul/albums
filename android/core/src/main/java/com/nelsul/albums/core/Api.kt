@@ -91,6 +91,14 @@ object Api {
 		get("/api/albums/$albumId/media", mapOf("before" to before, "limit" to limit.toString()))
 	suspend fun media(id: String): Media = get("/api/media/$id")
 	suspend fun deleteMedia(id: String) = delete("/api/media/$id")
+
+	@Serializable data class NewComment(val body: String)
+	suspend fun like(mediaId: String): LikeState = Http.json.decodeFromString(Http.execute(Http.request(base, "PUT", "/api/media/$mediaId/like")))
+	suspend fun unlike(mediaId: String): LikeState = Http.json.decodeFromString(Http.execute(Http.request(base, "DELETE", "/api/media/$mediaId/like")))
+	suspend fun likes(mediaId: String): List<Person> = get("/api/media/$mediaId/likes")
+	suspend fun comments(mediaId: String): List<Comment> = get("/api/media/$mediaId/comments")
+	suspend fun comment(mediaId: String, body: String): Comment = post("/api/media/$mediaId/comments", NewComment(body))
+	suspend fun deleteComment(id: String) = delete("/api/comments/$id")
 	suspend fun invite(code: String): InvitePreview = get("/api/invites/${code.trim()}")
 	suspend fun join(code: String): Album = postEmpty("/api/invites/${code.trim()}/join")
 	suspend fun forgetSession() { runCatching { Http.execute(Http.request(base, "POST", "/api/session/forget")) } }

@@ -103,6 +103,10 @@ data class Media(
 	@SerialName("video_url") val videoUrl: String = "",
 	/** The low-res picture the uploader's phone sent while the original travels. */
 	@SerialName("preview_url") val previewUrl: String = "",
+	/** Everyone's likes and comments; [liked]: whether I liked it. */
+	@SerialName("like_count") val likeCount: Int = 0,
+	val liked: Boolean = false,
+	@SerialName("comment_count") val commentCount: Int = 0,
 ) {
 	val isVideo get() = kind == "video"
 	/** When it happened: when taken, else when sent. */
@@ -122,6 +126,18 @@ data class Media(
 	val coverUrl get() = displayUrl.ifEmpty { posterUrl.ifEmpty { thumbUrl.ifEmpty { previewUrl } } }
 	val aspect get() = if (width != null && height != null && width > 0 && height > 0) width.toFloat() / height else null
 }
+
+@Serializable
+data class Comment(
+	val id: String,
+	@SerialName("media_id") val mediaId: String = "",
+	val author: Person,
+	val body: String,
+	@SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class LikeState(@SerialName("like_count") val likeCount: Int = 0, val liked: Boolean = false)
 
 @Serializable
 data class Feed(val items: List<Media> = emptyList(), val next: String? = null)

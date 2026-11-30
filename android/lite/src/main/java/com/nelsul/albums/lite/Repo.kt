@@ -90,6 +90,10 @@ object Repo {
 		all.firstOrNull { it.coverUrl.isNotEmpty() }?.let { m -> covers.update { it + (albumId to m.coverUrl) } }
 	}
 
+	/** Changes one item of an album's feed in place (a like, a new comment count). */
+	fun patch(albumId: String, mediaId: String, change: (Media) -> Media) =
+		feeds.update { m -> m[albumId]?.let { l -> m + (albumId to l.map { if (it.id == mediaId) change(it) else it }) } ?: m }
+
 	fun forget(mediaId: String, albumId: String) = feeds.update { m -> m + (albumId to (m[albumId] ?: emptyList()).filterNot { it.id == mediaId }) }
 
 	fun clear() {
@@ -111,6 +115,19 @@ private val momentFormat = DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm", pt
 /** "Qua, 5 fev · 11:42", in the phone's time zone. */
 fun formatMoment(iso: String): String = runCatching {
 	java.time.Instant.parse(iso).atZone(ZoneId.systemDefault()).format(momentFormat).replace(".", "").replaceFirstChar { it.uppercase() }
+}.getOrDefault("")
+
+/** "agora", "5 min", "3 h", "2 d", else "5 fev": how long ago, for comments. */
+fun formatAgo(iso: String): String = runCatching {
+	val then = java.time.Instant.parse(iso)
+	val d = java.time.Duration.between(then, java.time.Instant.now())
+	when {
+		d.toMinutes() < 1 -> "agora"
+		d.toHours() < 1 -> "${d.toMinutes()} min"
+		d.toDays() < 1 -> "${d.toHours()} h"
+		d.toDays() < 7 -> "${d.toDays()} d"
+		else -> then.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM", ptBR)).replace(".", "")
+	}
 }.getOrDefault("")
 
 fun today(): LocalDate = LocalDate.now()
