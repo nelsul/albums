@@ -1,8 +1,5 @@
 package com.nelsul.albums.lite.feature.people
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -44,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -54,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nelsul.albums.core.AccountMe
 import com.nelsul.albums.core.ApiError
-import com.nelsul.albums.core.AvatarImage
 import com.nelsul.albums.core.HandleCheck
 import com.nelsul.albums.core.People
 import com.nelsul.albums.lite.Repo
@@ -66,10 +61,8 @@ import com.nelsul.albums.lite.ui.GlassIconButton
 import com.nelsul.albums.lite.ui.Icons
 import com.nelsul.albums.lite.ui.SmallPill
 import com.nelsul.albums.lite.ui.Type
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private val handleRule = Regex("^[a-z0-9._]{3,20}$")
 
@@ -93,7 +86,6 @@ fun ProfileScreen(onBack: () -> Unit, onFriends: () -> Unit, onSignOut: () -> Un
 	val requests by Repo.requests.collectAsState()
 	val friends by Repo.friends.collectAsState()
 	val scope = rememberCoroutineScope()
-	val ctx = LocalContext.current
 	val focus = LocalFocusManager.current
 	val fields = remember { BringIntoViewRequester() }
 
@@ -116,15 +108,14 @@ fun ProfileScreen(onBack: () -> Unit, onFriends: () -> Unit, onSignOut: () -> Un
 		check = runCatching { People.checkHandle(handle) }.getOrNull()
 	}
 
-	val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-		if (uri == null) return@rememberLauncherForActivityResult
+	// A new photo: picked, framed in the circle by the person, then sent as a 512 px JPEG.
+	val picker = rememberAvatarPicker { jpeg ->
 		photoBusy = true; error = null
 		scope.launch {
 			try {
-				val jpeg = withContext(Dispatchers.IO) { AvatarImage.jpeg(ctx, uri) }
 				take(People.setAvatar(jpeg))
 				runCatching { Repo.refreshMe() }
-			} catch (e: ApiError) { failed(e) } catch (e: Exception) { error = "Não deu para ler essa foto. Tente outra." } finally { photoBusy = false }
+			} catch (e: ApiError) { failed(e) } finally { photoBusy = false }
 		}
 	}
 
@@ -161,7 +152,7 @@ fun ProfileScreen(onBack: () -> Unit, onFriends: () -> Unit, onSignOut: () -> Un
 				Box(Modifier.padding(top = 8.dp)) {
 					Box(Modifier.size(108.dp).clip(CircleShape).border(2.dp, Color(0x8CFFFFFF), CircleShape)
 						.clickable(enabled = m != null && !photoBusy, role = Role.Button, onClickLabel = "Trocar foto") {
-							pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+							focus.clearFocus(); picker.pick()
 						}, contentAlignment = Alignment.Center) {
 						Avatar(m?.name ?: "", m?.id ?: "", m?.avatarUrl ?: "", 104.dp)
 						if (photoBusy) Box(Modifier.size(104.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
@@ -198,7 +189,7 @@ fun ProfileScreen(onBack: () -> Unit, onFriends: () -> Unit, onSignOut: () -> Un
 						hint?.let { (text, color) -> Text(text, style = Type.small, color = color, modifier = Modifier.padding(start = 4.dp)) }
 					}
 				}
-				error?.let { Text(it, style = Type.label, color = AppColors.error, textAlign = TextAlign.Center) }
+				(error ?: picker.failed)?.let { Text(it, style = Type.label, color = AppColors.error, textAlign = TextAlign.Center) }
 				if (saved && !nameChanged && !handleChanged) Text("Salvo.", style = Type.label, color = AppColors.live)
 
 				Glass(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = onFriends), RoundedCornerShape(22.dp)) {
@@ -219,6 +210,7 @@ fun ProfileScreen(onBack: () -> Unit, onFriends: () -> Unit, onSignOut: () -> Un
 				GhostButton("Sair", onSignOut, Modifier.fillMaxWidth().navigationBarsPadding(), color = AppColors.error)
 			}
 		}
+		AvatarCropHost(picker)
 	}
 }
 

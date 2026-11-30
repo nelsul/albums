@@ -80,7 +80,7 @@ private enum class Step { Welcome, Email, Code }
 
 /** First screen: a carousel of example albums, as in Apple Invites, then email and code in a glass sheet. */
 @Composable
-fun WelcomeScreen(onSignedIn: () -> Unit) {
+fun WelcomeScreen(onSignedIn: (needsProfile: Boolean) -> Unit) {
 	val pager = rememberPagerState(initialPage = examples.size * 1000) { Int.MAX_VALUE }
 	val current = examples[pager.currentPage % examples.size]
 	var step by rememberSaveable { mutableStateOf(Step.Welcome) }
@@ -108,8 +108,10 @@ fun WelcomeScreen(onSignedIn: () -> Unit) {
 		scope.launch {
 			try {
 				Accounts.verify(email, code)
+				// A new account (the account service creates it with just the email) sets up its profile first.
+				val needsProfile = runCatching { Repo.loadAccount() }.getOrDefault(false)
 				Repo.me.value = runCatching { Api.syncMe() }.getOrNull()
-				onSignedIn()
+				onSignedIn(needsProfile)
 			} catch (e: ApiError) { error = e.message; code = "" } finally { busy = false }
 		}
 	}
