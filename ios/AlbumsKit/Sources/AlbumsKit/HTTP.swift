@@ -107,7 +107,29 @@ public enum API {
 	public static func deleteMedia(_ id: String) async throws { try await call("DELETE", "/api/media/\(id)") }
 	public static func setCaption(_ id: String, _ caption: String) async throws -> Media { try await send("PATCH", "/api/media/\(id)", ["caption": caption]) }
 	public static func invite(_ code: String) async throws -> InvitePreview { try await get("/api/invites/\(clean(code))") }
-	public static func join(_ code: String) async throws -> Album { try await HTTP.json(Album.self, HTTP.request(base, "POST", "/api/invites/\(clean(code))/join", body: Data())) }
+	/// In at once (already in, or invited), or a request the owner has to approve (202 with the preview).
+	public static func join(_ code: String) async throws -> JoinResult {
+		let data = try await HTTP.send(HTTP.request(base, "POST", "/api/invites/\(clean(code))/join", body: Data()))
+		if let p = try? HTTP.decoder.decode(InvitePreview.self, from: data) { return .requested(p) }
+		do { return .joined(try HTTP.decoder.decode(Album.self, from: data)) } catch {
+			throw APIError(status: 0, message: "Resposta inesperada do servidor. Atualize o app.")
+		}
+	}
+
+	/// Albums I'm invited to and albums I asked to join.
+	public static func waiting() async throws -> [InvitePreview] { try await get("/api/albums/waiting") }
+	public static func acceptInvite(_ albumID: String) async throws -> Album { try await HTTP.json(Album.self, HTTP.request(base, "POST", "/api/albums/\(albumID)/invite/accept", body: Data())) }
+	public static func declineInvite(_ albumID: String) async throws { try await call("POST", "/api/albums/\(albumID)/invite/decline") }
+	public static func withdrawRequest(_ albumID: String) async throws { try await call("DELETE", "/api/albums/\(albumID)/request") }
+
+	/// The owner's side: invites not answered yet, and requests to join.
+	public static func albumWaiting(_ albumID: String) async throws -> AlbumWaiting { try await get("/api/albums/\(albumID)/invites") }
+	public static func inviteFriend(_ albumID: String, accountID: String) async throws {
+		try await HTTP.send(HTTP.request(base, "POST", "/api/albums/\(albumID)/invites", body: HTTP.body(["account_id": accountID])))
+	}
+	public static func cancelInvite(_ albumID: String, _ userID: String) async throws { try await call("DELETE", "/api/albums/\(albumID)/invites/\(userID)") }
+	public static func approve(_ albumID: String, _ userID: String) async throws { try await call("POST", "/api/albums/\(albumID)/requests/\(userID)/approve") }
+	public static func decline(_ albumID: String, _ userID: String) async throws { try await call("DELETE", "/api/albums/\(albumID)/requests/\(userID)") }
 
 	public static func like(_ mediaID: String) async throws -> LikeState { try await HTTP.json(LikeState.self, HTTP.request(base, "PUT", "/api/media/\(mediaID)/like", body: Data())) }
 	public static func unlike(_ mediaID: String) async throws -> LikeState { try await HTTP.json(LikeState.self, HTTP.request(base, "DELETE", "/api/media/\(mediaID)/like")) }

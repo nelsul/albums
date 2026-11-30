@@ -86,6 +86,8 @@ fun AlbumsApp(openNotifications: Boolean = false) {
 				onBack = { nav.popBackStack() },
 				onPhoto = { albumId, mediaId -> nav.navigate(AlbumRoute(albumId)); nav.navigate(PhotoRoute(albumId, mediaId)) },
 				onAlbum = { nav.navigate(AlbumRoute(it)) },
+				onInvites = { nav.navigate(HomeRoute) { popUpTo(HomeRoute) { inclusive = true } } },
+				onPeople = { nav.navigate(AlbumRoute(it)); nav.navigate(MembersRoute(it)) },
 				onExpired = expired,
 			)
 		}

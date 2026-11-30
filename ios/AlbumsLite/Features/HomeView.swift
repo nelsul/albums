@@ -12,6 +12,7 @@ struct HomeView: View {
 	@State private var filter: AlbumKind?
 	@State private var error: String?
 	@State private var joining = false
+	@State private var busyID: String?
 
 	var body: some View {
 		let shown = (repo.albums ?? []).filter { filter == nil || $0.albumKind == filter }
@@ -25,6 +26,17 @@ struct HomeView: View {
 				VStack(alignment: .leading, spacing: 0) {
 					header
 					filterRow
+					if !repo.waiting.isEmpty {
+						Text("Convites e pedidos").font(Type.heading).foregroundStyle(AppColors.text).padding(.leading, 16).padding(.top, 18).padding(.bottom, 6)
+						ForEach(repo.waiting, id: \.albumID) { w in
+							WaitingCard(preview: w, busy: busyID == w.albumID,
+								accept: { answer(w.albumID, open: true) { _ = try await API.acceptInvite(w.albumID); try await repo.loadHome() } },
+								decline: { answer(w.albumID) { if w.isInvited { try await API.declineInvite(w.albumID) } else { try await API.withdrawRequest(w.albumID) } } })
+						}
+					}
+					if let error, repo.albums != nil {
+						Text(error).font(Type.label).foregroundStyle(AppColors.error).padding(.horizontal, 16).padding(.vertical, 8)
+					}
 					if repo.albums == nil && error == nil {
 						Text("Carregando…").font(Type.label).foregroundStyle(AppColors.muted).padding(24)
 					} else if let error, repo.albums == nil {
@@ -61,12 +73,30 @@ struct HomeView: View {
 			.padding(.bottom, 8)
 		}
 		.task(id: uploader.arrivals) { await load() }
-		.sheet(isPresented: $joining) {
-			JoinSheet { id in joining = false; repo.path.append(.album(id)) }
-				.presentationDetents([.height(360)])
+		.sheet(isPresented: $joining, onDismiss: { Task { try? await repo.loadWaiting() } }) {
+			JoinSheet { id in
+				joining = false
+				Task { try? await repo.loadHome() }
+				repo.path.append(.album(id))
+			}
+			.presentationDetents([.height(540)])
 		}
 		// Friend requests waiting show as a dot on my avatar. The account service being slow mustn't hold the albums.
 		.task { try? await repo.loadPeople() }
+	}
+
+	/// Answering an invite or dropping a request, then the lists again.
+	private func answer(_ id: String, open: Bool = false, _ action: @escaping () async throws -> Void) {
+		busyID = id
+		Task {
+			defer { busyID = nil }
+			do {
+				try await action()
+				try? await repo.loadWaiting()
+				error = nil
+				if open { repo.path.append(.album(id)) }
+			} catch { self.error = repo.handle(error) }
+		}
 	}
 
 	private func load() async {
@@ -128,6 +158,60 @@ struct HomeView: View {
 			PillButton(title: "Criar viagem") { repo.path.append(.newTrip) }.padding(.top, 12)
 		}
 		.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 48)
+	}
+}
+
+/// An album I'm not in yet: invited (accept or decline) or asked to join (waiting for the owner). Only its
+/// cover, name and owner show until then.
+private struct WaitingCard: View {
+	let preview: InvitePreview
+	let busy: Bool
+	let accept: () -> Void
+	let decline: () -> Void
+
+	var body: some View {
+		let w = preview
+		let who = w.isInvited ? (w.invitedBy ?? w.owner) : w.owner
+		VStack(spacing: 10) {
+			HStack(spacing: 12) {
+				Cover(kind: AlbumKind.of(w.kind), url: w.coverURL, pixelSize: 192)
+					.frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+				VStack(alignment: .leading, spacing: 4) {
+					Text(w.title).font(.system(size: 16, weight: .bold)).foregroundStyle(AppColors.text).lineLimit(1)
+					HStack(spacing: 6) {
+						Avatar(name: who.name, id: who.id, url: who.avatarURL, size: 20)
+						Text(w.isInvited ? "\(who.name.isEmpty ? "Alguém" : who.name) te convidou" : "Esperando \(w.owner.name.isEmpty ? "o dono" : w.owner.name) aprovar")
+							.font(Type.small).foregroundStyle(AppColors.muted).lineLimit(2)
+					}
+				}
+				Spacer(minLength: 0)
+			}
+			HStack(spacing: 8) {
+				if w.isInvited {
+					SecondaryPill(title: "Recusar", enabled: !busy, action: decline)
+					PillButton(title: "Aceitar", loading: busy, action: accept)
+				} else {
+					SecondaryPill(title: "Cancelar pedido", enabled: !busy, action: decline)
+				}
+			}
+		}
+		.padding(10)
+		.glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+		.padding(.horizontal, 16).padding(.vertical, 5)
+	}
+}
+
+private struct SecondaryPill: View {
+	let title: String
+	var enabled = true
+	let action: () -> Void
+
+	var body: some View {
+		Button(action: action) {
+			Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppColors.text)
+				.frame(maxWidth: .infinity, minHeight: 50).background(AppColors.field, in: Capsule())
+		}
+		.buttonStyle(.plain).disabled(!enabled)
 	}
 }
 
@@ -201,9 +285,10 @@ private struct SmallCard: View {
 	}
 }
 
-/// Joining an album with its code: type it, see which album it is, then join.
+/// Joining an album with its code: type it, see which album it is, then ask the owner (or join, when invited).
 struct JoinSheet: View {
 	@EnvironmentObject private var repo: Repo
+	@Environment(\.dismiss) private var dismiss
 	let onJoined: (String) -> Void
 	@State private var code = ""
 	@State private var preview: InvitePreview?
@@ -215,6 +300,9 @@ struct JoinSheet: View {
 		VStack(alignment: .leading, spacing: 12) {
 			Text("Entrar com código").font(.system(size: 22, weight: .heavy)).foregroundStyle(AppColors.text)
 			if let p = preview {
+				// Outside, only the cover, the name and the owner.
+				Cover(kind: AlbumKind.of(p.kind), url: p.coverURL, pixelSize: 720)
+					.frame(height: 150).clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 				HStack(spacing: 12) {
 					Avatar(name: p.owner.name, id: p.owner.id, url: p.owner.avatarURL, size: 44)
 					VStack(alignment: .leading, spacing: 2) {
@@ -226,10 +314,18 @@ struct JoinSheet: View {
 				if let error { Text(error).font(Type.label).foregroundStyle(AppColors.error) }
 				if p.isMember {
 					PillButton(title: "Abrir álbum") { onJoined(p.albumID) }
+				} else if p.isInvited {
+					PillButton(title: "Aceitar convite", loading: busy, action: join)
+				} else if p.isRequested {
+					Text("Pedido enviado. \(p.owner.name.isEmpty ? "O dono" : p.owner.name) precisa aprovar sua entrada; você recebe uma notificação.")
+						.font(.system(size: 14)).foregroundStyle(AppColors.text).fixedSize(horizontal: false, vertical: true)
+					PillButton(title: "Ok") { dismiss() }
+					Button("Cancelar pedido", action: withdraw).font(Type.label).foregroundStyle(AppColors.muted).frame(maxWidth: .infinity).touchTarget().disabled(busy)
 				} else {
-					PillButton(title: "Entrar no álbum", loading: busy, action: join)
+					PillButton(title: "Pedir para entrar", loading: busy, action: join)
+					Text("\(p.owner.name.isEmpty ? "Quem criou o álbum" : p.owner.name) aprova quem entra. Quem entra vê e envia fotos.")
+						.font(.system(size: 12)).foregroundStyle(AppColors.faint).frame(maxWidth: .infinity).multilineTextAlignment(.center)
 				}
-				Text("Quem entra vê e envia fotos.").font(.system(size: 12)).foregroundStyle(AppColors.faint).frame(maxWidth: .infinity)
 			} else {
 				VStack(alignment: .leading, spacing: 4) {
 					Text("Código do convite").font(Type.small).foregroundStyle(AppColors.muted)
@@ -268,9 +364,20 @@ struct JoinSheet: View {
 		Task {
 			defer { busy = false }
 			do {
-				_ = try await API.join(code)
-				onJoined(p.albumID)
+				switch try await API.join(code) {
+				case .joined: onJoined(p.albumID)
+				case .requested(let r): preview = r
+				}
 			} catch { self.error = repo.handle(error) }
+		}
+	}
+
+	private func withdraw() {
+		guard var p = preview else { return }
+		busy = true; error = nil
+		Task {
+			defer { busy = false }
+			do { try await API.withdrawRequest(p.albumID); p.state = ""; preview = p } catch { self.error = repo.handle(error) }
 		}
 	}
 }

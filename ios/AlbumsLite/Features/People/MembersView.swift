@@ -1,7 +1,8 @@
 import AlbumsKit
 import SwiftUI
 
-/// Who's in the album, in the album's own look. The owner can remove people; anyone else can leave.
+/// Who's in the album, in the album's own look. The owner approves who asks to join (with the code),
+/// invites friends and removes people; anyone else can leave. Anyone can share the code. As Android.
 struct MembersView: View {
 	@EnvironmentObject private var repo: Repo
 	@Environment(\.dismiss) private var dismiss
@@ -11,6 +12,9 @@ struct MembersView: View {
 	@State private var removing: Member?
 	@State private var leaving = false
 	@State private var open: Person?
+	@State private var waiting = AlbumWaiting()
+	@State private var inviting = false
+	@State private var answering = false
 
 	var body: some View {
 		let album = repo.album(albumID)
@@ -28,8 +32,26 @@ struct MembersView: View {
 			if let error { Text(error).font(Type.label).foregroundStyle(AppColors.error).padding(.horizontal, 20).padding(.vertical, 4) }
 			ScrollView {
 				LazyVStack(spacing: 0) {
+					if !waiting.requests.isEmpty {
+						section("Pedidos para entrar", p)
+						ForEach(waiting.requests) { w in
+							waitingRow(w, note: "pediu pelo código", palette: p) {
+								smallAction("Recusar", fill: p.surface, ink: p.text) { act { try await API.decline(albumID, w.id) } }
+								smallAction("Aprovar", fill: p.accent, ink: p.accentInk) { act { try await API.approve(albumID, w.id) } }
+							}
+						}
+					}
+					if !waiting.requests.isEmpty || !waiting.invited.isEmpty { section("No álbum", p) }
 					if let members {
 						ForEach(members) { m in row(m, album: album, palette: p) }
+						if !waiting.invited.isEmpty {
+							section("Convidados", p)
+							ForEach(waiting.invited) { w in
+								waitingRow(w, note: "ainda não respondeu", palette: p) {
+									smallAction("Cancelar", fill: p.surface, ink: p.text) { act { try await API.cancelInvite(albumID, w.id) } }
+								}
+							}
+						}
 					} else {
 						Text("Carregando…").font(Type.label).foregroundStyle(p.muted).padding(20)
 					}
@@ -38,16 +60,17 @@ struct MembersView: View {
 			}
 			VStack(spacing: 4) {
 				if let album {
-					ShareLink(item: "Entra no álbum “\(album.title)” no Albums! Abra o app, toque em Entrar com código e use: \(album.inviteCode)") {
-						HStack(spacing: 8) {
-							Image(systemName: "person.badge.plus").font(.system(size: 17, weight: .bold))
-							Text("Convidar pessoas").font(.system(size: 16, weight: .heavy))
+					let shareText = "Entra no álbum “\(album.title)” no Albums! Abra o app, toque em Entrar com código e use: \(album.inviteCode)"
+					if album.isOwner {
+						Button { inviting = true } label: { accentLabel("Convidar amigos", p) }.buttonStyle(.plain).padding(.bottom, 4)
+						ShareLink(item: shareText) {
+							Text("Compartilhar código · \(album.inviteCode)").font(.system(size: 13, weight: .heavy)).foregroundStyle(p.text).touchTarget()
 						}
-						.foregroundStyle(p.accentInk).frame(maxWidth: .infinity, minHeight: 52)
-						.background(p.accent, in: Capsule())
-						.background(p.accentEdge, in: Capsule().offset(y: 4))
+					} else {
+						ShareLink(item: shareText) { accentLabel("Compartilhar código", p) }.padding(.bottom, 4)
+						let owner = members?.first { $0.role == "owner" }?.name ?? ""
+						Text("Quem entrar com o código espera \(owner.isEmpty ? "o dono" : owner) aprovar.").font(Type.small).foregroundStyle(p.muted)
 					}
-					.padding(.bottom, 4)
 					if !album.isOwner {
 						Button("Sair do álbum") { leaving = true }.font(.system(size: 13, weight: .heavy)).foregroundStyle(AppColors.error).touchTarget()
 					}
@@ -58,6 +81,11 @@ struct MembersView: View {
 		.background(p.bg.ignoresSafeArea())
 		.task { await load() }
 		.personSheet($open) { repo.path.append(.profile) }
+		.sheet(isPresented: $inviting) {
+			InviteFriendsSheet(albumID: albumID, palette: p, inAlbum: Set((members ?? []).map(\.handle)), invited: Set(waiting.invited.map(\.handle))) {
+				Task { await load() }
+			}
+		}
 		.confirmationDialog("Remover \(removing?.name ?? "essa pessoa")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
 			Button("Remover", role: .destructive) {
 				guard let m = removing else { return }
@@ -66,12 +94,12 @@ struct MembersView: View {
 				}
 			}
 		} message: {
-			Text("Sai do álbum e deixa de ver as fotos. As fotos que enviou continuam. Dá para voltar com o código do convite.")
+			Text("Sai do álbum e deixa de ver as fotos. As fotos que enviou continuam. Para voltar, precisa de um convite seu ou da sua aprovação.")
 		}
 		.confirmationDialog("Sair de \(album?.title ?? "este álbum")?", isPresented: $leaving, titleVisibility: .visible) {
 			Button("Sair", role: .destructive, action: leave)
 		} message: {
-			Text("Você deixa de ver as fotos. As que enviou continuam no álbum. Dá para voltar com o código do convite.")
+			Text("Você deixa de ver as fotos. As que enviou continuam no álbum. Para voltar, quem criou o álbum precisa aprovar.")
 		}
 	}
 
@@ -107,8 +135,61 @@ struct MembersView: View {
 		do {
 			if repo.me == nil { repo.me = try? await API.me() }
 			members = try await API.members(albumID)
-			_ = try? await repo.loadAlbum(albumID)
+			let a = try? await repo.loadAlbum(albumID)
+			if a?.isOwner == true { waiting = try await API.albumWaiting(albumID) }
 		} catch { self.error = repo.handle(error) }
+	}
+
+	/// Approving, declining or taking an invite back; then everything again.
+	private func act(_ action: @escaping () async throws -> Void) {
+		guard !answering else { return }
+		answering = true; error = nil
+		Task {
+			defer { answering = false }
+			do { try await action(); await load() } catch { self.error = repo.handle(error) }
+		}
+	}
+
+	private func section(_ text: String, _ p: AlbumPalette) -> some View {
+		Text(text).font(.system(size: 15, weight: .bold)).foregroundStyle(p.muted)
+			.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 16).padding(.top, 14).padding(.bottom, 4)
+	}
+
+	/// Someone asking to join, or invited and not answering yet, with the owner's buttons.
+	private func waitingRow<A: View>(_ w: Waiting, note: String, palette p: AlbumPalette, @ViewBuilder actions: () -> A) -> some View {
+		HStack(spacing: 12) {
+			Button { open = w.person } label: {
+				HStack(spacing: 12) {
+					Avatar(name: w.name, id: w.id, url: w.avatarURL, size: 46)
+					VStack(alignment: .leading, spacing: 1) {
+						Text(w.name.isEmpty ? "Alguém" : w.name).font(.system(size: 16, weight: .heavy)).foregroundStyle(p.text).lineLimit(1)
+						Text(w.handle.isEmpty ? note : "@\(w.handle) · \(note)").font(Type.small).foregroundStyle(p.muted).lineLimit(1)
+					}
+					Spacer(minLength: 0)
+				}
+				.contentShape(Rectangle())
+			}
+			.buttonStyle(.plain)
+			HStack(spacing: 6) { actions() }
+		}
+		.padding(.horizontal, 16).padding(.vertical, 8)
+	}
+
+	private func smallAction(_ title: String, fill: Color, ink: Color, action: @escaping () -> Void) -> some View {
+		Button(title, action: action)
+			.font(.system(size: 13, weight: .heavy)).foregroundStyle(ink)
+			.padding(.horizontal, 12).frame(height: 44).background(fill, in: Capsule())
+			.buttonStyle(.plain).disabled(answering)
+	}
+
+	private func accentLabel(_ title: String, _ p: AlbumPalette) -> some View {
+		HStack(spacing: 8) {
+			Image(systemName: "person.badge.plus").font(.system(size: 17, weight: .bold))
+			Text(title).font(.system(size: 16, weight: .heavy))
+		}
+		.foregroundStyle(p.accentInk).frame(maxWidth: .infinity, minHeight: 52)
+		.background(p.accent, in: Capsule())
+		.background(p.accentEdge, in: Capsule().offset(y: 4))
 	}
 
 	private func leave() {
@@ -119,6 +200,86 @@ struct MembersView: View {
 				repo.dropAlbum(albumID)
 				repo.path = []
 			} catch { self.error = repo.handle(error) }
+		}
+	}
+}
+
+/// The owner's friends, to invite to the album. Each answers yes or no in their own app; friends already
+/// in or already invited say so. Friends come from the account service, matched to the album by @.
+struct InviteFriendsSheet: View {
+	@EnvironmentObject private var repo: Repo
+	@Environment(\.dismiss) private var dismiss
+	let albumID: String
+	let palette: AlbumPalette
+	let inAlbum: Set<String>
+	let invited: Set<String>
+	let onInvited: () -> Void
+	@State private var busy: String?
+	@State private var sent: Set<String> = []
+	@State private var error: String?
+
+	var body: some View {
+		let p = palette
+		VStack(alignment: .leading, spacing: 0) {
+			HStack {
+				VStack(alignment: .leading, spacing: 2) {
+					Text("Convidar amigos").font(.system(size: 22, weight: .heavy)).foregroundStyle(p.text)
+					Text("Cada um aceita o convite no app.").font(Type.small).foregroundStyle(p.muted)
+				}
+				Spacer()
+				GlassIconButton(systemName: "xmark", label: "Fechar", tint: p.glass) { dismiss() }
+			}
+			.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 4)
+			if let error { Text(error).font(Type.label).foregroundStyle(AppColors.error).padding(.horizontal, 20).padding(.vertical, 4) }
+			ScrollView {
+				LazyVStack(spacing: 0) {
+					if let friends = repo.friends {
+						if friends.isEmpty {
+							Text("Você ainda não tem amigos no Albums. Adicione pelo @ no seu perfil, ou compartilhe o código do álbum.")
+								.font(.system(size: 14)).foregroundStyle(p.muted).padding(20)
+						}
+						ForEach(friends) { f in row(f, p) }
+					} else {
+						Text("Carregando…").font(Type.label).foregroundStyle(p.muted).padding(20)
+					}
+				}
+				.padding(.vertical, 8)
+			}
+		}
+		.background(p.bg.ignoresSafeArea())
+		.task {
+			do { try await repo.loadPeople() } catch { if repo.friends == nil { self.error = repo.handle(error) } }
+		}
+	}
+
+	private func row(_ f: Person, _ p: AlbumPalette) -> some View {
+		HStack(spacing: 12) {
+			Avatar(name: f.name, id: f.id, url: f.avatarURL, size: 44)
+			VStack(alignment: .leading, spacing: 1) {
+				Text(f.name.isEmpty ? "Alguém" : f.name).font(.system(size: 16, weight: .bold)).foregroundStyle(p.text).lineLimit(1)
+				if !f.handle.isEmpty { Text("@\(f.handle)").font(Type.small).foregroundStyle(p.muted).lineLimit(1) }
+			}
+			Spacer(minLength: 0)
+			if inAlbum.contains(f.handle) {
+				Text("No álbum").font(Type.label).foregroundStyle(p.muted)
+			} else if invited.contains(f.handle) || sent.contains(f.handle) {
+				Text("Convidado").font(Type.label).foregroundStyle(p.muted)
+			} else {
+				Button(busy == f.id ? "…" : "Convidar") { invite(f) }
+					.font(.system(size: 13, weight: .heavy)).foregroundStyle(p.accentInk)
+					.padding(.horizontal, 16).frame(height: 44).background(p.accent, in: Capsule())
+					.buttonStyle(.plain).disabled(busy != nil)
+					.accessibilityLabel("Convidar \(f.name)")
+			}
+		}
+		.padding(.horizontal, 16).padding(.vertical, 6)
+	}
+
+	private func invite(_ f: Person) {
+		busy = f.id; error = nil
+		Task {
+			defer { busy = nil }
+			do { try await API.inviteFriend(albumID, accountID: f.id); sent.insert(f.handle); onInvited() } catch { self.error = repo.handle(error) }
 		}
 	}
 }

@@ -29,6 +29,10 @@ object Repo {
 	val covers = MutableStateFlow<Map<String, String>>(emptyMap())
 	/** Unread notifications, for the bell. */
 	val unread = MutableStateFlow(0)
+	/** Albums I'm invited to, and albums I asked to join: only their cover, name and owner. */
+	val waiting = MutableStateFlow<List<com.nelsul.albums.core.InvitePreview>>(emptyList())
+
+	suspend fun loadWaiting() { waiting.value = Api.waiting() }
 	/** Each album's photos and videos, newest moment first. */
 	val feeds = MutableStateFlow<Map<String, List<Media>>>(emptyMap())
 
@@ -78,6 +82,7 @@ object Repo {
 		albums.value = list
 		meJob.await()?.let { me.value = it }
 		launch { runCatching { Api.unreadNotifications() }.getOrNull()?.let { unread.value = it } }
+		launch { runCatching { loadWaiting() } }
 		// Automatic covers: the newest photo of each album without a chosen one (one small request each).
 		list.filter { it.id !in covers.value && it.coverUrl.isEmpty() }.map { a ->
 			async { runCatching { Api.feed(a.id, limit = 1).items.firstOrNull()?.coverUrl?.takeIf { it.isNotEmpty() } }.getOrNull()?.let { a.id to it } }
@@ -142,6 +147,7 @@ object Repo {
 		albums.value = null
 		covers.value = emptyMap()
 		unread.value = 0
+		waiting.value = emptyList()
 		feeds.value = emptyMap()
 	}
 

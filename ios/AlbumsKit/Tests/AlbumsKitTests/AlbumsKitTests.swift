@@ -132,3 +132,23 @@ import Testing
 		#expect(a.coverURL == "https://c" && a.coverMediaID == nil)
 	}
 }
+
+@Suite struct InviteModelTests {
+	@Test func decodesAWaitingPreview() throws {
+		let p = try JSONDecoder().decode(InvitePreview.self, from: Data(#"""
+		{"album_id":"a1","kind":"trip","title":"Floripa","owner":{"id":"u1","name":"Ana"},"cover_url":"https://c","state":"invited",
+		 "invited_by":{"id":"u1","name":"Ana"},"since":"2026-11-30T18:31:14Z","member_count":2}
+		"""#.utf8))
+		#expect(p.isInvited && !p.isRequested && !p.isMember && p.coverURL == "https://c" && p.invitedBy?.name == "Ana")
+	}
+
+	@Test func anOlderServerStillSaysWhoIsIn() throws {
+		let p = try JSONDecoder().decode(InvitePreview.self, from: Data(#"{"album_id":"a1","kind":"trip","title":"T","owner":{"id":"u1"},"is_member":true}"#.utf8))
+		#expect(p.state == "member" && p.coverURL == "")
+	}
+
+	@Test func ownerSideLists() throws {
+		let w = try JSONDecoder().decode(AlbumWaiting.self, from: Data(#"{"invited":[],"requests":[{"id":"u2","name":"Carla","handle":"carla","since":"2026-11-30T18:31:14Z"}]}"#.utf8))
+		#expect(w.requests.first?.handle == "carla" && w.invited.isEmpty)
+	}
+}
