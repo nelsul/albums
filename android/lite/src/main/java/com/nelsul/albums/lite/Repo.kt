@@ -29,6 +29,16 @@ object Repo {
 	/** Each album's photos and videos, newest moment first. */
 	val feeds = MutableStateFlow<Map<String, List<Media>>>(emptyMap())
 
+	/** Me at the account service. A new account has only its email until it picks a name and an @. */
+	val account = MutableStateFlow<com.nelsul.albums.core.AccountMe?>(null)
+
+	/** Who I am at the account service; answers whether the profile still needs setting up. */
+	suspend fun loadAccount(): Boolean {
+		val a = People.me()
+		account.value = a
+		return a.needsProfile
+	}
+
 	/** Friends and friend requests, from the account service. */
 	val friends = MutableStateFlow<List<PublicUser>?>(null)
 	val requests = MutableStateFlow(FriendRequests())
@@ -119,6 +129,7 @@ object Repo {
 
 	fun clear() {
 		me.value = null
+		account.value = null
 		friends.value = null
 		requests.value = FriendRequests()
 		albums.value = null

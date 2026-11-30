@@ -18,7 +18,28 @@ data class AccountMe(
 	val name: String = "",
 	val handle: String = "",
 	@SerialName("avatar_url") val avatarUrl: String = "",
-)
+) {
+	/** A new account (the account service creates it with just the email) still needs a name and an @. */
+	val needsProfile get() = name.isBlank() || handle.isEmpty()
+}
+
+/** The @ rule of the account service: 3 to 20 lowercase letters, digits, dot or underscore. */
+object Handles {
+	private val rule = Regex("^[a-z0-9._]{3,20}$")
+
+	fun isValid(h: String) = rule.matches(h)
+
+	/** What people may type: the @ dropped, lowercase, only allowed characters, at most 20. */
+	fun clean(raw: String) = raw.trim().removePrefix("@").lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '_' }.take(20)
+
+	/** A first suggestion for a new account, from the name ("Ana Lúcia" → "analucia"), else the email. */
+	fun suggestion(name: String, email: String): String {
+		val folded = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+		var s = clean(folded.replace(" ", ""))
+		if (s.length < 3) s = clean(email.substringBefore("@"))
+		return if (s.length >= 3) s else ""
+	}
+}
 
 /** Someone else, as the account service shows them. */
 @Serializable

@@ -15,6 +15,7 @@ import com.nelsul.albums.lite.feature.album.UploadScreen
 import com.nelsul.albums.lite.feature.create.NewTripScreen
 import com.nelsul.albums.lite.feature.home.HomeScreen
 import com.nelsul.albums.lite.feature.people.FriendsScreen
+import com.nelsul.albums.lite.feature.people.NewProfileScreen
 import com.nelsul.albums.lite.feature.people.ProfileScreen
 import com.nelsul.albums.lite.feature.welcome.WelcomeScreen
 import kotlinx.coroutines.launch
@@ -29,6 +30,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class MembersRoute(val albumId: String)
 @Serializable object ProfileRoute
 @Serializable object FriendsRoute
+@Serializable object NewProfileRoute
 
 @Composable
 fun AlbumsApp() {
@@ -47,9 +49,24 @@ fun AlbumsApp() {
 		Repo.clear()
 		nav.navigate(WelcomeRoute) { popUpTo(0) { inclusive = true } }
 	}
+	// A new account that closed the app halfway comes back to finish its profile.
+	androidx.compose.runtime.LaunchedEffect(Unit) {
+		if (TokenStore.token != null && runCatching { Repo.loadAccount() }.getOrDefault(false)) {
+			nav.navigate(NewProfileRoute) { popUpTo(0) { inclusive = true } }
+		}
+	}
 	NavHost(nav, startDestination = if (TokenStore.token != null) HomeRoute else WelcomeRoute) {
 		composable<WelcomeRoute> {
-			WelcomeScreen(onSignedIn = { nav.navigate(HomeRoute) { popUpTo(0) { inclusive = true } } })
+			WelcomeScreen(onSignedIn = { needsProfile ->
+				nav.navigate(if (needsProfile) NewProfileRoute else HomeRoute) { popUpTo(0) { inclusive = true } }
+			})
+		}
+		composable<NewProfileRoute> {
+			NewProfileScreen(
+				onDone = { nav.navigate(HomeRoute) { popUpTo(0) { inclusive = true } } },
+				onSignOut = signOut,
+				onExpired = expired,
+			)
 		}
 		composable<HomeRoute> {
 			HomeScreen(
