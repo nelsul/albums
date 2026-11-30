@@ -43,8 +43,11 @@ struct AlbumView: View {
 		let items = (feed ?? []).filter { inDay($0.moment) && !localIDs.contains($0.id) }
 		let sending = uploader.jobs.filter { $0.albumID == albumID && $0.active }.count
 		let failed = uploader.jobs.filter { $0.albumID == albumID && $0.state == .failed }.count
-		// Files on their way or being processed sharpen by themselves: look again every few seconds.
-		let waiting = (feed ?? []).contains { $0.isPending && $0.processing != "failed" } || sending > 0
+		// Files on their way or being processed sharpen by themselves: look again every few seconds, lightly
+		// (the first page and this phone's own files). Older items still processing (a big import) sharpen
+		// the next time the album opens, not with a request every 4 s over mobile data.
+		let ownPending = mine.compactMap(\.mediaID)
+		let waiting = (feed ?? []).prefix(100).contains { $0.isPending && $0.processing != "failed" } || sending > 0 || !ownPending.isEmpty
 		_ = uploader.progressTick
 
 		return ZStack(alignment: .bottom) {
@@ -108,11 +111,13 @@ struct AlbumView: View {
 			if !picked { selected = Trips.today(start, end); picked = true }
 			await loadFeed()
 		}
-		.task(id: uploader.arrivals) { if uploader.arrivals > 0 { try? await repo.loadFeed(albumID) } }
+		.task(id: uploader.arrivals) {
+			if uploader.arrivals > 0 { try? await repo.refreshFeed(albumID, items: uploader.jobs.filter { $0.albumID == albumID }.compactMap(\.mediaID)) }
+		}
 		.task(id: waiting) {
 			while waiting && !Task.isCancelled {
 				try? await Task.sleep(nanoseconds: 4_000_000_000)
-				try? await repo.loadFeed(albumID)
+				try? await repo.refreshFeed(albumID, items: ownPending)
 			}
 		}
 		.refreshable { await loadFeed() }
