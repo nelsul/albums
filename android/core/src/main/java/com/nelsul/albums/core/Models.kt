@@ -40,6 +40,9 @@ data class Album(
 	val role: String = "member",
 	@SerialName("member_count") val memberCount: Int = 1,
 	@SerialName("created_by") val createdBy: String = "",
+	/** The cover the owner chose (signed), empty for automatic (the newest photo). */
+	@SerialName("cover_url") val coverUrl: String = "",
+	@SerialName("cover_media_id") val coverMediaId: String? = null,
 ) {
 	val albumKind get() = AlbumKind.of(kind)
 	val isOwner get() = role == "owner"
@@ -145,3 +148,22 @@ data class LikeState(@SerialName("like_count") val likeCount: Int = 0, val liked
 
 @Serializable
 data class Feed(val items: List<Media> = emptyList(), val next: String? = null)
+
+/** Something that happened that I should know (api/API.md "Notifications"). [text] is ready to show. */
+@Serializable
+data class Notification(
+	val id: String,
+	val kind: String = "",
+	val text: String = "",
+	val actor: Person,
+	@SerialName("album_id") val albumId: String,
+	@SerialName("album_title") val albumTitle: String = "",
+	@SerialName("media_id") val mediaId: String? = null,
+	@SerialName("thumb_url") val thumbUrl: String = "",
+	val count: Int = 1,
+	@SerialName("created_at") val createdAt: String = "",
+	val read: Boolean = false,
+)
+
+@Serializable
+data class Notifications(val items: List<Notification> = emptyList(), val next: String? = null, val unread: Int = 0)

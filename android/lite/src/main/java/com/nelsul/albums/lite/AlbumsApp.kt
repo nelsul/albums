@@ -31,9 +31,10 @@ import kotlinx.serialization.Serializable
 @Serializable object ProfileRoute
 @Serializable object FriendsRoute
 @Serializable object NewProfileRoute
+@Serializable object NotificationsRoute
 
 @Composable
-fun AlbumsApp() {
+fun AlbumsApp(openNotifications: Boolean = false) {
 	val nav = rememberNavController()
 	val scope = rememberCoroutineScope()
 	val signOut: () -> Unit = {
@@ -49,10 +50,13 @@ fun AlbumsApp() {
 		Repo.clear()
 		nav.navigate(WelcomeRoute) { popUpTo(0) { inclusive = true } }
 	}
-	// A new account that closed the app halfway comes back to finish its profile.
+	// A new account that closed the app halfway comes back to finish its profile. A tap on a system
+	// notification opens the list.
 	androidx.compose.runtime.LaunchedEffect(Unit) {
 		if (TokenStore.token != null && runCatching { Repo.loadAccount() }.getOrDefault(false)) {
 			nav.navigate(NewProfileRoute) { popUpTo(0) { inclusive = true } }
+		} else if (TokenStore.token != null && openNotifications) {
+			nav.navigate(NotificationsRoute)
 		}
 	}
 	NavHost(nav, startDestination = if (TokenStore.token != null) HomeRoute else WelcomeRoute) {
@@ -73,6 +77,15 @@ fun AlbumsApp() {
 				onOpen = { nav.navigate(AlbumRoute(it)) },
 				onNewTrip = { nav.navigate(NewTripRoute) },
 				onProfile = { nav.navigate(ProfileRoute) { launchSingleTop = true } },
+				onNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
+				onExpired = expired,
+			)
+		}
+		composable<NotificationsRoute> {
+			com.nelsul.albums.lite.feature.notifications.NotificationsScreen(
+				onBack = { nav.popBackStack() },
+				onPhoto = { albumId, mediaId -> nav.navigate(AlbumRoute(albumId)); nav.navigate(PhotoRoute(albumId, mediaId)) },
+				onAlbum = { nav.navigate(AlbumRoute(it)) },
 				onExpired = expired,
 			)
 		}

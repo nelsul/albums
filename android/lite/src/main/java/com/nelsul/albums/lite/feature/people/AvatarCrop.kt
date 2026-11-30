@@ -51,13 +51,22 @@ import com.nelsul.albums.lite.ui.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalConfiguration
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Picking a profile photo: the photo picker, then the circle framer, then a 512 px JPEG to [onPicked]. */
+/**
+ * Picking a photo to frame: the photo picker, then the framer, then a JPEG to [onPicked]. A profile photo
+ * is framed in a circle (512 px square); an album cover in a 4:3 rectangle (1600 px wide at most).
+ */
 @Stable
-class AvatarPicker internal constructor(internal val onPicked: (ByteArray) -> Unit, internal val scope: kotlinx.coroutines.CoroutineScope) {
+class AvatarPicker internal constructor(
+	internal val onPicked: (ByteArray) -> Unit,
+	internal val scope: kotlinx.coroutines.CoroutineScope,
+	/** Width / height of the frame; null for the profile circle. */
+	internal val aspect: Float? = null,
+) {
 	internal var launch: () -> Unit = {}
 	internal var cropping by mutableStateOf<Bitmap?>(null)
 	var failed by mutableStateOf<String?>(null)
@@ -67,11 +76,14 @@ class AvatarPicker internal constructor(internal val onPicked: (ByteArray) -> Un
 }
 
 @Composable
-fun rememberAvatarPicker(onPicked: (ByteArray) -> Unit): AvatarPicker {
+fun rememberCoverPicker(onPicked: (ByteArray) -> Unit): AvatarPicker = rememberAvatarPicker(aspect = 4f / 3f, onPicked = onPicked)
+
+@Composable
+fun rememberAvatarPicker(aspect: Float? = null, onPicked: (ByteArray) -> Unit): AvatarPicker {
 	val ctx = LocalContext.current
 	val scope = rememberCoroutineScope()
 	// The screen's scope, not the framer's: the framer leaves the screen as soon as "Usar foto" is tapped.
-	val picker = remember { AvatarPicker(onPicked, scope) }
+	val picker = remember { AvatarPicker(onPicked, scope, aspect) }
 	val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
 		if (uri == null) return@rememberLauncherForActivityResult
 		scope.launch {
@@ -88,32 +100,36 @@ fun rememberAvatarPicker(onPicked: (ByteArray) -> Unit): AvatarPicker {
 @Composable
 fun AvatarCropHost(picker: AvatarPicker) {
 	val bitmap = picker.cropping ?: return
-	AvatarCropScreen(bitmap, onCancel = { picker.cropping = null }) { left, top, side ->
+	AvatarCropScreen(bitmap, picker.aspect, onCancel = { picker.cropping = null }) { left, top, width, height ->
 		picker.cropping = null
 		picker.scope.launch {
-			val jpeg = withContext(Dispatchers.Default) { AvatarImage.crop(bitmap, left, top, side) }
+			val jpeg = withContext(Dispatchers.Default) {
+				if (picker.aspect == null) AvatarImage.crop(bitmap, left, top, width) else AvatarImage.cropRect(bitmap, left, top, width, height)
+			}
 			picker.onPicked(jpeg)
 		}
 	}
 }
 
 /**
- * The circle framer: the photo covers the circle at least; pinch to zoom, drag to place. Answers the
- * framed square in the bitmap's own pixels.
+ * The framer: a circle (profile) or a rectangle of [aspect] (cover). The photo always covers the frame;
+ * pinch to zoom, drag to place. Answers the framed rectangle in the bitmap's own pixels.
  */
 @Composable
-private fun AvatarCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (left: Int, top: Int, side: Int) -> Unit) {
+private fun AvatarCropScreen(bitmap: Bitmap, aspect: Float?, onCancel: () -> Unit, onDone: (left: Int, top: Int, width: Int, height: Int) -> Unit) {
 	BackHandler(onBack = onCancel)
 	val image = remember(bitmap) { bitmap.asImageBitmap() }
-	val sidePx = with(LocalDensity.current) { 300.dp.toPx() }
+	val density = LocalDensity.current
+	val frameW = with(density) { if (aspect == null) 300.dp.toPx() else (LocalConfigurationWidth() - 32).dp.toPx() }
+	val frameH = if (aspect == null) frameW else frameW / aspect
 	var scale by remember { mutableFloatStateOf(1f) }
 	var offset by remember { mutableStateOf(Offset.Zero) }
-	// Screen pixels per bitmap pixel at scale 1: just enough to cover the circle.
-	val base = sidePx / min(bitmap.width, bitmap.height)
+	// Screen pixels per bitmap pixel at scale 1: just enough to cover the frame.
+	val base = max(frameW / bitmap.width, frameH / bitmap.height)
 
 	fun clamp(o: Offset, s: Float): Offset {
-		val maxX = (bitmap.width * base * s - sidePx) / 2
-		val maxY = (bitmap.height * base * s - sidePx) / 2
+		val maxX = (bitmap.width * base * s - frameW) / 2
+		val maxY = (bitmap.height * base * s - frameH) / 2
 		return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
 	}
 
@@ -133,30 +149,34 @@ private fun AvatarCropScreen(bitmap: Bitmap, onCancel: () -> Unit, onDone: (left
 		val imgH = bitmap.height * k
 		val imgLeft = w / 2 - imgW / 2 + offset.x
 		val imgTop = h / 2 - imgH / 2 + offset.y
-		val circle = Rect(w / 2 - sidePx / 2, h / 2 - sidePx / 2, w / 2 + sidePx / 2, h / 2 + sidePx / 2)
+		val frame = Rect(w / 2 - frameW / 2, h / 2 - frameH / 2, w / 2 + frameW / 2, h / 2 + frameH / 2)
 		Canvas(Modifier.fillMaxSize()) {
 			drawImage(image, dstOffset = IntOffset(imgLeft.roundToInt(), imgTop.roundToInt()), dstSize = IntSize(imgW.roundToInt(), imgH.roundToInt()))
-			// Dim everything but the circle: the whole screen with a round hole, filled even-odd.
+			// Dim everything but the frame: the whole screen with a hole, filled even-odd.
+			val corner = 24.dp.toPx()
 			val hole = Path().apply {
 				fillType = PathFillType.EvenOdd
 				addRect(Rect(0f, 0f, size.width, size.height))
-				addOval(circle)
+				if (aspect == null) addOval(frame) else addRoundRect(androidx.compose.ui.geometry.RoundRect(frame, corner, corner))
 			}
 			drawPath(hole, Color.Black.copy(alpha = 0.6f))
-			drawCircle(Color.White.copy(alpha = 0.8f), radius = sidePx / 2, center = circle.center, style = Stroke(1.5.dp.toPx()))
+			val edge = Path().apply { if (aspect == null) addOval(frame) else addRoundRect(androidx.compose.ui.geometry.RoundRect(frame, corner, corner)) }
+			drawPath(edge, Color.White.copy(alpha = 0.8f), style = Stroke(1.5.dp.toPx()))
 		}
 		Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-			Text("Ajuste sua foto", style = Type.heading.copy(fontSize = 17.sp), color = Color.White)
+			Text(if (aspect == null) "Ajuste sua foto" else "Ajuste a capa", style = Type.heading.copy(fontSize = 17.sp), color = Color.White)
 			Text("Arraste e use dois dedos para aproximar", style = Type.small.copy(fontSize = 13.sp), color = Color.White.copy(alpha = 0.7f))
 		}
 		Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 			GhostButton("Cancelar", onCancel, Modifier.weight(1f))
 			PillButton("Usar foto", {
-				val left = ((circle.left - imgLeft) / k).roundToInt()
-				val top = ((circle.top - imgTop) / k).roundToInt()
-				val side = (sidePx / k).roundToInt()
-				onDone(max(0, left), max(0, top), side)
+				val left = ((frame.left - imgLeft) / k).roundToInt()
+				val top = ((frame.top - imgTop) / k).roundToInt()
+				onDone(max(0, left), max(0, top), (frameW / k).roundToInt(), (frameH / k).roundToInt())
 			}, Modifier.weight(1f))
 		}
 	}
 }
+
+@Composable
+private fun LocalConfigurationWidth(): Int = LocalConfiguration.current.screenWidthDp

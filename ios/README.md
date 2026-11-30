@@ -43,6 +43,8 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
   - "Só no Wi-Fi" asks iOS to hold the parts until there's Wi-Fi.
   - Progress redraws at most 4 times a second.
 - **Profile photos** go through `avatarPicker`: the photo picker, a decode at 2048 px at most (a 48 MP photo would not fit an iPhone 8), then `AvatarCropView` (pinch and drag in a circle) to a 512 px JPEG.
+- **Notifications** are in-app only for now (`NotificationsView`, the bell on the home screen): system notifications need APNs, which needs a key from the developer account.
+- **Album covers:** the owner picks one of the album's photos, sends a separate photo (`coverPicker`, the crop at 4:3 up to 1600 px), or goes back to automatic.
 - **Images** go through Nuke, cached on disk by their path without the query, because signed URLs change daily (`mediaKey`).
 - **Layout:** photos fill as `overlay`s on a base that takes the given size, so a `.fill` image never widens the screen.
 - **The session token** lives only in the Keychain (`TokenStore`, this device only). Never log it.
@@ -56,4 +58,5 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
 - the album (hero, day tickets, the whole album loaded, local tiles while sending);
 - sending photos and videos in the background;
 - photos and videos full screen, with captions, likes, comments and who liked;
-- profile (photo with the circle crop, name, @, friends, sign out), friends (requests, search by @, share my @), the person card from any avatar or name, and album members (remove, leave, invite).
+- profile (photo with the circle crop, name, @, friends, sign out), friends (requests, search by @, share my @), the person card from any avatar or name, and album members (remove, leave, invite);
+- notifications (in the app) and the album cover chosen by the owner.

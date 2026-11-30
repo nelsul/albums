@@ -20,7 +20,7 @@ struct HomeView: View {
 		let others = shown.filter { $0.id != featured?.id }
 
 		ZStack(alignment: .bottom) {
-			Backdrop(kind: featured?.albumKind ?? .trip, url: featured.flatMap { repo.covers[$0.id] })
+			Backdrop(kind: featured?.albumKind ?? .trip, url: featured.flatMap { repo.coverOf($0) })
 			ScrollView {
 				VStack(alignment: .leading, spacing: 0) {
 					header
@@ -30,12 +30,12 @@ struct HomeView: View {
 					} else if let error, repo.albums == nil {
 						Text(error).font(Type.label).foregroundStyle(AppColors.error).padding(24)
 					} else if let featured {
-						FeaturedCard(album: featured, cover: repo.covers[featured.id]) { repo.path.append(.album(featured.id)) }
+						FeaturedCard(album: featured, cover: repo.coverOf(featured)) { repo.path.append(.album(featured.id)) }
 						if !others.isEmpty {
 							Text("Outros álbuns").font(Type.heading).foregroundStyle(AppColors.text).padding(.leading, 16).padding(.top, 20).padding(.bottom, 10)
 							LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
 								ForEach(others) { a in
-									SmallCard(album: a, cover: repo.covers[a.id]) { repo.path.append(.album(a.id)) }
+									SmallCard(album: a, cover: repo.coverOf(a)) { repo.path.append(.album(a.id)) }
 								}
 							}
 							.padding(.horizontal, 16)
@@ -77,6 +77,13 @@ struct HomeView: View {
 		HStack(spacing: 8) {
 			Text("Álbuns").font(.system(size: 28, weight: .heavy)).foregroundStyle(AppColors.text)
 			Spacer()
+			GlassIconButton(systemName: "bell", label: repo.unread > 0 ? "Notificações, \(repo.unread) novas" : "Notificações") { repo.path.append(.notifications) }
+				.overlay(alignment: .topTrailing) {
+					if repo.unread > 0 {
+						Text(repo.unread > 9 ? "9+" : "\(repo.unread)").font(.system(size: 10, weight: .bold)).foregroundStyle(AppColors.pillInk)
+							.frame(minWidth: 20, minHeight: 20).background(AppColors.error, in: Circle()).allowsHitTesting(false)
+					}
+				}
 			GlassIconButton(systemName: "plus", label: "Nova viagem") { repo.path.append(.newTrip) }
 			Button { repo.path.append(.profile) } label: {
 				Avatar(name: repo.me?.name ?? "", id: repo.me?.id ?? "", url: repo.me?.avatarURL ?? "", size: 40)

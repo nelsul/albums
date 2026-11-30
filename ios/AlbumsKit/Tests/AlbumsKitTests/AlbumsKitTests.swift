@@ -120,3 +120,15 @@ import Testing
 		#expect(!done.needsProfile)
 	}
 }
+
+@Suite struct NotificationModelTests {
+	@Test func decodesAPageAndACover() throws {
+		let page = try JSONDecoder().decode(NotificationPage.self, from: Data(#"""
+		{"items":[{"id":"n1","kind":"media","text":"Bruno enviou 3 fotos e vídeos em Praia.","actor":{"id":"u1","name":"Bruno"},
+		 "album_id":"a1","album_title":"Praia","media_id":"m1","count":3,"created_at":"2026-11-30T18:31:14.508212-04:00","read":false}],"next":null,"unread":1}
+		"""#.utf8))
+		#expect(page.unread == 1 && page.items[0].count == 3 && page.items[0].thumbURL == "" && page.items[0].mediaID == "m1")
+		let a = try JSONDecoder().decode(Album.self, from: Data(#"{"id":"a","kind":"trip","title":"T","cover_url":"https://c","cover_media_id":null}"#.utf8))
+		#expect(a.coverURL == "https://c" && a.coverMediaID == nil)
+	}
+}

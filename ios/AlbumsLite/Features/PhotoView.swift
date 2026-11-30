@@ -49,7 +49,13 @@ struct PhotoView: View {
 				}
 			}
 		}
-		.onAppear { if items.isEmpty { dismiss() } }
+		// Opened from a notification, the album may not be loaded yet: load it; go back only if it's empty.
+		.task {
+			if repo.feeds[albumID] == nil {
+				_ = try? await repo.loadAlbum(albumID)
+				if (try? await repo.loadFeed(albumID)) == nil { dismiss() }
+			} else if items.isEmpty { dismiss() }
+		}
 		.sheet(item: Binding(get: { commentsFor.map(Sheet.init) }, set: { commentsFor = $0?.id })) { s in
 			CommentsSheet(mediaID: s.id, myID: repo.me?.id, canModerate: canModerate(current, album), palette: p) { n in
 				repo.patch(albumID, s.id) { $0.commentCount = n }
@@ -152,6 +158,20 @@ struct PhotoView: View {
 				}
 				.accessibilityLabel("Comentários")
 				Spacer()
+				// The owner can make this photo the album's cover.
+				if album?.isOwner == true {
+					let isCover = album?.coverMediaID == m.id
+					Button {
+						Task {
+							do { repo.put(try await API.setCover(albumID, mediaID: m.id)); error = nil } catch { self.error = repo.handle(error) }
+						}
+					} label: {
+						Image(systemName: isCover ? "photo.fill" : "photo").font(.system(size: 17, weight: .semibold)).foregroundStyle(isCover ? p.accentInk : p.text)
+							.frame(width: 44, height: 44).background(isCover ? p.accent : p.surface, in: Circle())
+					}
+					.disabled(isCover)
+					.accessibilityLabel(isCover ? "É a capa" : "Usar como capa")
+				}
 				if canModerate(m, album) {
 					Button { confirmDelete = true } label: {
 						Image(systemName: "trash").font(.system(size: 17, weight: .semibold)).foregroundStyle(p.text)

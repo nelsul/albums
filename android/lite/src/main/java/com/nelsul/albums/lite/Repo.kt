@@ -15,6 +15,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -24,8 +25,10 @@ import java.util.Locale
 object Repo {
 	val me = MutableStateFlow<Person?>(null)
 	val albums = MutableStateFlow<List<Album>?>(null)
-	/** The newest photo of each album, used as its cover. */
+	/** The newest photo of each album: its cover unless the owner chose one (see [coverOf]). */
 	val covers = MutableStateFlow<Map<String, String>>(emptyMap())
+	/** Unread notifications, for the bell. */
+	val unread = MutableStateFlow(0)
 	/** Each album's photos and videos, newest moment first. */
 	val feeds = MutableStateFlow<Map<String, List<Media>>>(emptyMap())
 
@@ -74,8 +77,9 @@ object Repo {
 		val list = Api.albums()
 		albums.value = list
 		meJob.await()?.let { me.value = it }
-		// Covers: the newest photo of each album (one small request each).
-		list.filter { it.id !in covers.value }.map { a ->
+		launch { runCatching { Api.unreadNotifications() }.getOrNull()?.let { unread.value = it } }
+		// Automatic covers: the newest photo of each album without a chosen one (one small request each).
+		list.filter { it.id !in covers.value && it.coverUrl.isEmpty() }.map { a ->
 			async { runCatching { Api.feed(a.id, limit = 1).items.firstOrNull()?.coverUrl?.takeIf { it.isNotEmpty() } }.getOrNull()?.let { a.id to it } }
 		}.awaitAll().filterNotNull().let { found -> covers.update { it + found } }
 	}
@@ -127,6 +131,9 @@ object Repo {
 	fun patch(albumId: String, mediaId: String, change: (Media) -> Media) =
 		feeds.update { m -> m[albumId]?.let { l -> m + (albumId to l.map { if (it.id == mediaId) change(it) else it }) } ?: m }
 
+	/** Replaces one album as the server now has it (after changing its cover). */
+	fun put(a: Album) = albums.update { l -> l?.map { if (it.id == a.id) a else it } }
+
 	fun clear() {
 		me.value = null
 		account.value = null
@@ -134,6 +141,7 @@ object Repo {
 		requests.value = FriendRequests()
 		albums.value = null
 		covers.value = emptyMap()
+		unread.value = 0
 		feeds.value = emptyMap()
 	}
 
@@ -163,3 +171,6 @@ fun formatAgo(iso: String): String = runCatching {
 }.getOrDefault("")
 
 fun today(): LocalDate = LocalDate.now()
+
+/** The cover to show: the one the owner chose, else the newest photo. */
+fun coverOf(a: Album, covers: Map<String, String>): String? = a.coverUrl.ifEmpty { covers[a.id] }

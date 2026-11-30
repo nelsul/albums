@@ -8,8 +8,10 @@ final class Repo: ObservableObject {
 	@Published var path: [Route] = []
 	@Published var me: Person?
 	@Published var albums: [Album]?
-	/// The newest photo of each album, used as its cover.
+	/// The newest photo of each album: its cover unless the owner chose one (see `coverOf`).
 	@Published var covers: [String: String] = [:]
+	/// Unread notifications, for the bell.
+	@Published var unread = 0
 	/// Each album's photos and videos, newest moment first.
 	@Published var feeds: [String: [Media]] = [:]
 	/// Me at the account service. A new account has only its email until it picks a name and an @.
@@ -26,9 +28,10 @@ final class Repo: ObservableObject {
 		let list = try await API.albums()
 		albums = list
 		if let m = await meNow { me = m }
-		// Covers: the newest photo of each album (one small request each).
+		if let n = try? await API.unreadNotifications() { unread = n }
+		// Automatic covers: the newest photo of each album without a chosen one (one small request each).
 		await withTaskGroup(of: (String, String)?.self) { group in
-			for a in list where covers[a.id] == nil {
+			for a in list where covers[a.id] == nil && a.coverURL.isEmpty {
 				group.addTask {
 					guard let url = try? await API.feed(a.id, limit: 1).items.first?.coverURL, !url.isEmpty else { return nil }
 					return (a.id, url)
@@ -88,6 +91,14 @@ final class Repo: ObservableObject {
 	}
 
 	func album(_ id: String) -> Album? { albums?.first { $0.id == id } }
+
+	/// The cover to show: the one the owner chose, else the newest photo.
+	func coverOf(_ a: Album) -> String? { a.coverURL.isEmpty ? covers[a.id] : a.coverURL }
+
+	/// Replaces one album as the server now has it (after changing its cover).
+	func put(_ a: Album) {
+		if let i = albums?.firstIndex(where: { $0.id == a.id }) { albums?[i] = a }
+	}
 
 	/// Is the album's event going on today?
 	func happeningNow(_ a: Album) -> Bool { Trips.today(Day(a.startsOn), Day(a.endsOn ?? a.startsOn)) != nil }
@@ -155,6 +166,7 @@ final class Repo: ObservableObject {
 		albums = nil
 		covers = [:]
 		feeds = [:]
+		unread = 0
 		signedIn = false
 	}
 

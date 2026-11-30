@@ -41,5 +41,6 @@ object Icons {
 	val heartFilled = icon("heartFilled", "M12 20.3s-7.6-4.6-7.6-10.1A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.6 2.8c0 5.5-7.6 10.1-7.6 10.1z", filled = true)
 	val comment = icon("comment", "M20 14.5a2 2 0 0 1-2 2H8.5L4 20.5V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z")
 	val send = icon("send", "M5 12h13M12.5 6l6 6-6 6")
+	val bell = icon("bell", "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z", "M10 20.5a2 2 0 0 0 4 0")
 	val retry = icon("retry", "M4 12a8 8 0 0 1 14-5.3M20 4v5h-5", "M20 12a8 8 0 0 1-14 5.3M4 20v-5h5")
 }

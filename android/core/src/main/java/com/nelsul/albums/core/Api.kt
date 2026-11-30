@@ -92,6 +92,20 @@ object Api {
 	suspend fun media(id: String): Media = get("/api/media/$id")
 	suspend fun deleteMedia(id: String) = delete("/api/media/$id")
 
+	@Serializable private data class Unread(val unread: Int = 0)
+	@Serializable private data class CoverMedia(@SerialName("media_id") val mediaId: String)
+
+	suspend fun notifications(before: String? = null): Notifications = get("/api/notifications", mapOf("before" to before))
+	suspend fun unreadNotifications(): Int = get<Unread>("/api/notifications/unread").unread
+	suspend fun readNotifications() { Http.execute(Http.request(base, "POST", "/api/notifications/read")) }
+
+	/** The owner's cover: one of the album's photos, a photo of its own (JPEG), or automatic. */
+	suspend fun setCover(albumId: String, mediaId: String): Album = Http.json.decodeFromString(
+		Http.execute(Http.request(base, "PUT", "/api/albums/$albumId/cover", body = Http.jsonBody(CoverMedia(mediaId)))))
+	suspend fun setCoverPhoto(albumId: String, jpeg: ByteArray): Album = Http.json.decodeFromString(
+		Http.execute(Http.request(base, "PUT", "/api/albums/$albumId/cover", body = jpeg.toRequestBody("image/jpeg".toMediaType()))))
+	suspend fun clearCover(albumId: String): Album = Http.json.decodeFromString(Http.execute(Http.request(base, "DELETE", "/api/albums/$albumId/cover")))
+
 	@Serializable data class NewComment(val body: String)
 	suspend fun like(mediaId: String): LikeState = Http.json.decodeFromString(Http.execute(Http.request(base, "PUT", "/api/media/$mediaId/like")))
 	suspend fun unlike(mediaId: String): LikeState = Http.json.decodeFromString(Http.execute(Http.request(base, "DELETE", "/api/media/$mediaId/like")))
