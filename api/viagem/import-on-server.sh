@@ -5,6 +5,9 @@
 #   IMPORT_OWNER_EMAIL=<owner's email> sh ~/apps/albums/api/viagem/import-on-server.sh             # only checks and counts
 #   IMPORT_OWNER_EMAIL=<owner's email> APPLY=true sh ~/apps/albums/api/viagem/import-on-server.sh  # imports
 #
+# With COPY_S3_ACCESS_KEY and COPY_S3_SECRET_KEY, an R2 key that can read Viagem's bucket and write
+# Albums', the files are copied inside R2. Without it they stream through the server (slower).
+#
 # It reads Viagem's database and the account service's (read-only, to match people by email) and
 # Viagem's bucket; it never changes either. Running it
 # again skips what is already in Albums. The media worker of the running API then makes the
@@ -30,6 +33,12 @@ for v in VIAGEM_S3_BUCKET VIAGEM_S3_ACCESS_KEY VIAGEM_S3_SECRET_KEY; do
 done
 export VIAGEM_S3_BUCKET VIAGEM_S3_ACCESS_KEY VIAGEM_S3_SECRET_KEY VIAGEM_S3_ENDPOINT IMPORT_OWNER_EMAIL
 export IMPORT_APPLY="${APPLY:-false}"
+COPY_KEY_ENV=""
+if [ -n "${COPY_S3_ACCESS_KEY:-}" ] && [ -n "${COPY_S3_SECRET_KEY:-}" ]; then
+	# The import's own container uses this key for the Albums bucket; the running API keeps its own.
+	export S3_ACCESS_KEY="$COPY_S3_ACCESS_KEY" S3_SECRET_KEY="$COPY_S3_SECRET_KEY"
+	COPY_KEY_ENV="-e S3_ACCESS_KEY -e S3_SECRET_KEY"
+fi
 
 # The exports: one JSON document each (the last line; the first is the read-only SET).
 # The files hold emails: they go away when this ends, however it ends.
@@ -45,5 +54,5 @@ docker compose run --rm --no-deps \
 	-v "$EXPORT:/tmp/viagem.json:ro" -e VIAGEM_EXPORT=/tmp/viagem.json \
 	-v "$ACCOUNTS:/tmp/accounts.json:ro" -e VIAGEM_ACCOUNTS=/tmp/accounts.json \
 	-e VIAGEM_S3_BUCKET -e VIAGEM_S3_ENDPOINT -e VIAGEM_S3_ACCESS_KEY -e VIAGEM_S3_SECRET_KEY \
-	-e IMPORT_OWNER_EMAIL -e IMPORT_APPLY \
+	-e IMPORT_OWNER_EMAIL -e IMPORT_APPLY $COPY_KEY_ENV \
 	app /app/albums import-viagem

@@ -166,15 +166,42 @@ func TestImportViagem(t *testing.T) {
 	}
 }
 
-func TestImportViagemNeedsEveryoneToHaveAnAccount(t *testing.T) {
-	ta := newTestApp(t, "ana") // Bruno has no account
+func TestImportViagemNeedsAnAccountForEveryoneWithContent(t *testing.T) {
+	ta := newTestApp(t, "ana") // Bruno has no account, and sent a photo
 	rep, err := ta.importViagem(context.Background(), sampleExport(t), accountsOf(ta), viagemBucket(ta), "ana@example.test", true)
-	if err == nil || len(rep.Unmatched) != 1 || rep.Unmatched[0] != "22222222-2222-4222-8222-222222222222" {
+	if err == nil || len(rep.Blocking) != 1 || rep.Blocking[0] != "22222222-2222-4222-8222-222222222222" {
 		t.Fatalf("got %v %+v", err, rep)
 	}
 	var n int
 	ta.db.QueryRow(context.Background(), `SELECT count(*) FROM albums`).Scan(&n)
 	if n != 0 {
 		t.Fatal("imported anyway")
+	}
+}
+
+func TestImportViagemLeavesOutPeopleWithoutAccountOrContent(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno")
+	exp := sampleExport(t)
+	// Carlos was in Viagem but never posted, liked or commented, and has no account.
+	exp.Users = append(exp.Users, struct {
+		ID    string `json:"id"`
+		Email string `json:"email"`
+	}{ID: "33333333-3333-4333-8333-333333333333", Email: "carlos@example.test"})
+	// A ProRAW photo comes too.
+	exp.Media = append(exp.Media, viagemMedia{ID: "aaaaaaaa-0000-4000-8000-000000000004", UserID: "11111111-1111-4111-8111-111111111111", Kind: "photo",
+		MimeType: "image/x-adobe-dng", SizeBytes: 500, OriginalName: "IMG_4.DNG", OriginalKey: "originals/u1/a4/IMG_4.DNG"})
+	cp := viagemBucket(ta)
+	cp.src["originals/u1/a4/IMG_4.DNG"] = 500
+	rep, err := ta.importViagem(context.Background(), exp, accountsOf(ta), cp, "ana@example.test", true)
+	if err != nil || len(rep.Unmatched) != 1 || len(rep.Blocking) != 0 || rep.Photos != 2 {
+		t.Fatalf("got %v %+v", err, rep)
+	}
+	var al Album
+	ta.as("ana").do("GET", "/api/albums/"+viagemAlbumID, nil, &al)
+	if al.MemberCount != 2 {
+		t.Fatalf("members: %d", al.MemberCount)
+	}
+	if !ta.store.has("originals/" + viagemAlbumID + "/aaaaaaaa-0000-4000-8000-000000000004.dng") {
+		t.Fatal("the DNG wasn't copied")
 	}
 }

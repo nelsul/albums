@@ -115,7 +115,7 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
 - `caption` is what the sender wrote (may be empty). `lat` and `lng` are where it was taken, read from the file's GPS by the media worker (null when unknown, and until processed).
 - `like_count` and `comment_count` count everyone's; `liked` says whether the person asking liked it. They come with the feed and with `GET /api/media/{id}`.
 - `url` reads the original and only comes with `ready` media. It is signed once per UTC day, so it stays the same all day: **cache by the path without the query**, which never changes.
-- Accepted types: `image/jpeg`, `image/heic`, `image/heif`, `image/png`, `image/webp`, `image/avif`, `video/mp4`, `video/quicktime`, `video/3gpp`, `video/webm`. Photos can be up to 200 MB and videos up to 4 GB.
+- Accepted types: `image/jpeg`, `image/heic`, `image/heif`, `image/png`, `image/webp`, `image/avif`, `image/x-adobe-dng` (iPhone ProRAW), `video/mp4`, `video/quicktime`, `video/3gpp`, `video/webm`. Photos can be up to 200 MB and videos up to 4 GB.
 
 ### Uploading
 
