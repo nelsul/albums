@@ -1,15 +1,20 @@
 import AlbumsKit
+import PhotosUI
 import SwiftUI
 
 /// An album: its cover, the days of the trip as boarding passes, and every photo in a 3-column grid.
 /// Inside albums each kind has its own look (trips: Cotinha's style, in blue).
 struct AlbumView: View {
 	@EnvironmentObject private var repo: Repo
+	@EnvironmentObject private var uploader: Uploader
 	@Environment(\.dismiss) private var dismiss
 	let albumID: String
 	@State private var selected: Int?
 	@State private var picked = false
 	@State private var error: String?
+	@State private var picking = false
+	@State private var pickerItems: [PhotosPickerItem] = []
+	@State private var copying = 0
 
 	var body: some View {
 		if let album = repo.album(albumID) {
@@ -28,41 +33,82 @@ struct AlbumView: View {
 		let start = Day(album.startsOn), end = Day(album.endsOn ?? album.startsOn)
 		let days = Trips.days(start, end)
 		let feed = repo.feeds[albumID]
-		let items = (feed ?? []).filter { selected == nil || Trips.dayNumber(start, end, moment: $0.moment) == selected }
+		let inDay = { (moment: String?) in selected == nil || Trips.dayNumber(start, end, moment: moment) == selected }
+		let byID = Dictionary((feed ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+		// This phone's own files show from their local picture until the album has them sharp: while
+		// sending, and after, until the server's versions are ready.
+		let mine = uploader.jobs.filter { j in j.albumID == albumID && (j.state != .done || j.mediaID.flatMap { byID[$0] }?.isPending != false) }
+			.filter { inDay($0.takenAt) }
+		let localIDs = Set(mine.compactMap(\.mediaID))
+		let items = (feed ?? []).filter { inDay($0.moment) && !localIDs.contains($0.id) }
+		let sending = uploader.jobs.filter { $0.albumID == albumID && $0.active }.count
+		let failed = uploader.jobs.filter { $0.albumID == albumID && $0.state == .failed }.count
 		// Files on their way or being processed sharpen by themselves: look again every few seconds.
-		let waiting = (feed ?? []).contains { $0.isPending && $0.processing != "failed" }
+		let waiting = (feed ?? []).contains { $0.isPending && $0.processing != "failed" } || sending > 0
+		_ = uploader.progressTick
 
-		return ScrollView {
-			VStack(alignment: .leading, spacing: 0) {
-				Hero(album: album, cover: repo.covers[albumID], palette: p, back: { dismiss() })
+		return ZStack(alignment: .bottom) {
+			ScrollView {
 				VStack(alignment: .leading, spacing: 0) {
-					if days.count > 1 { DayTickets(count: days.count, selected: $selected, palette: p).padding(.top, 14) }
-					HStack(alignment: .lastTextBaseline) {
-						Text(selected.map { "Dia \($0)" } ?? "Todas as fotos").font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
-						Spacer()
-						if feed != nil { Text("\(items.count) \(items.count == 1 ? "item" : "itens")").font(Type.small).foregroundStyle(p.muted) }
-					}
-					.padding(.top, 14).padding(.bottom, 6)
-					LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-						ForEach(items) { m in
-							Tile(media: m, palette: p).onTapGesture { repo.path.append(.photo(albumID: albumID, mediaID: m.id)) }
+					Hero(album: album, cover: repo.covers[albumID], palette: p, back: { dismiss() })
+					VStack(alignment: .leading, spacing: 0) {
+						if days.count > 1 { DayTickets(count: days.count, selected: $selected, palette: p).padding(.top, 14) }
+						HStack(alignment: .lastTextBaseline) {
+							Text(selected.map { "Dia \($0)" } ?? "Todas as fotos").font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
+							Spacer()
+							let n = items.count + mine.count
+							if feed != nil { Text("\(n) \(n == 1 ? "item" : "itens")").font(Type.small).foregroundStyle(p.muted) }
+						}
+						.padding(.top, 14).padding(.bottom, 6)
+						LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+							AddTile(palette: p) { picking = true }
+							ForEach(mine) { j in
+								LocalTile(job: j, sent: uploader.sent(j)).onTapGesture { repo.path.append(.uploads(albumID)) }
+							}
+							ForEach(items) { m in
+								Tile(media: m, palette: p).onTapGesture { repo.path.append(.photo(albumID: albumID, mediaID: m.id)) }
+							}
+						}
+						if feed != nil && items.isEmpty && mine.isEmpty {
+							Text(selected != nil ? "Nenhuma foto deste dia ainda." : "Nenhuma foto ainda. Toque em Foto para enviar as suas.")
+								.font(.system(size: 12)).foregroundStyle(p.muted).padding(8)
 						}
 					}
-					if feed != nil && items.isEmpty {
-						Text(selected != nil ? "Nenhuma foto deste dia ainda." : "Nenhuma foto ainda.")
-							.font(.system(size: 12)).foregroundStyle(p.muted).padding(8)
-					}
+					.padding(.horizontal, 16)
 				}
-				.padding(.horizontal, 16)
+				.padding(.bottom, 130)
 			}
-			.padding(.bottom, 40)
+			.ignoresSafeArea(edges: .top)
+
+			VStack(spacing: 10) {
+				if copying > 0 || sending > 0 || failed > 0 {
+					Button { repo.path.append(.uploads(albumID)) } label: {
+						Text(copying > 0 ? "Preparando \(copying) \(copying == 1 ? "arquivo" : "arquivos")…"
+							: failed > 0 ? "\(failed) com erro · ver envios" : "Enviando \(sending) \(sending == 1 ? "arquivo" : "arquivos")…")
+							.font(Type.label).foregroundStyle(failed > 0 && copying == 0 ? Color(hex: 0xFFB38A) : p.text)
+							.padding(.horizontal, 14).frame(height: 36)
+							.glass(Capsule(), tint: p.glass)
+					}
+					.buttonStyle(.plain)
+				}
+				TactileButton(title: selected.map { "Adicionar ao dia \($0)" } ?? "Adicionar fotos", systemImage: "plus",
+					fill: p.accent, edge: p.accentEdge, ink: p.accentInk) { picking = true }
+			}
+			.padding(16)
 		}
 		.background(p.bg.ignoresSafeArea())
-		.ignoresSafeArea(edges: .top)
+		.photosPicker(isPresented: $picking, selection: $pickerItems, maxSelectionCount: 50, matching: .any(of: [.images, .videos]),
+			preferredItemEncoding: .current, photoLibrary: .shared())
+		.onChange(of: pickerItems) { items in
+			guard !items.isEmpty else { return }
+			pickerItems = []
+			add(items)
+		}
 		.task(id: albumID) {
 			if !picked { selected = Trips.today(start, end); picked = true }
 			await loadFeed()
 		}
+		.task(id: uploader.arrivals) { if uploader.arrivals > 0 { try? await repo.loadFeed(albumID) } }
 		.task(id: waiting) {
 			while waiting && !Task.isCancelled {
 				try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -70,6 +116,24 @@ struct AlbumView: View {
 			}
 		}
 		.refreshable { await loadFeed() }
+	}
+
+	/// Copies the picked files (originals, with their EXIF and GPS) and queues them, then shows the uploads.
+	private func add(_ items: [PhotosPickerItem]) {
+		copying = items.count
+		Task {
+			var files: [(file: PickedFile, assetID: String?)] = []
+			for item in items {
+				// One at a time: a 4K video is copied to disk, never held in memory.
+				if let f = try? await item.loadTransferable(type: PickedFile.self) { files.append((f, item.itemIdentifier)) }
+				copying -= 1
+			}
+			copying = 0
+			if files.count < items.count { error = "Alguns arquivos não puderam ser lidos." }
+			guard !files.isEmpty else { return }
+			uploader.add(albumID, files: files)
+			repo.path.append(.uploads(albumID))
+		}
 	}
 
 	private func loadAlbum() async {
@@ -228,6 +292,57 @@ private struct Tile: View {
 			}
 			.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 			.contentShape(Rectangle())
+	}
+}
+
+/// Cotinha's dashed "Foto" square: the first tile of the grid.
+private struct AddTile: View {
+	let palette: AlbumPalette
+	let action: () -> Void
+
+	var body: some View {
+		Button(action: action) {
+			Color.clear.aspectRatio(1, contentMode: .fit)
+				.overlay {
+					VStack(spacing: 2) {
+						Image(systemName: "camera").font(.system(size: 20, weight: .semibold))
+						Text("Foto").font(.system(size: 13, weight: .heavy))
+					}
+					.foregroundStyle(palette.accent)
+				}
+				.overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(palette.dashed, style: StrokeStyle(lineWidth: 2, dash: [8, 6])))
+				.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		.accessibilityLabel("Adicionar fotos")
+	}
+}
+
+/// A file still on this phone, on its way: the local picture, dimmed, with the progress around it.
+private struct LocalTile: View {
+	let job: UploadJob
+	let sent: Int64
+
+	var body: some View {
+		let progress = job.state == .done || job.state == .finishing ? 1 : Double(sent) / Double(max(job.size, 1))
+		Color.clear.aspectRatio(1, contentMode: .fit)
+			.overlay { LocalPreview(job: job) }
+			.overlay(Color.black.opacity(0.4))
+			.overlay {
+				if job.state == .failed {
+					Image(systemName: "arrow.clockwise").font(.system(size: 22, weight: .bold)).foregroundStyle(Color(hex: 0xFFB38A))
+				} else {
+					ZStack {
+						Circle().stroke(Color.white.opacity(0.25), lineWidth: 3)
+						Circle().trim(from: 0, to: max(0.02, progress)).stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
+					}
+					.frame(width: 30, height: 30)
+					.animation(.easeOut(duration: 0.3), value: progress)
+				}
+			}
+			.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+			.contentShape(Rectangle())
+			.accessibilityLabel(job.state == .failed ? "Envio com erro" : "Enviando")
 	}
 }
 

@@ -8,6 +8,7 @@ private let filters: [(AlbumKind?, String)] = [
 /// The albums I'm in, as in Apple Invites: the featured one big, the others in a grid.
 struct HomeView: View {
 	@EnvironmentObject private var repo: Repo
+	@EnvironmentObject private var uploader: Uploader
 	@State private var filter: AlbumKind?
 	@State private var error: String?
 	@State private var joining = false
@@ -60,7 +61,7 @@ struct HomeView: View {
 			.buttonStyle(.plain)
 			.padding(.bottom, 8)
 		}
-		.task { await load() }
+		.task(id: uploader.arrivals) { await load() }
 		.sheet(isPresented: $joining) {
 			JoinSheet { id in joining = false; repo.path.append(.album(id)) }
 				.presentationDetents([.height(360)])
@@ -78,6 +79,7 @@ struct HomeView: View {
 		HStack(spacing: 8) {
 			Text("Álbuns").font(.system(size: 28, weight: .heavy)).foregroundStyle(AppColors.text)
 			Spacer()
+			GlassIconButton(systemName: "plus", label: "Nova viagem") { repo.path.append(.newTrip) }
 			Button { menu = true } label: {
 				Avatar(name: repo.me?.name ?? "", id: repo.me?.id ?? "", url: repo.me?.avatarURL ?? "", size: 40)
 					.overlay(Circle().stroke(Color(argb: 0x8CFFFFFF), lineWidth: 2).frame(width: 44, height: 44))
@@ -112,7 +114,8 @@ struct HomeView: View {
 	private var empty: some View {
 		VStack(spacing: 8) {
 			Text(filter == nil ? "Nenhum álbum ainda" : "Nenhum álbum deste tipo").font(Type.title).foregroundStyle(AppColors.text)
-			Text("Entre num álbum com o código que te mandaram.").font(Type.body).foregroundStyle(AppColors.muted).multilineTextAlignment(.center)
+			Text("Crie uma viagem ou entre num álbum com o código que te mandaram.").font(Type.body).foregroundStyle(AppColors.muted).multilineTextAlignment(.center)
+			PillButton(title: "Criar viagem") { repo.path.append(.newTrip) }.padding(.top, 12)
 		}
 		.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 48)
 	}
