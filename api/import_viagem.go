@@ -23,14 +23,17 @@ import (
 // "albums import-viagem" brings Viagem (curitiba-trip, viagem.nelsul.com), the app Albums grew
 // out of, into one Albums album: Curitiba. It runs once, by hand, on the server.
 //
-//   - People: everyone in Viagem already has an account (same email); they're looked up, never created.
+//   - People: everyone in Viagem already has an account (same email). The server script exports the
+//     accounts' ids and emails from the account service's database (read-only); the importer matches
+//     Viagem's people by email and asks the account service for each one by id. Nobody is created.
 //   - Photos and videos: the originals are copied bucket to bucket, with who sent them, when they
 //     were taken and sent, the caption and the location. Viagem's thumbnail becomes the preview, so
 //     the album shows everything at once while the media worker makes the Albums versions.
 //   - Likes and comments on photos come too. Check-ins, favorites, the itinerary and Cotinha don't
 //     (Albums has none).
 //
-// Input: the JSON from viagem/export.sql (VIAGEM_EXPORT) and Viagem's bucket (VIAGEM_S3_BUCKET).
+// Input: the JSON from viagem/export.sql (VIAGEM_EXPORT), the accounts from viagem/accounts.sql
+// (VIAGEM_ACCOUNTS) and Viagem's bucket (VIAGEM_S3_BUCKET).
 // Without IMPORT_APPLY=true it only checks and counts. It keeps Viagem's ids, so running it
 // again skips what is already there. Its log is public (GitHub Actions): it prints counts and
 // ids, never emails, names or captions.
@@ -61,6 +64,12 @@ type viagemExport struct {
 		Body      string    `json:"body"`
 		CreatedAt time.Time `json:"created_at"`
 	} `json:"comments"`
+}
+
+// knownAccount is an account's id and email, from the account service's database.
+type knownAccount struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
 }
 
 type viagemMedia struct {
@@ -104,36 +113,43 @@ func (r importReport) log(log *slog.Logger, apply bool) {
 		"likes", r.Likes, "comments", r.Comments, "comments_shortened", r.CommentsCut, "failed", strings.Join(r.Failed, ","))
 }
 
-func (a *App) importViagem(ctx context.Context, exp viagemExport, cp objectCopier, ownerEmail string, apply bool) (importReport, error) {
+func (a *App) importViagem(ctx context.Context, exp viagemExport, known []knownAccount, cp objectCopier, ownerEmail string, apply bool) (importReport, error) {
 	var rep importReport
 	rep.People = len(exp.Users)
 
-	// People: Viagem id → account, by email.
-	emails := make([]string, 0, len(exp.Users))
-	for _, u := range exp.Users {
-		emails = append(emails, u.Email)
+	// People: Viagem id → account, by email, then the whole account by id.
+	idByEmail := map[string]string{}
+	for _, k := range known {
+		idByEmail[strings.ToLower(strings.TrimSpace(k.Email))] = k.ID
 	}
-	accs, err := a.accounts.ByEmail(ctx, append(emails, ownerEmail))
-	if err != nil {
-		return rep, err
-	}
-	byEmail := map[string]Account{}
-	for _, acc := range accs {
-		byEmail[strings.ToLower(acc.Email)] = acc
+	fetch := func(email string) (*Account, error) {
+		id := idByEmail[strings.ToLower(strings.TrimSpace(email))]
+		if id == "" {
+			return nil, nil
+		}
+		return a.accounts.ByID(ctx, id)
 	}
 	account := map[string]Account{} // Viagem user id → account
 	for _, u := range exp.Users {
-		if acc, ok := byEmail[strings.ToLower(u.Email)]; ok {
-			account[u.ID] = acc
+		acc, err := fetch(u.Email)
+		if err != nil {
+			return rep, err
+		}
+		if acc != nil {
+			account[u.ID] = *acc
 			rep.Matched++
 		} else {
 			rep.Unmatched = append(rep.Unmatched, u.ID)
 		}
 	}
-	owner, ok := byEmail[strings.ToLower(strings.TrimSpace(ownerEmail))]
-	if !ok {
+	ownerAcc, err := fetch(ownerEmail)
+	if err != nil {
+		return rep, err
+	}
+	if ownerAcc == nil {
 		return rep, errors.New("IMPORT_OWNER_EMAIL has no account")
 	}
+	owner := *ownerAcc
 
 	// What comes: photos and videos of known types whose sender has an account.
 	var todo []viagemMedia
@@ -173,8 +189,8 @@ func (a *App) importViagem(ctx context.Context, exp viagemExport, cp objectCopie
 			}
 		}
 	}
-	var already map[string]bool
-	if already, err = a.existingMedia(ctx, todo); err != nil {
+	already, err := a.existingMedia(ctx, todo)
+	if err != nil {
 		return rep, err
 	}
 	rep.Already = len(already)
@@ -349,12 +365,16 @@ func eachParallel[T any](items []T, n int, f func(T)) {
 	wg.Wait()
 }
 
-// s3Copier copies between two buckets. With the same endpoint and keys (both in the same
-// Cloudflare account) the copy happens inside R2; otherwise the bytes stream through here.
+// s3Copier copies between two buckets. In the same account (same endpoint) it first tries to copy
+// inside R2 with the Albums key, which needs read access to Viagem's bucket; once that fails, it
+// streams every file through here (R2 doesn't charge for reads), a few MB at a time.
 type s3Copier struct {
 	src, dst             *minio.Core
 	srcBucket, dstBucket string
 	sameAccount          bool
+
+	mu         sync.Mutex
+	noInR2Copy bool
 }
 
 func (c *s3Copier) SourceSize(ctx context.Context, key string) (int64, error) {
@@ -370,20 +390,27 @@ func (c *s3Copier) Copy(ctx context.Context, srcKey, dstKey, contentType string)
 	if info, err := c.dst.StatObject(ctx, c.dstBucket, dstKey, minio.StatObjectOptions{}); err == nil && info.Size == size {
 		return nil
 	}
-	if c.sameAccount && size < 5<<30 {
+	c.mu.Lock()
+	tryInR2 := c.sameAccount && !c.noInR2Copy && size < 5<<30
+	c.mu.Unlock()
+	if tryInR2 {
 		_, err := c.dst.CopyObject(ctx, c.srcBucket, srcKey, c.dstBucket, dstKey, map[string]string{"Content-Type": contentType},
 			minio.CopySrcOptions{}, minio.PutObjectOptions{})
 		if err == nil {
 			return nil
 		}
-		// Keys that can't read the other bucket: fall back to streaming.
+		c.mu.Lock()
+		c.noInR2Copy = true
+		c.mu.Unlock()
 	}
 	obj, err := c.src.Client.GetObject(ctx, c.srcBucket, srcKey, minio.GetObjectOptions{})
 	if err != nil {
 		return err
 	}
 	defer obj.Close()
-	_, err = c.dst.Client.PutObject(ctx, c.dstBucket, dstKey, io.Reader(obj), size, minio.PutObjectOptions{ContentType: contentType})
+	// 16 MiB parts, two at a time: about 32 MB of memory per file being copied.
+	_, err = c.dst.Client.PutObject(ctx, c.dstBucket, dstKey, io.Reader(obj), size,
+		minio.PutObjectOptions{ContentType: contentType, PartSize: 16 << 20, NumThreads: 2})
 	return err
 }
 
@@ -393,9 +420,9 @@ func runImportViagem(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	exportFile, srcBucket, ownerEmail := os.Getenv("VIAGEM_EXPORT"), os.Getenv("VIAGEM_S3_BUCKET"), os.Getenv("IMPORT_OWNER_EMAIL")
-	if exportFile == "" || srcBucket == "" || ownerEmail == "" {
-		return errors.New("VIAGEM_EXPORT, VIAGEM_S3_BUCKET and IMPORT_OWNER_EMAIL are required")
+	exportFile, accountsFile, srcBucket, ownerEmail := os.Getenv("VIAGEM_EXPORT"), os.Getenv("VIAGEM_ACCOUNTS"), os.Getenv("VIAGEM_S3_BUCKET"), os.Getenv("IMPORT_OWNER_EMAIL")
+	if exportFile == "" || accountsFile == "" || srcBucket == "" || ownerEmail == "" {
+		return errors.New("VIAGEM_EXPORT, VIAGEM_ACCOUNTS, VIAGEM_S3_BUCKET and IMPORT_OWNER_EMAIL are required")
 	}
 	apply := os.Getenv("IMPORT_APPLY") == "true"
 	raw, err := os.ReadFile(exportFile)
@@ -405,6 +432,13 @@ func runImportViagem(log *slog.Logger) error {
 	var exp viagemExport
 	if err := json.Unmarshal(raw, &exp); err != nil {
 		return fmt.Errorf("read %s: %w", exportFile, err)
+	}
+	var known []knownAccount
+	if raw, err = os.ReadFile(accountsFile); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, &known); err != nil {
+		return fmt.Errorf("read %s: %w", accountsFile, err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -426,12 +460,11 @@ func runImportViagem(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	cp := &s3Copier{src: src, dst: store.core, srcBucket: srcBucket, dstBucket: cfg.S3Bucket,
-		sameAccount: srcEndpoint == cfg.S3Endpoint && srcKey == cfg.S3AccessKey}
+	cp := &s3Copier{src: src, dst: store.core, srcBucket: srcBucket, dstBucket: cfg.S3Bucket, sameAccount: srcEndpoint == cfg.S3Endpoint}
 
 	app := &App{cfg: cfg, db: db, store: store, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), log: log}
 	start := time.Now()
-	rep, err := app.importViagem(ctx, exp, cp, ownerEmail, apply)
+	rep, err := app.importViagem(ctx, exp, known, cp, ownerEmail, apply)
 	rep.log(log, apply)
 	log.Info("viagem import finished", "took", time.Since(start).Round(time.Second).String())
 	return err

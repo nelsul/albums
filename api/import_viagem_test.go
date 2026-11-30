@@ -71,6 +71,15 @@ func sampleExport(t *testing.T) viagemExport {
 	return exp
 }
 
+// accountsOf is what accounts.sql exports: the test people's ids and emails.
+func accountsOf(ta *testApp) []knownAccount {
+	var out []knownAccount
+	for _, p := range ta.fake.people {
+		out = append(out, knownAccount{ID: p.ID, Email: strings.ToUpper(p.Email[:1]) + p.Email[1:]})
+	}
+	return out
+}
+
 func viagemBucket(ta *testApp) *fakeCopier {
 	return &fakeCopier{dst: ta.store, src: map[string]int64{
 		"originals/u2/a1/IMG_1.HEIC": 3000, "thumbs/a1.webp": 40, "originals/u1/a2/IMG_2.MOV": 90000, "originals/u1/a3/x.gif": 10,
@@ -81,7 +90,7 @@ func TestImportViagemDryRunChangesNothing(t *testing.T) {
 	ta := newTestApp(t, "ana", "bruno")
 	cp := viagemBucket(ta)
 	delete(cp.src, "originals/u1/a2/IMG_2.MOV")
-	rep, err := ta.importViagem(context.Background(), sampleExport(t), cp, "ana@example.test", false)
+	rep, err := ta.importViagem(context.Background(), sampleExport(t), accountsOf(ta), cp, "ana@example.test", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +109,7 @@ func TestImportViagem(t *testing.T) {
 	ta := newTestApp(t, "ana", "bruno")
 	cp := viagemBucket(ta)
 	ctx := context.Background()
-	if _, err := ta.importViagem(ctx, sampleExport(t), cp, "ana@example.test", true); err != nil {
+	if _, err := ta.importViagem(ctx, sampleExport(t), accountsOf(ta), cp, "ana@example.test", true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -146,7 +155,7 @@ func TestImportViagem(t *testing.T) {
 
 	// Again: nothing new.
 	copies := cp.copies
-	rep, err := ta.importViagem(ctx, sampleExport(t), cp, "ana@example.test", true)
+	rep, err := ta.importViagem(ctx, sampleExport(t), accountsOf(ta), cp, "ana@example.test", true)
 	if err != nil || rep.Already != 2 || cp.copies != copies {
 		t.Fatalf("second run: %v %+v (%d copies)", err, rep, cp.copies-copies)
 	}
@@ -159,7 +168,7 @@ func TestImportViagem(t *testing.T) {
 
 func TestImportViagemNeedsEveryoneToHaveAnAccount(t *testing.T) {
 	ta := newTestApp(t, "ana") // Bruno has no account
-	rep, err := ta.importViagem(context.Background(), sampleExport(t), viagemBucket(ta), "ana@example.test", true)
+	rep, err := ta.importViagem(context.Background(), sampleExport(t), accountsOf(ta), viagemBucket(ta), "ana@example.test", true)
 	if err == nil || len(rep.Unmatched) != 1 || rep.Unmatched[0] != "22222222-2222-4222-8222-222222222222" {
 		t.Fatalf("got %v %+v", err, rep)
 	}
