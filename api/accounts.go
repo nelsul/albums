@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -38,9 +37,8 @@ type Accounts interface {
 	Session(ctx context.Context, token string) (*Account, error)
 	// Forget drops what is cached for a session, after a logout or a profile change.
 	Forget(token string)
-	// ByEmail finds the accounts with these emails (for importing people known by email).
-	// Emails without an account are left out.
-	ByEmail(ctx context.Context, emails []string) ([]Account, error)
+	// ByID is one account (nil when there's none), for importing people known by id.
+	ByID(ctx context.Context, id string) (*Account, error)
 }
 
 // accountsClient calls the internal API of the account service.
@@ -118,27 +116,18 @@ func (c *accountsClient) Session(ctx context.Context, token string) (*Account, e
 	return out, nil
 }
 
-func (c *accountsClient) ByEmail(ctx context.Context, emails []string) ([]Account, error) {
-	body, err := json.Marshal(map[string]any{"emails": emails})
-	if err != nil {
+func (c *accountsClient) ByID(ctx context.Context, id string) (*Account, error) {
+	var acc Account
+	status, err := c.get(ctx, "/internal/accounts/"+id, nil, &acc)
+	switch {
+	case err != nil:
 		return nil, err
+	case status == http.StatusNotFound:
+		return nil, nil
+	case status != http.StatusOK:
+		return nil, fmt.Errorf("accounts %s: status %d", id, status)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/internal/accounts/lookup", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("accounts lookup: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("accounts lookup: status %d", res.StatusCode)
-	}
-	var out []Account
-	return out, json.NewDecoder(res.Body).Decode(&out)
+	return &acc, nil
 }
 
 func (c *accountsClient) Forget(token string) {

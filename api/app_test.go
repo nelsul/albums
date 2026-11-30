@@ -87,16 +87,14 @@ func (f *fakeAccounts) Session(_ context.Context, token string) (*Account, error
 
 func (f *fakeAccounts) Forget(string) {}
 
-func (f *fakeAccounts) ByEmail(_ context.Context, emails []string) ([]Account, error) {
-	var out []Account
-	for _, e := range emails {
-		for _, p := range f.people {
-			if strings.EqualFold(p.Email, e) {
-				out = append(out, *p)
-			}
+func (f *fakeAccounts) ByID(_ context.Context, id string) (*Account, error) {
+	for _, p := range f.people {
+		if p.ID == id {
+			c := *p
+			return &c, nil
 		}
 	}
-	return out, nil
+	return nil, nil
 }
 
 // client calls the API in-process as one person.
