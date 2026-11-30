@@ -34,9 +34,12 @@ struct RootView: View {
 
 	var body: some View {
 		Group {
-			if repo.signedIn { MainView() } else { WelcomeView() }
+			if !repo.signedIn { WelcomeView() } else if repo.needsProfile { NewProfileView() } else { MainView() }
 		}
 		.animation(.easeInOut(duration: 0.25), value: repo.signedIn)
+		.animation(.easeInOut(duration: 0.25), value: repo.needsProfile)
+		// A new account that closed the app halfway comes back to finish its profile.
+		.task(id: repo.signedIn) { if repo.signedIn && repo.account == nil { await repo.loadAccount() } }
 	}
 }
 
@@ -45,6 +48,9 @@ enum Route: Hashable {
 	case photo(albumID: String, mediaID: String)
 	case newTrip
 	case uploads(String)
+	case profile
+	case friends
+	case members(String)
 }
 
 /// Every screen after the welcome one, in one navigation stack with the app's own headers.
@@ -62,6 +68,9 @@ struct MainView: View {
 						case .photo(let albumID, let mediaID): PhotoView(albumID: albumID, mediaID: mediaID)
 						case .newTrip: NewTripView()
 						case .uploads(let albumID): UploadsView(albumID: albumID)
+						case .profile: ProfileView()
+						case .friends: FriendsView()
+						case .members(let albumID): MembersView(albumID: albumID)
 						}
 					}
 					.toolbar(.hidden, for: .navigationBar)
