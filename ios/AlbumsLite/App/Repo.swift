@@ -13,9 +13,6 @@ final class Repo: ObservableObject {
 	/// Each album's photos and videos, newest moment first.
 	@Published var feeds: [String: [Media]] = [:]
 
-	/// Lite phones: one album shows at most this many items for now.
-	private let maxItems = 600
-
 	func loadHome() async throws {
 		async let meNow = try? API.me()
 		let list = try await API.albums()
@@ -40,16 +37,35 @@ final class Repo: ObservableObject {
 		return a
 	}
 
+	/// The whole album, newest moment first. The first page shows at once and the rest follows page by
+	/// page (the list is small: what weighs is the pictures, and the grid only loads the ones on screen).
+	/// When the album is already on screen, the new list replaces it in one go once complete.
 	func loadFeed(_ albumID: String) async throws {
+		let showing = feeds[albumID] != nil
 		var all: [Media] = []
 		var next: String?
 		repeat {
 			let page = try await API.feed(albumID, before: next, limit: 100)
 			all += page.items
 			next = page.next
-		} while next != nil && all.count < maxItems
+			if !showing { feeds[albumID] = all }
+		} while next != nil
 		feeds[albumID] = all
 		if let cover = all.first(where: { !$0.coverURL.isEmpty })?.coverURL { covers[albumID] = cover }
+	}
+
+	/// A light look for what changed while the album is open: the first page (where new photos land),
+	/// merged into what's loaded, plus these items one by one (this phone's uploads, wherever their date
+	/// puts them).
+	func refreshFeed(_ albumID: String, items: [String] = []) async throws {
+		guard let old = feeds[albumID] else { return try await loadFeed(albumID) }
+		let page = try await API.feed(albumID, limit: 100)
+		var merged = page.next == nil ? page.items : Feeds.mergeTop(old, page.items)
+		for id in items where merged.first(where: { $0.id == id })?.isPending != false {
+			guard let fresh = try? await API.media(id) else { continue }
+			if let i = merged.firstIndex(where: { $0.id == id }) { merged[i] = fresh } else { merged = (merged + [fresh]).sorted(by: Feeds.before) }
+		}
+		feeds[albumID] = merged
 	}
 
 	/// Changes one item of an album's feed in place (a like, a new comment count).

@@ -1,6 +1,7 @@
 package com.nelsul.albums.lite
 
 import com.nelsul.albums.core.Album
+import com.nelsul.albums.core.Feeds.mergeTop
 import com.nelsul.albums.core.FriendRequests
 import com.nelsul.albums.core.People
 import com.nelsul.albums.core.PublicUser
@@ -58,9 +59,6 @@ object Repo {
 		covers.update { it - id }
 	}
 
-	/** Lite phones: one album shows at most this many items for now. */
-	private const val MAX_ITEMS = 600
-
 	suspend fun loadHome() = coroutineScope {
 		val meJob = async { runCatching { Api.me() }.getOrNull() }
 		val list = Api.albums()
@@ -78,23 +76,46 @@ object Repo {
 		return a
 	}
 
+	/** How many items one request brings (the API's maximum). */
+	private const val PAGE = 100
+
+	/**
+	 * The whole album, newest moment first. The first page shows at once and the rest follows page by page
+	 * (the list is small: what weighs is the pictures, and the grid only loads the ones on screen). When
+	 * the album is already on screen, the new list replaces it in one go once complete.
+	 */
 	suspend fun loadFeed(albumId: String) {
+		val showing = feeds.value[albumId] != null
 		val all = mutableListOf<Media>()
 		var next: String? = null
 		do {
-			val page = Api.feed(albumId, before = next, limit = 100)
+			val page = Api.feed(albumId, before = next, limit = PAGE)
 			all += page.items
 			next = page.next
-		} while (next != null && all.size < MAX_ITEMS)
-		feeds.update { it + (albumId to all) }
+			if (!showing) feeds.update { it + (albumId to all.toList()) }
+		} while (next != null)
+		feeds.update { it + (albumId to all.toList()) }
 		all.firstOrNull { it.coverUrl.isNotEmpty() }?.let { m -> covers.update { it + (albumId to m.coverUrl) } }
 	}
+
+	/**
+	 * A light look for what changed while the album is open: the first page (where new photos land), merged
+	 * into what's loaded, plus these items one by one (this phone's uploads, wherever their date puts them).
+	 */
+	suspend fun refreshFeed(albumId: String, items: Collection<String> = emptyList()) {
+		val old = feeds.value[albumId] ?: return loadFeed(albumId)
+		val page = Api.feed(albumId, limit = PAGE)
+		val merged = if (page.next == null) page.items else mergeTop(old, page.items)
+		val extra = items.filter { id -> merged.none { it.id == id } || merged.first { it.id == id }.isPending }
+			.mapNotNull { id -> runCatching { Api.media(id) }.getOrNull() }.associateBy { it.id }
+		feeds.update { it + (albumId to merged.map { m -> extra[m.id] ?: m }) }
+	}
+
+	fun forget(mediaId: String, albumId: String) = feeds.update { m -> m + (albumId to (m[albumId] ?: emptyList()).filterNot { it.id == mediaId }) }
 
 	/** Changes one item of an album's feed in place (a like, a new comment count). */
 	fun patch(albumId: String, mediaId: String, change: (Media) -> Media) =
 		feeds.update { m -> m[albumId]?.let { l -> m + (albumId to l.map { if (it.id == mediaId) change(it) else it }) } ?: m }
-
-	fun forget(mediaId: String, albumId: String) = feeds.update { m -> m + (albumId to (m[albumId] ?: emptyList()).filterNot { it.id == mediaId }) }
 
 	fun clear() {
 		me.value = null

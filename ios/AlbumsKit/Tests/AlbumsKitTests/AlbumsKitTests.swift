@@ -79,3 +79,27 @@ import Testing
 		#expect(AlbumKind.of("party") == .other)
 	}
 }
+
+@Suite struct FeedTests {
+	func m(_ id: String, _ at: String, likes: Int = 0) -> Media {
+		try! JSONDecoder().decode(Media.self, from: Data(#"{"id":"\#(id)","album_id":"a","kind":"photo","uploader":{"id":"u"},"taken_at":"\#(at)","like_count":\#(likes)}"#.utf8))
+	}
+
+	@Test func aFreshFirstPageReplacesTheTopAndKeepsTheRest() {
+		let old = [m("e", "2026-11-18T10:00:00Z"), m("d", "2026-11-17T10:00:00Z"), m("c", "2026-11-16T10:00:00Z"), m("b", "2026-11-12T10:00:00Z"), m("a", "2026-11-11T10:00:00Z")]
+		// Since: "f" arrived, "e" was deleted, "d" got a like. The page reaches down to "c".
+		let page = [m("f", "2026-11-19T09:00:00-03:00"), m("d", "2026-11-17T10:00:00Z", likes: 1), m("c", "2026-11-16T10:00:00Z")]
+		let merged = Feeds.mergeTop(old, page)
+		#expect(merged.map(\.id) == ["f", "d", "c", "b", "a"])
+		#expect(merged[1].likeCount == 1)
+	}
+
+	@Test func anUploadWithAnOldDateLandsInItsPlace() {
+		let merged = Feeds.mergeTop([m("c", "2026-11-16T10:00:00Z"), m("a", "2026-11-11T10:00:00Z")], [m("c", "2026-11-16T10:00:00Z"), m("b", "2026-11-12T10:00:00Z")])
+		#expect(merged.map(\.id) == ["c", "b", "a"])
+	}
+
+	@Test func anEmptyPageChangesNothing() {
+		#expect(Feeds.mergeTop([m("a", "2026-11-11T10:00:00Z")], []).map(\.id) == ["a"])
+	}
+}

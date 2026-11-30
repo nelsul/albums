@@ -113,8 +113,12 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	LaunchedEffect(albumId) {
 		try { Repo.loadAlbum(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
 	}
-	LaunchedEffect(albumId, arrivals) {
+	// The whole album when it opens; when this phone's files arrive, only a light look.
+	LaunchedEffect(albumId) {
 		try { Repo.loadFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (feed == null) error = e.message }
+	}
+	LaunchedEffect(albumId, arrivals) {
+		if (arrivals > 0) runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }) }
 	}
 
 	val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
@@ -160,12 +164,15 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	val items = feed.orEmpty().filter { inDay(it.moment) && it.id !in localIds }
 	val sending = jobs.count { it.albumId == albumId && it.active }
 	val failed = jobs.count { it.albumId == albumId && it.state == UploadJob.State.Failed }
-	// Files on their way or being processed sharpen by themselves: look again every few seconds.
-	val waiting = feed.orEmpty().any { it.isPending && it.processing != "failed" } || sending > 0
+	// Files on their way or being processed sharpen by themselves: look again every few seconds, lightly
+	// (the first page and this phone's own files). Older items still processing (a big import) sharpen
+	// the next time the album opens, not with a request every 4 s over mobile data.
+	val ownPending = mine.mapNotNull { it.mediaId }
+	val waiting = feed.orEmpty().take(100).any { it.isPending && it.processing != "failed" } || sending > 0 || ownPending.isNotEmpty()
 	LaunchedEffect(albumId, waiting) {
 		while (waiting) {
 			kotlinx.coroutines.delay(4000)
-			runCatching { Repo.loadFeed(albumId) }
+			runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }.filter { it in ownPending }) }
 		}
 	}
 
