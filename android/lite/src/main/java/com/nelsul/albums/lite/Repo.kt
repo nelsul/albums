@@ -1,6 +1,10 @@
 package com.nelsul.albums.lite
 
 import com.nelsul.albums.core.Album
+import com.nelsul.albums.core.FriendRequests
+import com.nelsul.albums.core.People
+import com.nelsul.albums.core.PublicUser
+import com.nelsul.albums.core.Relation
 import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.Media
 import com.nelsul.albums.core.Person
@@ -23,6 +27,36 @@ object Repo {
 	val covers = MutableStateFlow<Map<String, String>>(emptyMap())
 	/** Each album's photos and videos, newest moment first. */
 	val feeds = MutableStateFlow<Map<String, List<Media>>>(emptyMap())
+
+	/** Friends and friend requests, from the account service. */
+	val friends = MutableStateFlow<List<PublicUser>?>(null)
+	val requests = MutableStateFlow(FriendRequests())
+
+	suspend fun loadPeople() = coroutineScope {
+		val f = async { People.friends() }
+		val r = async { People.requests() }
+		friends.value = f.await()
+		requests.value = r.await()
+	}
+
+	/** Friendship changes go to the account service, then the lists are fetched again. */
+	suspend fun befriend(handle: String): Relation = People.requestFriend(handle).also { runCatching { loadPeople() } }
+	suspend fun accept(requestId: String) { People.accept(requestId); runCatching { loadPeople() } }
+	suspend fun decline(requestId: String) { People.decline(requestId); runCatching { loadPeople() } }
+	suspend fun cancel(requestId: String) { People.cancel(requestId); runCatching { loadPeople() } }
+	suspend fun unfriend(accountId: String) { People.unfriend(accountId); runCatching { loadPeople() } }
+
+	/** After a profile change at the account service: copy it into Albums now. */
+	suspend fun refreshMe() {
+		me.value = Api.syncMe()
+	}
+
+	/** I left an album, or it's gone: forget it here. */
+	fun dropAlbum(id: String) {
+		albums.update { l -> l?.filterNot { it.id == id } }
+		feeds.update { it - id }
+		covers.update { it - id }
+	}
 
 	/** Lite phones: one album shows at most this many items for now. */
 	private const val MAX_ITEMS = 600
@@ -60,6 +94,8 @@ object Repo {
 
 	fun clear() {
 		me.value = null
+		friends.value = null
+		requests.value = FriendRequests()
 		albums.value = null
 		covers.value = emptyMap()
 		feeds.value = emptyMap()

@@ -85,6 +85,8 @@ object Api {
 	suspend fun album(id: String): Album = get("/api/albums/$id")
 	suspend fun createAlbum(a: NewAlbum): Album = post("/api/albums", a)
 	suspend fun members(albumId: String): List<Member> = get("/api/albums/$albumId/members")
+	/** The owner removes someone, or I leave (my own id). */
+	suspend fun removeMember(albumId: String, userId: String) = delete("/api/albums/$albumId/members/$userId")
 	suspend fun feed(albumId: String, before: String? = null, limit: Int = 60): Feed =
 		get("/api/albums/$albumId/media", mapOf("before" to before, "limit" to limit.toString()))
 	suspend fun media(id: String): Media = get("/api/media/$id")

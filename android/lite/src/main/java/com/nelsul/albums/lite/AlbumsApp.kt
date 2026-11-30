@@ -9,10 +9,13 @@ import androidx.navigation.toRoute
 import com.nelsul.albums.core.Accounts
 import com.nelsul.albums.core.TokenStore
 import com.nelsul.albums.lite.feature.album.AlbumScreen
+import com.nelsul.albums.lite.feature.album.MembersScreen
 import com.nelsul.albums.lite.feature.album.PhotoScreen
 import com.nelsul.albums.lite.feature.album.UploadScreen
 import com.nelsul.albums.lite.feature.create.NewTripScreen
 import com.nelsul.albums.lite.feature.home.HomeScreen
+import com.nelsul.albums.lite.feature.people.FriendsScreen
+import com.nelsul.albums.lite.feature.people.ProfileScreen
 import com.nelsul.albums.lite.feature.welcome.WelcomeScreen
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -23,6 +26,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class AlbumRoute(val id: String)
 @Serializable data class PhotoRoute(val albumId: String, val mediaId: String)
 @Serializable data class UploadRoute(val albumId: String)
+@Serializable data class MembersRoute(val albumId: String)
+@Serializable object ProfileRoute
+@Serializable object FriendsRoute
 
 @Composable
 fun AlbumsApp() {
@@ -49,7 +55,7 @@ fun AlbumsApp() {
 			HomeScreen(
 				onOpen = { nav.navigate(AlbumRoute(it)) },
 				onNewTrip = { nav.navigate(NewTripRoute) },
-				onSignOut = signOut,
+				onProfile = { nav.navigate(ProfileRoute) { launchSingleTop = true } },
 				onExpired = expired,
 			)
 		}
@@ -67,12 +73,37 @@ fun AlbumsApp() {
 				onBack = { nav.popBackStack() },
 				onPhoto = { nav.navigate(PhotoRoute(id, it)) },
 				onUploads = { nav.navigate(UploadRoute(id)) },
+				onPeople = { nav.navigate(MembersRoute(id)) },
 				onExpired = expired,
 			)
 		}
 		composable<PhotoRoute> { entry ->
 			val r = entry.toRoute<PhotoRoute>()
-			PhotoScreen(albumId = r.albumId, mediaId = r.mediaId, onBack = { nav.popBackStack() })
+			PhotoScreen(albumId = r.albumId, mediaId = r.mediaId, onBack = { nav.popBackStack() }, onProfile = { nav.navigate(ProfileRoute) { launchSingleTop = true } })
+		}
+		composable<MembersRoute> { entry ->
+			MembersScreen(
+				albumId = entry.toRoute<MembersRoute>().albumId,
+				onBack = { nav.popBackStack() },
+				onLeft = { nav.navigate(HomeRoute) { popUpTo(HomeRoute) { inclusive = true } } },
+				onProfile = { nav.navigate(ProfileRoute) { launchSingleTop = true } },
+				onExpired = expired,
+			)
+		}
+		composable<ProfileRoute> {
+			ProfileScreen(
+				onBack = { nav.popBackStack() },
+				onFriends = { nav.navigate(FriendsRoute) { launchSingleTop = true } },
+				onSignOut = signOut,
+				onExpired = expired,
+			)
+		}
+		composable<FriendsRoute> {
+			FriendsScreen(
+				onBack = { nav.popBackStack() },
+				onProfile = { nav.navigate(ProfileRoute) { popUpTo(ProfileRoute) { inclusive = true } } },
+				onExpired = expired,
+			)
 		}
 		composable<UploadRoute> { entry ->
 			UploadScreen(albumId = entry.toRoute<UploadRoute>().albumId, onBack = { nav.popBackStack() })

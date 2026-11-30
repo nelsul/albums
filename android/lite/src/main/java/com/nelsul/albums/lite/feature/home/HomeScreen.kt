@@ -25,8 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,7 +74,7 @@ private val filters = listOf(null to "Todos", AlbumKind.Trip to "Viagens", Album
 
 /** The albums I'm in, as in Apple Invites: the featured one big, the others in a grid. */
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onSignOut: () -> Unit, onExpired: () -> Unit) {
+fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () -> Unit, onExpired: () -> Unit) {
 	val albums by Repo.albums.collectAsState()
 	val covers by Repo.covers.collectAsState()
 	val me by Repo.me.collectAsState()
@@ -84,11 +82,13 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onSignOut: () ->
 	var filter by rememberSaveable { mutableStateOf<String?>(null) }
 	var error by remember { mutableStateOf<String?>(null) }
 	var joining by rememberSaveable { mutableStateOf(false) }
-	var menu by remember { mutableStateOf(false) }
+	val requests by Repo.requests.collectAsState()
 
 	LaunchedEffect(arrivals) {
 		try { Repo.loadHome(); error = null } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
 	}
+	// Friend requests waiting show as a dot on my avatar. The account service being slow mustn't hold the albums.
+	LaunchedEffect(Unit) { runCatching { Repo.loadPeople() } }
 
 	val shown = albums.orEmpty().filter { a -> filter == null || a.kind == filter }
 	// The featured album: one happening now, else the newest event.
@@ -104,12 +104,10 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onSignOut: () ->
 					GlassIconButton(Icons.plus, "Nova viagem", onNewTrip)
 					Spacer(Modifier.size(8.dp))
 					Box {
-						Box(Modifier.size(44.dp).clip(CircleShape).border(2.dp, Color(0x8CFFFFFF), CircleShape).clickable(role = Role.Button, onClickLabel = "Perfil") { menu = true }, contentAlignment = Alignment.Center) {
+						Box(Modifier.size(44.dp).clip(CircleShape).border(2.dp, Color(0x8CFFFFFF), CircleShape).clickable(role = Role.Button, onClickLabel = "Perfil e amigos", onClick = onProfile), contentAlignment = Alignment.Center) {
 							Avatar(me?.name ?: "", me?.id ?: "", me?.avatarUrl ?: "", 40.dp)
 						}
-						DropdownMenu(menu, { menu = false }) {
-							DropdownMenuItem(text = { Text("Sair") }, onClick = { menu = false; onSignOut() })
-						}
+						if (requests.incoming.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).size(14.dp).clip(CircleShape).background(AppColors.bg).padding(2.dp).clip(CircleShape).background(AppColors.error))
 					}
 				}
 			}

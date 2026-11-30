@@ -60,6 +60,29 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 	}
 }
 
+/** The quieter pill next to a [PillButton]: a translucent fill and light text. */
+@Composable
+fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = AppColors.text, enabled: Boolean = true, loading: Boolean = false) {
+	Box(
+		modifier.height(50.dp).clip(CircleShape).background(AppColors.field)
+			.clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick),
+		contentAlignment = Alignment.Center,
+	) {
+		if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = color, strokeWidth = 2.5.dp)
+		else Text(text, style = Type.button, color = color)
+	}
+}
+
+/** A compact pill for list rows (44 dp tall, to stay easy to tap). */
+@Composable
+fun SmallPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, light: Boolean = true, enabled: Boolean = true) {
+	Box(
+		modifier.height(44.dp).clip(CircleShape).background(if (light) AppColors.pill else AppColors.field)
+			.clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+		contentAlignment = Alignment.Center,
+	) { Text(text, style = Type.label, color = if (light) AppColors.pillInk else AppColors.text) }
+}
+
 /** A 44 dp round glass button with an icon. */
 @Composable
 fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = AppColors.text) {
@@ -119,10 +142,13 @@ fun Sticker(text: String, color: StickerColor, modifier: Modifier = Modifier, ro
 
 private val avatarColors = listOf(Stickers.butter, Stickers.peach, Stickers.mint, Stickers.lilac, StickerColor(Color(0xFF8EC9FF), Color(0xFF5A93C7), Color(0xFF06213A)))
 
-/** A person's photo, or their initial on a pastel picked from their id. */
+/**
+ * A person's photo, or their initial on a pastel picked from their name (the same in Albums and in the
+ * account service, whose ids differ; [id] only breaks ties when there's no name).
+ */
 @Composable
 fun Avatar(name: String, id: String, url: String, size: Dp, modifier: Modifier = Modifier) {
-	val c = avatarColors[(id.hashCode() and 0x7fffffff) % avatarColors.size]
+	val c = avatarColors[(name.trim().lowercase().ifEmpty { id }.hashCode() and 0x7fffffff) % avatarColors.size]
 	Box(modifier.size(size).clip(CircleShape).background(c.fill), contentAlignment = Alignment.Center) {
 		Text(name.firstOrNull()?.uppercase() ?: "?", color = c.ink, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
 		if (url.isNotEmpty()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

@@ -26,5 +26,9 @@ Design prototypes for Albums Lite (360×640 dp) are on a canvas outside the repo
 |---|---|---|---|---|
 | ![](docs/screenshots/lite-boas-vindas.png) | ![](docs/screenshots/lite-inicio.png) | ![](docs/screenshots/lite-viagem.png) | ![](docs/screenshots/lite-foto.png) | ![](docs/screenshots/lite-envio.png) |
 
+| Perfil | Amigos | Pessoas do álbum |
+|---|---|---|
+| ![](docs/screenshots/lite-perfil.png) | ![](docs/screenshots/lite-amigos.png) | ![](docs/screenshots/lite-pessoas.png) |
+
 Screenshots from the emulator at 720×1280 (360×640 dp), with test data.
 
