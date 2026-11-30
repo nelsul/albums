@@ -9,7 +9,8 @@ Albums are shared photo and video albums for events: trips, weddings, birthdays,
 | Folder | What | Stack |
 |---|---|---|
 | `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17, S3-compatible storage (Cloudflare R2 in production) |
-| `.github/workflows/` | `ci.yml` (the `check` job) | GitHub Actions |
+| `android/` | `:core` (API, login, uploads) and `:lite`, Albums Lite for Android 11+. See [android/README.md](android/README.md) | Kotlin, Jetpack Compose, OkHttp, kotlinx.serialization, Coil 3, WorkManager |
+| `.github/workflows/` | `ci.yml` (`check` for the API, `android` for the apps) | GitHub Actions |
 | `docs/research/` | Why the stack is what it is | |
 
 People, login, profiles and friends live in the shared account service ([nelsul/accounts](https://github.com/nelsul/accounts)). This API asks its internal API whose session a token is (`api/accounts.go`) and keeps a local `users` row per account. Never store passwords, codes or profile edits here.
@@ -49,6 +50,14 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 - The local account service has test people Ana to Lia (`<handle>@example.test`), each with the fixed session `tok-<handle>`. Ana, Bruno, Carla and Davi are friends.
 - `accounts.dev.yml` is a copy of the one in nelsul/accounts. Keep it the same.
 - **Never send real emails or run migrations against production from a laptop.**
+
+### Android
+
+- **Design for 360×640 dp first** (4.7" 720p). Touch targets ≥ 44 dp; controls stay clear of the status bar (top) and the navigation bar (bottom); photos go under them.
+- **The app outside albums follows Apple Invites; each album kind has its own look inside the album.** Trips: Cotinha's style in blue (`TripColors`). Don't restyle the app shell with an album's look.
+- Stable library versions only, from `android/gradle/libs.versions.toml`.
+- Check a change on the emulator at phone size, against the local stack (`android/README.md`), not only by building.
+- Never log or print the session token; it lives only in `TokenStore` (Android Keystore).
 
 ## Agent skills
 

@@ -1,0 +1,165 @@
+package com.nelsul.albums.lite.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import com.nelsul.albums.core.AlbumKind
+import com.nelsul.albums.lite.mediaKey
+
+/** A glass panel. Lite has no live blur (Android 11): a translucent tint over whatever is behind. */
+@Composable
+fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(24.dp), color: Color = AppColors.glass, content: @Composable BoxScope.() -> Unit) {
+	Box(modifier.clip(shape).background(color).border(1.dp, AppColors.glassLine, shape), content = content)
+}
+
+/** The white pill of Apple Invites. */
+@Composable
+fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
+	Box(
+		modifier.height(50.dp).clip(CircleShape).background(if (enabled) AppColors.pill else AppColors.pill.copy(alpha = 0.5f))
+			.clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick),
+		contentAlignment = Alignment.Center,
+	) {
+		if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = AppColors.pillInk, strokeWidth = 2.5.dp)
+		else Text(text, style = Type.button, color = AppColors.pillInk)
+	}
+}
+
+/** A 44 dp round glass button with an icon. */
+@Composable
+fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = AppColors.text) {
+	Glass(modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick), CircleShape) {
+		Icon(icon, label, Modifier.align(Alignment.Center).size(21.dp), tint = tint)
+	}
+}
+
+/**
+ * The trip's tactile button: a pill sitting on a darker copy of itself 4 dp lower, like a key you can press.
+ */
+@Composable
+fun TactileButton(
+	text: String,
+	onClick: () -> Unit,
+	modifier: Modifier = Modifier,
+	fill: Color = TripColors.accent,
+	edge: Color = TripColors.accentShadow,
+	ink: Color = TripColors.accentInk,
+	icon: ImageVector? = null,
+	height: Dp = 52.dp,
+	enabled: Boolean = true,
+	loading: Boolean = false,
+) {
+	Box(modifier.height(height + 4.dp)) {
+		Box(Modifier.fillMaxWidth().height(height).offset(y = 4.dp).clip(CircleShape).background(edge))
+		Box(
+			Modifier.fillMaxWidth().height(height).clip(CircleShape).background(if (enabled) fill else fill.copy(alpha = 0.55f))
+				.clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick),
+			contentAlignment = Alignment.Center,
+		) {
+			if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = ink, strokeWidth = 2.5.dp)
+			else Row(verticalAlignment = Alignment.CenterVertically) {
+				if (icon != null) Icon(icon, null, Modifier.padding(end = 8.dp).size(20.dp), tint = ink)
+				Text(text, style = Type.button.copy(fontWeight = FontWeight.ExtraBold), color = ink)
+			}
+		}
+	}
+}
+
+/** A pastel sticker, slightly tilted, with its pressed edge. */
+@Composable
+fun Sticker(text: String, color: StickerColor, modifier: Modifier = Modifier, rotation: Float = -3f) {
+	Box(modifier.rotate(rotation)) {
+		Text(
+			text,
+			Modifier.offset(y = 3.dp).clip(RoundedCornerShape(11.dp)).background(color.edge).padding(horizontal = 10.dp, vertical = 5.dp),
+			style = Type.small.copy(fontWeight = FontWeight.ExtraBold), color = Color.Transparent,
+		)
+		Text(
+			text,
+			Modifier.clip(RoundedCornerShape(11.dp)).background(color.fill).padding(horizontal = 10.dp, vertical = 5.dp),
+			style = Type.small.copy(fontWeight = FontWeight.ExtraBold), color = color.ink,
+		)
+	}
+}
+
+private val avatarColors = listOf(Stickers.butter, Stickers.peach, Stickers.mint, Stickers.lilac, StickerColor(Color(0xFF8EC9FF), Color(0xFF5A93C7), Color(0xFF06213A)))
+
+/** A person's photo, or their initial on a pastel picked from their id. */
+@Composable
+fun Avatar(name: String, id: String, url: String, size: Dp, modifier: Modifier = Modifier) {
+	val c = avatarColors[(id.hashCode() and 0x7fffffff) % avatarColors.size]
+	Box(modifier.size(size).clip(CircleShape).background(c.fill), contentAlignment = Alignment.Center) {
+		Text(name.firstOrNull()?.uppercase() ?: "?", color = c.ink, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+		if (url.isNotEmpty()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+	}
+}
+
+/**
+ * A photo from the album. [sizePx] asks Coil for a small decode (grid tiles); the cache key leaves out
+ * the URL's signature, which changes daily.
+ */
+@Composable
+fun MediaImage(url: String, modifier: Modifier = Modifier, sizePx: Int? = null, contentScale: ContentScale = ContentScale.Crop, description: String? = null) {
+	val ctx = LocalContext.current
+	val key = mediaKey(url) + (sizePx?.let { "@$it" } ?: "")
+	AsyncImage(
+		model = ImageRequest.Builder(ctx).data(url).memoryCacheKey(key).diskCacheKey(mediaKey(url)).apply { sizePx?.let { size(it) } }.build(),
+		contentDescription = description,
+		modifier = modifier,
+		contentScale = contentScale,
+	)
+}
+
+/** A cover: the photo when there is one, else the kind's gradient. */
+@Composable
+fun Cover(kind: AlbumKind, url: String?, modifier: Modifier = Modifier, sizePx: Int? = 720) {
+	Box(modifier.background(kindBrush(kind))) {
+		if (!url.isNullOrEmpty()) MediaImage(url, Modifier.fillMaxSize(), sizePx = sizePx)
+	}
+}
+
+/**
+ * The soft, color-filled backdrop of Apple Invites screens. Without live blur, a 24 px decode of the cover
+ * stretched over the screen does the job, under a dark scrim.
+ */
+@Composable
+fun Backdrop(kind: AlbumKind, url: String?, modifier: Modifier = Modifier, scrim: Brush = Brush.verticalGradient(listOf(Color(0x590B0B0F), Color(0xE60B0B0F)))) {
+	Box(modifier.fillMaxSize().background(AppColors.bg)) {
+		Box(Modifier.fillMaxSize().background(kindBrush(kind)))
+		if (!url.isNullOrEmpty()) MediaImage(url, Modifier.fillMaxSize(), sizePx = 24)
+		Box(Modifier.fillMaxSize().background(scrim))
+	}
+}

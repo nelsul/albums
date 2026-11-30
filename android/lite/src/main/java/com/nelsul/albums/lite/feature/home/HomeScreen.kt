@@ -1,0 +1,279 @@
+package com.nelsul.albums.lite.feature.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nelsul.albums.core.Album
+import com.nelsul.albums.core.AlbumKind
+import com.nelsul.albums.core.Api
+import com.nelsul.albums.core.ApiError
+import com.nelsul.albums.core.InvitePreview
+import com.nelsul.albums.core.Trips
+import com.nelsul.albums.core.upload.Uploads
+import com.nelsul.albums.lite.Repo
+import com.nelsul.albums.lite.ui.AppColors
+import com.nelsul.albums.lite.ui.Avatar
+import com.nelsul.albums.lite.ui.Backdrop
+import com.nelsul.albums.lite.ui.Cover
+import com.nelsul.albums.lite.ui.Glass
+import com.nelsul.albums.lite.ui.GlassIconButton
+import com.nelsul.albums.lite.ui.Icons
+import com.nelsul.albums.lite.ui.PillButton
+import com.nelsul.albums.lite.ui.Type
+import kotlinx.coroutines.launch
+
+private val filters = listOf(null to "Todos", AlbumKind.Trip to "Viagens", AlbumKind.Wedding to "Casamentos", AlbumKind.Birthday to "Aniversários", AlbumKind.DayOut to "Rolês de dia", AlbumKind.NightOut to "Rolês de noite")
+
+/** The albums I'm in, as in Apple Invites: the featured one big, the others in a grid. */
+@Composable
+fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onSignOut: () -> Unit, onExpired: () -> Unit) {
+	val albums by Repo.albums.collectAsState()
+	val covers by Repo.covers.collectAsState()
+	val me by Repo.me.collectAsState()
+	val arrivals by Uploads.arrivals.collectAsState()
+	var filter by rememberSaveable { mutableStateOf<String?>(null) }
+	var error by remember { mutableStateOf<String?>(null) }
+	var joining by rememberSaveable { mutableStateOf(false) }
+	var menu by remember { mutableStateOf(false) }
+
+	LaunchedEffect(arrivals) {
+		try { Repo.loadHome(); error = null } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
+	}
+
+	val shown = albums.orEmpty().filter { a -> filter == null || a.kind == filter }
+	// The featured album: one happening now, else the newest event.
+	val featured = shown.firstOrNull(Repo::happeningNow) ?: shown.firstOrNull()
+	val others = shown.filter { it.id != featured?.id }
+
+	Box(Modifier.fillMaxSize()) {
+		Backdrop(featured?.albumKind ?: AlbumKind.Trip, featured?.let { covers[it.id] })
+		LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 120.dp)) {
+			item {
+				Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+					Text("Álbuns", style = Type.title.copy(fontSize = 28.sp), color = AppColors.text, modifier = Modifier.weight(1f))
+					GlassIconButton(Icons.plus, "Nova viagem", onNewTrip)
+					Spacer(Modifier.size(8.dp))
+					Box {
+						Box(Modifier.size(44.dp).clip(CircleShape).border(2.dp, Color(0x8CFFFFFF), CircleShape).clickable(role = Role.Button, onClickLabel = "Perfil") { menu = true }, contentAlignment = Alignment.Center) {
+							Avatar(me?.name ?: "", me?.id ?: "", me?.avatarUrl ?: "", 40.dp)
+						}
+						DropdownMenu(menu, { menu = false }) {
+							DropdownMenuItem(text = { Text("Sair") }, onClick = { menu = false; onSignOut() })
+						}
+					}
+				}
+			}
+			item {
+				LazyRow(Modifier.padding(top = 12.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					items(filters) { (kind, label) ->
+						val on = filter == kind?.id
+						Box(
+							Modifier.height(36.dp).clip(CircleShape).background(if (on) AppColors.pill else AppColors.glass).border(1.dp, if (on) Color.Transparent else AppColors.glassLine, CircleShape)
+								.clickable(role = Role.Tab) { filter = kind?.id }.padding(horizontal = 14.dp),
+							contentAlignment = Alignment.Center,
+						) { Text(label, style = Type.label, color = if (on) AppColors.pillInk else AppColors.text) }
+					}
+				}
+			}
+			when {
+				albums == null && error == null -> item { Text("Carregando…", style = Type.label, color = AppColors.muted, modifier = Modifier.padding(24.dp)) }
+				error != null && albums == null -> item { Text(error!!, style = Type.label, color = AppColors.error, modifier = Modifier.padding(24.dp)) }
+				featured == null -> item { Empty(filter == null, onNewTrip) }
+				else -> {
+					item { Featured(featured, covers[featured.id]) { onOpen(featured.id) } }
+					if (others.isNotEmpty()) item {
+						Text("Outros álbuns", style = Type.heading, color = AppColors.text, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 10.dp))
+					}
+					items(others.chunked(2)) { pair ->
+						Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+							pair.forEach { a -> Small(a, covers[a.id], Modifier.weight(1f)) { onOpen(a.id) } }
+							if (pair.size == 1) Spacer(Modifier.weight(1f))
+						}
+					}
+				}
+			}
+		}
+
+		if (!joining) {
+			Glass(
+				Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp).height(52.dp).clip(CircleShape).clickable(role = Role.Button) { joining = true },
+				CircleShape,
+			) {
+				Row(Modifier.align(Alignment.Center).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+					Icon(Icons.code, null, Modifier.size(18.dp), tint = AppColors.text)
+					Text("Entrar com código", style = Type.label.copy(fontSize = 14.sp), color = AppColors.text, modifier = Modifier.padding(start = 8.dp))
+				}
+			}
+		} else JoinSheet(onClose = { joining = false }, onJoined = { id -> joining = false; onOpen(id) }, onExpired = onExpired)
+	}
+}
+
+@Composable
+private fun Featured(a: Album, cover: String?, onClick: () -> Unit) {
+	val start = Trips.parse(a.startsOn)
+	val end = Trips.parse(a.endsOn ?: a.startsOn)
+	val day = Trips.today(start, end)
+	Box(
+		Modifier.padding(horizontal = 16.dp).padding(top = 14.dp).fillMaxWidth().height(296.dp).clip(RoundedCornerShape(28.dp))
+			.clickable(role = Role.Button, onClickLabel = "Abrir ${a.title}", onClick = onClick),
+	) {
+		Cover(a.albumKind, cover, Modifier.fillMaxSize())
+		if (day != null) Glass(Modifier.padding(12.dp).height(28.dp), CircleShape) {
+			Row(Modifier.align(Alignment.Center).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+				Box(Modifier.size(8.dp).clip(CircleShape).background(AppColors.live))
+				Text(if (end != null && start != null && end != start) "Dia $day de ${Trips.days(start, end).size}" else "Hoje", style = Type.small, color = AppColors.text, modifier = Modifier.padding(start = 6.dp))
+			}
+		}
+		Glass(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(), RoundedCornerShape(20.dp)) {
+			Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+				Column(Modifier.weight(1f)) {
+					Text(a.title, style = Type.title.copy(fontSize = 24.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+					Text(listOf(a.albumKind.label, Trips.range(start, Trips.parse(a.endsOn)), "${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"}").filter { it.isNotEmpty() }.joinToString(" · "),
+						style = Type.small, color = AppColors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				}
+				Box(Modifier.height(44.dp).clip(CircleShape).background(AppColors.pill).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+					Text("Abrir", style = Type.label.copy(fontSize = 14.sp), color = AppColors.pillInk)
+				}
+			}
+		}
+	}
+}
+
+@Composable
+private fun Small(a: Album, cover: String?, modifier: Modifier, onClick: () -> Unit) {
+	Box(modifier.height(140.dp).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClickLabel = "Abrir ${a.title}", onClick = onClick)) {
+		Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 360)
+		Glass(Modifier.padding(6.dp).fillMaxWidth(), RoundedCornerShape(14.dp)) {
+			Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+				Text(a.title, style = Type.heading.copy(fontSize = 15.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				Text(a.albumKind.label, style = Type.small, color = AppColors.muted)
+			}
+		}
+	}
+}
+
+@Composable
+private fun Empty(all: Boolean, onNewTrip: () -> Unit) {
+	Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+		Text(if (all) "Nenhum álbum ainda" else "Nenhum álbum deste tipo", style = Type.title, color = AppColors.text)
+		Text("Crie uma viagem ou entre num álbum com o código que te mandaram.", style = Type.body, color = AppColors.muted, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
+		PillButton("Criar viagem", onNewTrip, Modifier.fillMaxWidth())
+	}
+}
+
+/** Joining an album with its code: type it, see which album it is, then join. */
+@Composable
+private fun JoinSheet(onClose: () -> Unit, onJoined: (String) -> Unit, onExpired: () -> Unit) {
+	var code by rememberSaveable { mutableStateOf("") }
+	var preview by remember { mutableStateOf<InvitePreview?>(null) }
+	var busy by remember { mutableStateOf(false) }
+	var error by remember { mutableStateOf<String?>(null) }
+	val scope = rememberCoroutineScope()
+	val focus = remember { FocusRequester() }
+	LaunchedEffect(Unit) { focus.requestFocus() }
+
+	fun look() {
+		if (busy || code.isBlank()) return
+		busy = true; error = null
+		scope.launch {
+			try { preview = Api.invite(code) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message } finally { busy = false }
+		}
+	}
+
+	fun join() {
+		val p = preview ?: return
+		busy = true; error = null
+		scope.launch {
+			try { Api.join(code); onJoined(p.albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message } finally { busy = false }
+		}
+	}
+
+	Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x660B0B0F), Color(0xCC0B0B0F)))).clickable(onClick = onClose)) {
+		Glass(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(12.dp).fillMaxWidth().clickable(enabled = false) {}, RoundedCornerShape(30.dp), color = Color(0xEB16161C)) {
+			Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+				Row(verticalAlignment = Alignment.CenterVertically) {
+					Text("Entrar com código", style = Type.title.copy(fontSize = 22.sp), color = AppColors.text, modifier = Modifier.weight(1f))
+					GlassIconButton(Icons.close, "Fechar", onClose)
+				}
+				val p = preview
+				if (p == null) {
+					Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppColors.field).padding(horizontal = 14.dp, vertical = 10.dp)) {
+						Text("Código do convite", style = Type.small, color = AppColors.muted)
+						BasicTextField(
+							code, { code = it.uppercase().take(12) },
+							Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(focus),
+							textStyle = Type.title.copy(fontSize = 22.sp, letterSpacing = 3.sp, color = AppColors.text),
+							singleLine = true, cursorBrush = SolidColor(AppColors.text),
+							keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+							keyboardActions = KeyboardActions(onGo = { look() }),
+						)
+					}
+					error?.let { Text(it, style = Type.label, color = AppColors.error) }
+					PillButton("Ver álbum", ::look, Modifier.fillMaxWidth(), enabled = code.length >= 6, loading = busy)
+				} else {
+					Row(verticalAlignment = Alignment.CenterVertically) {
+						Avatar(p.owner.name, p.owner.id, p.owner.avatarUrl, 44.dp)
+						Column(Modifier.padding(start = 12.dp)) {
+							Text(p.title, style = Type.heading, color = AppColors.text)
+							Text("${AlbumKind.of(p.kind).label} de ${p.owner.name.ifEmpty { "alguém" }} · ${p.memberCount} ${if (p.memberCount == 1) "pessoa" else "pessoas"}", style = Type.small, color = AppColors.muted)
+						}
+					}
+					error?.let { Text(it, style = Type.label, color = AppColors.error) }
+					if (p.isMember) PillButton("Abrir álbum", { onJoined(p.albumId) }, Modifier.fillMaxWidth())
+					else PillButton("Entrar no álbum", ::join, Modifier.fillMaxWidth(), loading = busy)
+					Text("Quem entra vê e envia fotos.", style = Type.small.copy(fontWeight = FontWeight.Normal), color = AppColors.faint, modifier = Modifier.align(Alignment.CenterHorizontally))
+				}
+			}
+		}
+	}
+}
