@@ -1,0 +1,23 @@
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+
+# Build output
+api/albums
+build/
+.gradle/
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Claude Code: per-user local settings
+.claude/settings.local.json
