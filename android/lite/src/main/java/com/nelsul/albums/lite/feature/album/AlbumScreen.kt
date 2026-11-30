@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,6 +115,10 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	var coverSheet by remember { mutableStateOf(false) }
 	var choosingCover by remember { mutableStateOf(false) }
 	var coverBusy by remember { mutableStateOf(false) }
+	// Choosing items to save to the gallery, all at once.
+	var selecting by rememberSaveable { mutableStateOf(false) }
+	var chosen by remember { mutableStateOf(emptySet<String>()) }
+	androidx.activity.compose.BackHandler(enabled = selecting) { selecting = false; chosen = emptySet() }
 	fun changeCover(call: suspend () -> com.nelsul.albums.core.Album) {
 		coverBusy = true; error = null
 		scope.launch {
@@ -200,17 +205,34 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 				onCover = if (album.isOwner) ({ coverSheet = true }) else null, coverBusy = coverBusy) }
 			if (days.size > 1) item(span = { GridItemSpan(maxLineSpan) }) { DayTickets(days.size, selected, p) { selected = it } }
 			item(span = { GridItemSpan(maxLineSpan) }) {
-				Row(Modifier.padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
-					Text(selected?.let { "Dia $it" } ?: "Todas as fotos", style = Type.heading.copy(fontWeight = FontWeight.ExtraBold), color = p.text, modifier = Modifier.weight(1f))
+				Row(Modifier.padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
 					val n = items.size + mine.size
-					Text(if (feed == null) "" else "$n ${if (n == 1) "item" else "itens"}", style = Type.small, color = p.muted)
+					if (selecting) {
+						Text(if (chosen.isEmpty()) "Escolha o que baixar" else "${chosen.size} ${if (chosen.size == 1) "escolhido" else "escolhidos"}",
+							style = Type.heading.copy(fontWeight = FontWeight.ExtraBold), color = p.text, modifier = Modifier.weight(1f))
+						val all = items.filter { it.canSave }.map { it.id }.toSet()
+						HeaderAction(if (all.isNotEmpty() && chosen.containsAll(all)) "Nenhuma" else "Todas", p) {
+							chosen = if (chosen.containsAll(all)) chosen - all else chosen + all
+						}
+						HeaderAction("Cancelar", p) { selecting = false; chosen = emptySet() }
+					} else {
+						Text(selected?.let { "Dia $it" } ?: "Todas as fotos", style = Type.heading.copy(fontWeight = FontWeight.ExtraBold), color = p.text, modifier = Modifier.weight(1f))
+						Text(if (feed == null) "" else "$n ${if (n == 1) "item" else "itens"}", style = Type.small, color = p.muted)
+						if (items.any { it.canSave }) HeaderAction("Selecionar", p) { selecting = true }
+					}
 				}
 			}
-			item { AddTile(p, addPhotos) }
-			items(mine, key = { "local-" + it.id }) { j -> LocalTile(j, sentBytes[j.id], onClick = onUploads) }
+			if (!selecting) {
+				item { AddTile(p, addPhotos) }
+				items(mine, key = { "local-" + it.id }) { j -> LocalTile(j, sentBytes[j.id], onClick = onUploads) }
+			}
 			items(items, key = { it.id }) { m ->
-				Tile(m, chosen = choosingCover && m.id == album.coverMediaId, onClick = {
-					if (choosingCover) { choosingCover = false; changeCover { com.nelsul.albums.core.Api.setCover(albumId, m.id) } } else onPhoto(m.id)
+				Tile(m, chosen = choosingCover && m.id == album.coverMediaId, picked = if (selecting) m.id in chosen else null, onClick = {
+					when {
+						selecting -> if (m.canSave) chosen = if (m.id in chosen) chosen - m.id else chosen + m.id
+						choosingCover -> { choosingCover = false; changeCover { com.nelsul.albums.core.Api.setCover(albumId, m.id) } }
+						else -> onPhoto(m.id)
+					}
 				})
 			}
 			if (feed != null && items.isEmpty() && mine.isEmpty()) item(span = { GridItemSpan(2) }) {
@@ -229,7 +251,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 
 		if (!choosingCover) Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
 			error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C), modifier = Modifier.padding(bottom = 8.dp)) }
-			if (sending > 0 || failed > 0) {
+			if (!selecting && (sending > 0 || failed > 0)) {
 				Glass(Modifier.padding(bottom = 10.dp).height(36.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onUploads), CircleShape, color = TripColors.glass) {
 					Text(
 						if (failed > 0) "$failed com erro · ver envios" else "Enviando $sending ${if (sending == 1) "arquivo" else "arquivos"}…",
@@ -238,7 +260,17 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 					)
 				}
 			}
-			TactileButton(
+			if (selecting) TactileButton(
+				if (chosen.isEmpty()) "Toque nas fotos" else "Baixar ${chosen.size} ${if (chosen.size == 1) "item" else "itens"}",
+				{
+					if (chosen.isNotEmpty()) {
+						val picked = items.filter { it.id in chosen }
+						android.widget.Toast.makeText(ctx, com.nelsul.albums.lite.Saver.message(com.nelsul.albums.lite.Saver.save(ctx, picked), picked.size), android.widget.Toast.LENGTH_LONG).show()
+						selecting = false; chosen = emptySet()
+					}
+				},
+				Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.download,
+			) else TactileButton(
 				selected?.let { "Adicionar ao dia $it" } ?: "Adicionar fotos", addPhotos, Modifier.fillMaxWidth(),
 				fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.plus,
 			)
@@ -250,6 +282,13 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			automatic = { coverSheet = false; changeCover { com.nelsul.albums.core.Api.clearCover(albumId) } })
 		com.nelsul.albums.lite.feature.people.AvatarCropHost(coverPicker)
 	}
+}
+
+/** A small word-button in the grid's header, 44 dp tall to tap. */
+@Composable
+private fun HeaderAction(text: String, p: AlbumPalette, onClick: () -> Unit) {
+	Text(text, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.accent,
+		modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 13.dp))
 }
 
 /** The owner's cover choices, in the album's colors. */
@@ -380,10 +419,11 @@ private fun AddTile(p: AlbumPalette, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Tile(m: Media, chosen: Boolean = false, onClick: () -> Unit) {
+private fun Tile(m: Media, chosen: Boolean = false, picked: Boolean? = null, onClick: () -> Unit) {
 	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(TripColors.surface)
-		.then(if (chosen) Modifier.border(3.dp, TripColors.accent, RoundedCornerShape(16.dp)) else Modifier)
-		.clickable(role = Role.Image, onClickLabel = "Abrir", onClick = onClick)) {
+		.then(if (chosen || picked == true) Modifier.border(3.dp, TripColors.accent, RoundedCornerShape(16.dp)) else Modifier)
+		.graphicsLayer { alpha = if (picked != null && !m.canSave) 0.4f else 1f }
+		.clickable(role = if (picked != null) Role.Checkbox else Role.Image, onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir", onClick = onClick)) {
 		if (m.isVideo) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF26445C), Color(0xFF14202C)))))
 		ProgressiveImage(m, full = false, Modifier.fillMaxSize())
 		if (m.isVideo) Row(
@@ -407,6 +447,12 @@ private fun Tile(m: Media, chosen: Boolean = false, onClick: () -> Unit) {
 				Text("${m.commentCount}", style = Type.small.copy(fontSize = 11.sp), color = Color.White, modifier = Modifier.padding(start = 2.dp))
 			}
 		}
+		// Choosing: a ring that fills with a check.
+		if (picked != null && m.canSave) Box(
+			Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape)
+				.background(if (picked) TripColors.accent else Color(0x59000000)).border(2.dp, Color.White, CircleShape),
+			contentAlignment = Alignment.Center,
+		) { if (picked) Icon(Icons.check, null, Modifier.size(15.dp), tint = TripColors.accentInk) }
 	}
 }
 

@@ -213,6 +213,13 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 						if (current.commentCount > 0) Text("${current.commentCount}", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.text, modifier = Modifier.padding(start = 6.dp))
 					}
 					Spacer(Modifier.weight(1f))
+					// Anyone can save the original (full quality, as sent) to their gallery.
+					if (current.canSave) Box(
+						Modifier.padding(end = 8.dp).size(44.dp).clip(CircleShape).background(p.surface).clickable(role = Role.Button, onClickLabel = "Salvar na galeria") {
+							android.widget.Toast.makeText(ctx, com.nelsul.albums.lite.Saver.message(com.nelsul.albums.lite.Saver.save(ctx, listOf(current)), 1), android.widget.Toast.LENGTH_SHORT).show()
+						},
+						contentAlignment = Alignment.Center,
+					) { Icon(Icons.download, "Salvar na galeria", Modifier.size(20.dp), tint = p.text) }
 					// The owner can make this photo the album's cover.
 					if (album?.isOwner == true) {
 						val isCover = album.coverMediaId == current.id

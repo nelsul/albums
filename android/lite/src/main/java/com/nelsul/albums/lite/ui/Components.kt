@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -212,6 +214,18 @@ fun Placeholder(dataUri: String, modifier: Modifier = Modifier, contentScale: Co
  */
 @Composable
 fun ProgressiveImage(m: com.nelsul.albums.core.Media, full: Boolean, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+	val aspect = m.aspect
+	if (full && aspect != null) {
+		// Full screen with the shape known: every layer fills the same box, so a lower one never sticks out
+		// around the sharp one, and the screen around a wide or tall photo stays black.
+		Box(modifier, contentAlignment = Alignment.Center) {
+			ProgressiveLayers(m, true, Modifier.aspectRatio(aspect).clipToBounds(), ContentScale.Crop)
+		}
+	} else ProgressiveLayers(m, full, modifier, contentScale)
+}
+
+@Composable
+private fun ProgressiveLayers(m: com.nelsul.albums.core.Media, full: Boolean, modifier: Modifier, contentScale: ContentScale) {
 	Box(modifier) {
 		if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize(), contentScale)
 		val quick = if (full) m.quickUrl else m.gridUrl

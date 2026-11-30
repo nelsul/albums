@@ -61,3 +61,4 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
 - profile (photo with the circle crop, name, @, friends, sign out), friends (requests, search by @, share my @), the person card from any avatar or name, and album members (remove, leave, invite);
 - notifications (in the app) and the album cover chosen by the owner;
 - invites that friends accept, and joining by code with the owner's approval (`InviteFriendsSheet`, `WaitingCard`).
+- saving originals to Photos (HEIC and video as sent, add-only access): one from the photo screen, or several picked in the album grid ("Selecionar") (`App/Saver.swift`).
