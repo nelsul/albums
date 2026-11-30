@@ -44,6 +44,8 @@ import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.Trips
 import com.nelsul.albums.lite.Repo
 import com.nelsul.albums.lite.formatMoment
+import com.nelsul.albums.lite.feature.people.PersonRef
+import com.nelsul.albums.lite.feature.people.PersonSheet
 import com.nelsul.albums.lite.ui.Avatar
 import com.nelsul.albums.lite.ui.Glass
 import com.nelsul.albums.lite.ui.Icons
@@ -56,7 +58,7 @@ import kotlinx.coroutines.launch
 
 /** One photo or video at a time, full screen; swipe for the next. */
 @Composable
-fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit) {
+fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile: () -> Unit) {
 	val feeds by Repo.feeds.collectAsState()
 	val albums by Repo.albums.collectAsState()
 	val me by Repo.me.collectAsState()
@@ -66,6 +68,7 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit) {
 	val pager = rememberPagerState(initialPage = startIndex) { items.size }
 	var confirm by remember { mutableStateOf(false) }
 	var error by remember { mutableStateOf<String?>(null) }
+	var person by remember { mutableStateOf<PersonRef?>(null) }
 	val scope = rememberCoroutineScope()
 	val ctx = LocalContext.current
 	val p = paletteOf(album?.albumKind ?: com.nelsul.albums.core.AlbumKind.Trip)
@@ -110,7 +113,12 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit) {
 
 		Glass(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp).fillMaxWidth(), RoundedCornerShape(26.dp), color = TripColors.glass) {
 			Column(Modifier.padding(14.dp)) {
-				Row(verticalAlignment = Alignment.CenterVertically) {
+				Row(
+					Modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = "Ver ${current.uploader.name}") {
+						person = current.uploader.let { u -> PersonRef(u.name, u.handle, u.avatarUrl, u.id) }
+					},
+					verticalAlignment = Alignment.CenterVertically,
+				) {
 					Avatar(current.uploader.name, current.uploader.id, current.uploader.avatarUrl, 40.dp)
 					Column(Modifier.weight(1f).padding(start = 10.dp)) {
 						Text(current.uploader.name.ifEmpty { "Alguém" }, style = Type.heading.copy(fontWeight = FontWeight.ExtraBold), color = p.text)
@@ -135,6 +143,8 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit) {
 			}
 		}
 	}
+
+	person?.let { PersonSheet(it, onClose = { person = null }, onProfile = { person = null; onProfile() }) }
 
 	if (confirm) AlertDialog(
 		onDismissRequest = { confirm = false },

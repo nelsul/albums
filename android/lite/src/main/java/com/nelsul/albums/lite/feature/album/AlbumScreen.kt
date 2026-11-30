@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -97,7 +98,7 @@ val PlainPalette = AlbumPalette(AppColors.bg, Color(0xFF1C1C22), AppColors.text,
 fun paletteOf(kind: AlbumKind) = if (kind == AlbumKind.Trip) TripPalette else PlainPalette
 
 @Composable
-fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, onUploads: () -> Unit, onExpired: () -> Unit) {
+fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, onUploads: () -> Unit, onPeople: () -> Unit, onExpired: () -> Unit) {
 	val albums by Repo.albums.collectAsState()
 	val feeds by Repo.feeds.collectAsState()
 	val covers by Repo.covers.collectAsState()
@@ -176,7 +177,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			horizontalArrangement = Arrangement.spacedBy(6.dp),
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
-			item(span = { GridItemSpan(maxLineSpan) }) { Hero(album, covers[albumId], p, onBack, onInvite = { share(ctx, album) }) }
+			item(span = { GridItemSpan(maxLineSpan) }) { Hero(album, covers[albumId], p, onBack, onInvite = { share(ctx, album) }, onPeople = onPeople) }
 			if (days.size > 1) item(span = { GridItemSpan(maxLineSpan) }) { DayTickets(days.size, selected, p) { selected = it } }
 			item(span = { GridItemSpan(maxLineSpan) }) {
 				Row(Modifier.padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
@@ -213,7 +214,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 }
 
 @Composable
-private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, onInvite: () -> Unit) {
+private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, onInvite: () -> Unit, onPeople: () -> Unit) {
 	val start = Trips.parse(a.startsOn)
 	val end = Trips.parse(a.endsOn)
 	Box(Modifier.fillMaxWidth()) {
@@ -233,10 +234,13 @@ private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, 
 				}
 			}
 		}
-		Column(Modifier.padding(top = 150.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-			Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+		Column(Modifier.padding(top = 140.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+			Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
 				Trips.range(start, end).takeIf { it.isNotEmpty() }?.let { Sticker(it, Stickers.butter, rotation = -3f) }
-				Sticker("${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"}", Stickers.peach, rotation = 2f)
+				// Who's in: a tap opens the list (44 dp tall to tap, the sticker stays small).
+				Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Ver pessoas", onClick = onPeople), contentAlignment = Alignment.Center) {
+					Sticker("${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"} ›", Stickers.peach, rotation = 2f)
+				}
 			}
 			Text(a.title, style = Type.display, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
 			if (a.place.isNotEmpty()) Text(a.place, style = Type.label.copy(fontWeight = FontWeight.Normal), color = TripColors.soft)
