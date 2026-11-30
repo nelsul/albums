@@ -94,7 +94,10 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
   "display_url": "https://…",
   "poster_url": "",
   "video_url": "",
-  "preview_url": ""
+  "preview_url": "",
+  "like_count": 3,
+  "liked": true,
+  "comment_count": 2
 }
 ```
 
@@ -106,6 +109,7 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
   - `placeholder` is a ~24 px JPEG as a `data:` URI (about 1 KB): blur it and show it at once.
 - `width`, `height` (of the display or video version) and `duration_s` (videos) come with processing.
 - `taken_at` comes from the phone (EXIF or video metadata) and may be null.
+- `like_count` and `comment_count` count everyone's; `liked` says whether the person asking liked it. They come with the feed and with `GET /api/media/{id}`.
 - `url` reads the original and only comes with `ready` media. It is signed once per UTC day, so it stays the same all day: **cache by the path without the query**, which never changes.
 - Accepted types: `image/jpeg`, `image/heic`, `image/heif`, `image/png`, `image/webp`, `image/avif`, `video/mp4`, `video/quicktime`, `video/3gpp`, `video/webm`. Photos can be up to 200 MB and videos up to 4 GB.
 
@@ -127,4 +131,21 @@ Only the uploader asks for parts or completes. An upload left unfinished for 3 d
 | `GET /api/media/{id}` | one item (an upload in progress only for the uploader, or once it has a preview) |
 | `DELETE /api/media/{id}` | 204. The uploader or the album's owner. Cancels an upload in progress |
 
-Deleting an album, or one item, deletes the originals and every version from the bucket.
+Deleting an album, or one item, deletes the originals and every version from the bucket, and its likes and comments.
+
+### Likes and comments
+
+Anyone in the album can like and comment on its photos and videos (ready, or uploading with a preview). Outside the album, all of these answer 404.
+
+```json
+{"id": "uuid", "media_id": "uuid", "author": {"id": "uuid", "name": "Bia", "handle": "bia", "avatar_url": ""}, "body": "Que vista!", "created_at": "…"}
+```
+
+| | |
+|---|---|
+| `PUT /api/media/{id}/like` | likes it → `{like_count, liked}`. Liking twice is fine |
+| `DELETE /api/media/{id}/like` | takes the like back → `{like_count, liked}`. Fine if there was none |
+| `GET /api/media/{id}/likes` | who liked it: `[{id, name, handle, avatar_url}]`, most recent first |
+| `GET /api/media/{id}/comments` | the comments, oldest first (up to 500) |
+| `POST /api/media/{id}/comments` `{body}` | 201 with the comment. 1 to 1000 characters, trimmed. 400 `Escreva alguma coisa.` when empty |
+| `DELETE /api/comments/{id}` | 204. Its author, whoever sent the photo, or the album's owner; 403 for anyone else in the album |

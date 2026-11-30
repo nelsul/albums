@@ -314,6 +314,20 @@ private fun Tile(m: Media, onClick: () -> Unit) {
 			Icon(Icons.play, "Vídeo", Modifier.size(10.dp), tint = Color.White)
 			m.durationS?.let { Text(duration(it), style = Type.small.copy(fontSize = 11.sp), color = Color.White, modifier = Modifier.padding(start = 3.dp)) }
 		}
+		// Likes and comments, small, so the photo stays the star.
+		if (m.likeCount > 0 || m.commentCount > 0) Row(
+			Modifier.align(Alignment.BottomStart).padding(5.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x8C000000)).padding(horizontal = 5.dp, vertical = 2.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			if (m.likeCount > 0) {
+				Icon(if (m.liked) Icons.heartFilled else Icons.heart, "Curtidas", Modifier.size(11.dp), tint = if (m.liked) Color(0xFFFF5C7A) else Color.White)
+				Text("${m.likeCount}", style = Type.small.copy(fontSize = 11.sp), color = Color.White, modifier = Modifier.padding(start = 2.dp))
+			}
+			if (m.commentCount > 0) {
+				Icon(Icons.comment, "Comentários", Modifier.padding(start = if (m.likeCount > 0) 5.dp else 0.dp).size(11.dp), tint = Color.White)
+				Text("${m.commentCount}", style = Type.small.copy(fontSize = 11.sp), color = Color.White, modifier = Modifier.padding(start = 2.dp))
+			}
+		}
 	}
 }
 

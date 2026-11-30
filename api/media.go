@@ -43,6 +43,11 @@ type Media struct {
 	VideoURL    string   `json:"video_url,omitempty"`
 	PreviewURL  string   `json:"preview_url,omitempty"`
 
+	// Likes and comments (reactions.go). liked: whether the person asking liked it.
+	LikeCount    int  `json:"like_count"`
+	Liked        bool `json:"liked"`
+	CommentCount int  `json:"comment_count"`
+
 	objectKey  string
 	uploadID   string
 	previewKey string
@@ -340,7 +345,12 @@ func (a *App) handleGetMedia(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, r, err)
 		return
 	}
-	writeJSON(w, 200, md)
+	items := []Media{*md}
+	if err := a.withReactions(r.Context(), items, currentUser(r.Context())); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, 200, items[0])
 }
 
 // handleDeleteMedia lets the person who sent it, or the album's owner, delete a photo or
@@ -450,6 +460,10 @@ func (a *App) handleListMedia(w http.ResponseWriter, r *http.Request) {
 			a.serverError(w, r, err)
 			return
 		}
+	}
+	if err := a.withReactions(ctx, items, currentUser(ctx)); err != nil {
+		a.serverError(w, r, err)
+		return
 	}
 	writeJSON(w, 200, map[string]any{"items": items, "next": next})
 }

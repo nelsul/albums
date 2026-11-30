@@ -269,6 +269,12 @@ func (a *App) routes() http.Handler {
 			r.Post("/media/{id}/parts", a.handlePartURLs)
 			r.Post("/media/{id}/complete", a.handleCompleteUpload)
 			r.Put("/media/{id}/preview", a.handleUploadPreview)
+			r.Put("/media/{id}/like", a.handleLike)
+			r.Delete("/media/{id}/like", a.handleUnlike)
+			r.Get("/media/{id}/likes", a.handleListLikes)
+			r.Get("/media/{id}/comments", a.handleListComments)
+			r.Post("/media/{id}/comments", a.handleAddComment)
+			r.Delete("/comments/{id}", a.handleDeleteComment)
 
 			r.Get("/invites/{code}", a.handleInvitePreview)
 			r.Post("/invites/{code}/join", a.handleJoin)
