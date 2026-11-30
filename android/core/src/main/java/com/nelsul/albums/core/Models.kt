@@ -88,11 +88,39 @@ data class Media(
 	@SerialName("created_at") val createdAt: String = "",
 	val status: String = "ready",
 	val uploader: Person,
+	/** The original. */
 	val url: String = "",
+	/** The optimized versions (api/API.md): pending, done or failed. */
+	val processing: String = "pending",
+	val width: Int? = null,
+	val height: Int? = null,
+	@SerialName("duration_s") val durationS: Double? = null,
+	/** A ~24 px JPEG as a data: URI, shown blurred until something better loads. */
+	val placeholder: String = "",
+	@SerialName("thumb_url") val thumbUrl: String = "",
+	@SerialName("display_url") val displayUrl: String = "",
+	@SerialName("poster_url") val posterUrl: String = "",
+	@SerialName("video_url") val videoUrl: String = "",
+	/** The low-res picture the uploader's phone sent while the original travels. */
+	@SerialName("preview_url") val previewUrl: String = "",
 ) {
 	val isVideo get() = kind == "video"
 	/** When it happened: when taken, else when sent. */
 	val moment get() = takenAt ?: createdAt
+	/** Still on its way or being optimized: show the low-res picture, it sharpens by itself. */
+	val isPending get() = status != "ready" || processing == "pending"
+
+	/** For the grid: the square thumbnail, else the phone's preview. */
+	val gridUrl get() = thumbUrl.ifEmpty { previewUrl }
+	/** For full screen, the best there is: the display version, else the original (photos only; decoded on the phone). */
+	val fullUrl get() = if (isVideo) posterUrl.ifEmpty { previewUrl.ifEmpty { thumbUrl } } else displayUrl.ifEmpty { url.ifEmpty { previewUrl } }
+	/** A quick picture to show under [fullUrl] while it loads. */
+	val quickUrl get() = thumbUrl.ifEmpty { previewUrl }
+	/** What a video player should open: the light MP4, else the original. */
+	val playUrl get() = videoUrl.ifEmpty { url }
+	/** For covers: a screen-sized version when there is one. */
+	val coverUrl get() = displayUrl.ifEmpty { posterUrl.ifEmpty { thumbUrl.ifEmpty { previewUrl } } }
+	val aspect get() = if (width != null && height != null && width > 0 && height > 0) width.toFloat() / height else null
 }
 
 @Serializable

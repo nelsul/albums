@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -107,7 +108,7 @@ func newTestApp(t *testing.T, handles ...string) *testApp {
 	t.Helper()
 	f := newFakeAccounts(handles...)
 	st := newFakeStore()
-	a := &App{cfg: Config{AllowedOrigins: []string{"https://albums.nelsul.com"}}, db: testDB(t), store: st, accounts: f, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	a := &App{cfg: Config{AllowedOrigins: []string{"https://albums.nelsul.com"}}, db: testDB(t), store: st, proc: &fakeProcessor{}, accounts: f, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	return &testApp{App: a, t: t, fake: f, store: st, h: a.routes()}
 }
 
@@ -173,6 +174,92 @@ func (s *fakeStore) Size(_ context.Context, key string) (int64, error) {
 
 func (s *fakeStore) GetURL(_ context.Context, key string) (string, error) {
 	return "https://bucket.test/" + key + "?signed", nil
+}
+
+func (s *fakeStore) Download(_ context.Context, key, dest string) error {
+	s.mu.Lock()
+	n, ok := s.objects[key]
+	s.mu.Unlock()
+	if !ok {
+		return errors.New("no such object")
+	}
+	return os.WriteFile(dest, make([]byte, n), 0o600)
+}
+
+func (s *fakeStore) PutFile(_ context.Context, key, path, _ string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.objects[key] = info.Size()
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *fakeStore) PutBytes(_ context.Context, key string, data []byte, _ string) error {
+	s.mu.Lock()
+	s.objects[key] = int64(len(data))
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *fakeStore) has(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.objects[key]
+	return ok
+}
+
+// fakeProcessor writes small files instead of running libvips and ffmpeg. fail makes it fail.
+type fakeProcessor struct {
+	mu    sync.Mutex
+	fail  bool
+	calls int
+	// videoGate, when set, holds every video until it is closed (a slow video).
+	videoGate chan struct{}
+}
+
+func (p *fakeProcessor) make(dir string, names ...string) (map[string]string, error) {
+	p.mu.Lock()
+	p.calls++
+	fail := p.fail
+	p.mu.Unlock()
+	if fail {
+		return nil, errors.New("cannot decode")
+	}
+	out := map[string]string{}
+	for _, n := range names {
+		f := filepath.Join(dir, n)
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			return nil, err
+		}
+		out[n] = f
+	}
+	return out, nil
+}
+
+func (p *fakeProcessor) Photo(_ context.Context, _, dir string) (Derived, error) {
+	f, err := p.make(dir, "thumb.webp", "display.webp")
+	if err != nil {
+		return Derived{}, err
+	}
+	return Derived{Thumb: f["thumb.webp"], Display: f["display.webp"], Placeholder: "data:image/jpeg;base64,AAA=", Width: 1200, Height: 1600}, nil
+}
+
+func (p *fakeProcessor) Video(ctx context.Context, _, dir string) (Derived, error) {
+	if p.videoGate != nil {
+		select {
+		case <-p.videoGate:
+		case <-ctx.Done():
+			return Derived{}, ctx.Err()
+		}
+	}
+	f, err := p.make(dir, "thumb.webp", "poster.webp", "video.mp4")
+	if err != nil {
+		return Derived{}, err
+	}
+	return Derived{Thumb: f["thumb.webp"], Poster: f["poster.webp"], Video: f["video.mp4"], Placeholder: "data:image/jpeg;base64,AAA=", Width: 1280, Height: 720, Duration: 12.5}, nil
 }
 
 func (s *fakeStore) Remove(_ context.Context, keys []string) error {

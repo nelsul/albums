@@ -44,6 +44,8 @@ data class UploadJob(
 	val etags: Map<Int, String> = emptyMap(),
 	val error: String? = null,
 	val wifiOnly: Boolean = false,
+	/** The low-res preview went to the album (others see the photo while the original travels). */
+	val previewSent: Boolean = false,
 ) {
 	enum class State { Waiting, Uploading, Finishing, Done, Failed }
 	val active get() = state == State.Waiting || state == State.Uploading || state == State.Finishing

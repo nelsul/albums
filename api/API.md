@@ -84,11 +84,27 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
   "status": "ready",
   "uploader": {"id": "uuid", "name": "Bia", "handle": "bia", "avatar_url": ""},
   "created_at": "…",
-  "url": "https://…"
+  "url": "https://…",
+  "processing": "done",
+  "width": 1200,
+  "height": 1600,
+  "duration_s": null,
+  "placeholder": "data:image/jpeg;base64,…",
+  "thumb_url": "https://…",
+  "display_url": "https://…",
+  "poster_url": "",
+  "video_url": "",
+  "preview_url": ""
 }
 ```
 
 - `kind` is `photo` or `video`. `status` is `uploading` until the upload completes, then `ready`.
+- **Optimized versions**, as in Apple Photos: once the original is in, the media worker makes them and `processing` goes from `pending` to `done` (or `failed`; the original is still there). Use, from the best available down:
+  - grid: `thumb_url` (480 px square WebP) → `preview_url` → `placeholder`;
+  - full screen: `display_url` (photos, longest side 1600 px WebP) or `poster_url` (videos) → `preview_url` → `thumb_url` → `url` (the original);
+  - video playback: `video_url` (720p H.264 MP4, ~2.5 Mbps) → `url`;
+  - `placeholder` is a ~24 px JPEG as a `data:` URI (about 1 KB): blur it and show it at once.
+- `width`, `height` (of the display or video version) and `duration_s` (videos) come with processing.
 - `taken_at` comes from the phone (EXIF or video metadata) and may be null.
 - `url` reads the original and only comes with `ready` media. It is signed once per UTC day, so it stays the same all day: **cache by the path without the query**, which never changes.
 - Accepted types: `image/jpeg`, `image/heic`, `image/heif`, `image/png`, `image/webp`, `image/avif`, `video/mp4`, `video/quicktime`, `video/3gpp`, `video/webm`. Photos can be up to 200 MB and videos up to 4 GB.
@@ -97,8 +113,9 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
 
 1. `POST /api/albums/{id}/media` `{filename, content_type, size, taken_at?}` → 201 `{media, part_size, part_count}`. Any member can add. `part_size` is 16 MiB; the last part is whatever is left.
 2. `POST /api/media/{id}/parts` `{parts: [1, 2, …]}` → `{parts: [{number, url}]}`, up to 100 per call. Each URL works for an hour; an app resuming later asks again.
-3. `PUT` each part's bytes to its URL (no extra headers) and keep the `ETag` response header.
-4. `POST /api/media/{id}/complete` `{etags: ["…", …]}`, in part order → the `ready` media. If the stored file doesn't have the announced size, it's dropped (400) and the app starts again.
+3. Optional but recommended, right after starting: `PUT /api/media/{id}/preview` with a low-res JPEG or WebP of the file (about 480 px, up to 512 KB, `Content-Type: image/jpeg`), 204. The album shows it to everyone while the original uploads and is processed; it's dropped once the versions exist.
+4. `PUT` each part's bytes to its URL (no extra headers) and keep the `ETag` response header.
+5. `POST /api/media/{id}/complete` `{etags: ["…", …]}`, in part order → the `ready` media. If the stored file doesn't have the announced size, it's dropped (400) and the app starts again.
 
 Only the uploader asks for parts or completes. An upload left unfinished for 3 days is cancelled.
 
@@ -106,8 +123,8 @@ Only the uploader asks for parts or completes. An upload left unfinished for 3 d
 
 | | |
 |---|---|
-| `GET /api/albums/{id}/media?limit=&before=` | the feed: `{items: [media], next}`. Ready items only, newest moment first (`taken_at`, else when sent). `limit` 1–100 (default 50); pass `next` as `before` for the next page; `next` is null on the last page |
-| `GET /api/media/{id}` | one item (an upload in progress only for the uploader) |
+| `GET /api/albums/{id}/media?limit=&before=` | the feed: `{items: [media], next}`. Ready items, and items still uploading that have a preview; newest moment first (`taken_at`, else when sent). `limit` 1–100 (default 50); pass `next` as `before` for the next page; `next` is null on the last page |
+| `GET /api/media/{id}` | one item (an upload in progress only for the uploader, or once it has a preview) |
 | `DELETE /api/media/{id}` | 204. The uploader or the album's owner. Cancels an upload in progress |
 
-Deleting an album deletes its photos and videos from the bucket too.
+Deleting an album, or one item, deletes the originals and every version from the bucket.

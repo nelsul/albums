@@ -34,7 +34,7 @@ object Repo {
 		meJob.await()?.let { me.value = it }
 		// Covers: the newest photo of each album (one small request each).
 		list.filter { it.id !in covers.value }.map { a ->
-			async { runCatching { Api.feed(a.id, limit = 1).items.firstOrNull { !it.isVideo }?.url }.getOrNull()?.let { a.id to it } }
+			async { runCatching { Api.feed(a.id, limit = 1).items.firstOrNull()?.coverUrl?.takeIf { it.isNotEmpty() } }.getOrNull()?.let { a.id to it } }
 		}.awaitAll().filterNotNull().let { found -> covers.update { it + found } }
 	}
 
@@ -53,7 +53,7 @@ object Repo {
 			next = page.next
 		} while (next != null && all.size < MAX_ITEMS)
 		feeds.update { it + (albumId to all) }
-		all.firstOrNull { !it.isVideo }?.let { m -> covers.update { it + (albumId to m.url) } }
+		all.firstOrNull { it.coverUrl.isNotEmpty() }?.let { m -> covers.update { it + (albumId to m.coverUrl) } }
 	}
 
 	fun forget(mediaId: String, albumId: String) = feeds.update { m -> m + (albumId to (m[albumId] ?: emptyList()).filterNot { it.id == mediaId }) }

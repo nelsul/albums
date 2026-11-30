@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -30,6 +31,11 @@ type Store interface {
 	// GetURL is a presigned GET for an object.
 	GetURL(ctx context.Context, key string) (string, error)
 	Remove(ctx context.Context, keys []string) error
+	// Download copies an object to a local file (the media worker reads originals this way).
+	Download(ctx context.Context, key, dest string) error
+	// PutFile and PutBytes store the optimized versions and previews.
+	PutFile(ctx context.Context, key, path, contentType string) error
+	PutBytes(ctx context.Context, key string, data []byte, contentType string) error
 }
 
 const (
@@ -129,6 +135,23 @@ func (s *s3Store) GetURL(ctx context.Context, key string) (string, error) {
 	s.gets[key] = signedURL{url: u.String(), day: day}
 	s.mu.Unlock()
 	return u.String(), nil
+}
+
+func (s *s3Store) Download(ctx context.Context, key, dest string) error {
+	return s.core.FGetObject(ctx, s.bucket, key, dest, minio.GetObjectOptions{})
+}
+
+// derived files never change (a new version gets a new key), so clients may cache them forever.
+const immutable = "public, max-age=31536000, immutable"
+
+func (s *s3Store) PutFile(ctx context.Context, key, path, contentType string) error {
+	_, err := s.core.FPutObject(ctx, s.bucket, key, path, minio.PutObjectOptions{ContentType: contentType, CacheControl: immutable})
+	return err
+}
+
+func (s *s3Store) PutBytes(ctx context.Context, key string, data []byte, contentType string) error {
+	_, err := s.core.Client.PutObject(ctx, s.bucket, key, bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{ContentType: contentType, CacheControl: immutable})
+	return err
 }
 
 func (s *s3Store) Remove(ctx context.Context, keys []string) error {

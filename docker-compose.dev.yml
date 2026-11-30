@@ -26,6 +26,23 @@ services:
     volumes:
       - devs3:/data
 
+  # The media worker (libvips + ffmpeg), for the API running on the Mac with ./dev.sh, which
+  # doesn't have those tools. It processes what the local API stores, in the same database and S3.
+  worker:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WORKER_ONLY: "true"
+      DATABASE_URL: postgres://albums:albums@db:5432/albums
+      S3_ENDPOINT: s3:8333
+      S3_ACCESS_KEY: albums
+      S3_SECRET_KEY: albums-dev-secret
+      S3_BUCKET: albums
+      S3_USE_SSL: "false"
+      S3_REGION: us-east-1
+
 volumes:
   devdb:
   devs3:

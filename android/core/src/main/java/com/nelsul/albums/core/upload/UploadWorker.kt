@@ -22,6 +22,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
 import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
@@ -109,6 +113,17 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 			job = Uploads.get(id)!!
 		} else Uploads.update(id) { it.copy(state = UploadJob.State.Uploading, error = null) }
 
+		// First a ~480 px preview, so the album shows the photo to everyone at once (as Apple Photos does)
+		// while the original travels. Best effort: without it, the photo shows once it's processed.
+		if (!job.previewSent) {
+			preview(Uri.parse(job.sourceUri), job.isVideo)?.let { jpeg ->
+				runCatching {
+					Http.execute(Http.request(Api.base, "PUT", "/api/media/${job.mediaId}/preview", body = jpeg.toRequestBody("image/jpeg".toMediaType())))
+				}.onSuccess { Uploads.update(id) { it.copy(previewSent = true) } }
+					.onFailure { Log.w("Upload", "preview not sent: ${it.message}") }
+			}
+		}
+
 		val missing = (1..job.partCount).filter { it !in job.etags }
 		var urls = emptyMap<Int, String>()
 		for (n in missing) {
@@ -141,6 +156,12 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 		Uploads.setSent(id, null)
 		Uploads.arrived()
 	}
+
+	/** A ~480 px JPEG of the photo (or the video's frame), upright. */
+	private fun preview(uri: Uri, isVideo: Boolean): ByteArray? = runCatching {
+		val bitmap = LocalThumbs.load(applicationContext, uri, isVideo, 480) ?: return null
+		ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 72, it) }.toByteArray()
+	}.onFailure { Log.w("Upload", "no preview: ${it.message}") }.getOrNull()
 
 	/** PUTs one part, read straight from the gallery file, and returns the bucket's ETag. */
 	private fun putPart(url: String, source: Uri, start: Long, length: Long, progress: (Long) -> Unit): String {
