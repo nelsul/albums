@@ -8,7 +8,7 @@ The iOS Albums Lite: SwiftUI, **iOS 16 and later**, made to run well on an iPhon
 | `AlbumsLite/` | The app: `App/` (entry, `Repo`, navigation), `UI/` (theme and components), `Features/` (screens) |
 | `AlbumsLiteTests/` | App tests (Swift Testing) |
 | `project.yml` | The Xcode project, for XcodeGen. The `.xcodeproj` is generated and not in git |
-| `Config/` | `Debug` points at the local stack, `Release` at production. `Local.xcconfig` (git-ignored) holds `DEVELOPMENT_TEAM` |
+| `Config/` | On the simulator, `Debug` points at the local stack; on a real iPhone (Debug or Release), at production. `Local.xcconfig` (git-ignored) holds `DEVELOPMENT_TEAM` |
 
 ## Build and run
 
