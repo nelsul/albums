@@ -70,17 +70,41 @@ Only the owner:
 
 All three answer the album. A chosen photo that's deleted makes the cover automatic again.
 
-## Members and invites
+## Members, invites and requests
 
-Anyone in an album can share its `invite_code` (as a link or a QR code). Codes are 8 letters and digits without look-alikes (no 0/O, 1/I/L); the API accepts them in any case, with dashes or spaces.
+Getting into an album takes two people:
+
+- **The owner invites a friend** (friends come from the account service, so by account id). The friend accepts or declines.
+- **Anyone with the code or the QR asks to join**, and the owner approves or declines. Codes are 8 letters and digits without look-alikes (no 0/O, 1/I/L); the API accepts them in any case, with dashes or spaces. Anyone in an album can share its `invite_code`.
+
+Until then they see only the album's preview: its cover, name, dates and owner. Never its photos or its people; the album's own endpoints answer 404 for them.
+
+The preview:
+
+```json
+{"album_id": "uuid", "kind": "trip", "title": "Praia", "place": "", "starts_on": null, "ends_on": null, "member_count": 3,
+ "owner": {"id": "uuid", "name": "Ana", "handle": "ana", "avatar_url": ""}, "cover_url": "https://…",
+ "state": "requested", "is_member": false, "invited_by": {…}, "since": "…"}
+```
+
+`state` is where I stand: `member`, `invited` (waiting for my answer), `requested` (waiting for the owner) or `""`. `cover_url` is the chosen cover, else the newest photo, or absent. `invited_by` and `since` come only in my waiting list.
 
 | | |
 |---|---|
 | `GET /api/albums/{id}/members` | `[{id, name, handle, avatar_url, role, joined_at}]`, owner first |
 | `DELETE /api/albums/{id}/members/{userId}` | 204. The owner removes someone, or a member removes themselves (leaves). The owner can't leave |
-| `POST /api/albums/{id}/invite-code` | owner only: `{invite_code}`, a new code. Old links stop working; people already in stay |
-| `GET /api/invites/{code}` | before joining: `{album_id, kind, title, place, starts_on, ends_on, member_count, owner: {id, name, handle, avatar_url}, is_member}`. 404 `Convite inválido ou expirado.` |
-| `POST /api/invites/{code}/join` | joins and answers with the album. Joining twice is fine |
+| `POST /api/albums/{id}/invite-code` | owner only: `{invite_code}`, a new code. Old links stop working; people already in stay, and pending requests too |
+| `GET /api/invites/{code}` | the preview. 404 `Convite inválido ou expirado.` |
+| `POST /api/invites/{code}/join` | someone in, or someone invited (who joins now): 200 with the album. Anyone else asks the owner: **202** with the preview (`state: "requested"`). Asking twice is fine |
+| `GET /api/albums/waiting` | my side: albums I'm invited to and albums I asked to join, newest first, as previews |
+| `POST /api/albums/{id}/invite/accept` | 200 with the album. 404 when there's no invite |
+| `POST /api/albums/{id}/invite/decline` | 204. Nobody is told |
+| `DELETE /api/albums/{id}/request` | 204: I don't want to join anymore |
+| `GET /api/albums/{id}/invites` | owner only: `{invited: [...], requests: [...]}`, each `{id, name, handle, avatar_url, since}`, with `invited_by` for invites |
+| `POST /api/albums/{id}/invites` | owner only, `{account_id}`: `{person, state}`. `invited`, or `member` when they had already asked (let in now). 409 when already in, 404 for an unknown account |
+| `DELETE /api/albums/{id}/invites/{userId}` | owner only: takes an unanswered invite back |
+| `POST /api/albums/{id}/requests/{userId}/approve` | owner only: 200 with the new member; they're told |
+| `DELETE /api/albums/{id}/requests/{userId}` | owner only: declines. Nobody is told; they can ask again |
 
 ## Photos and videos
 
@@ -171,14 +195,17 @@ Anyone in the album can like and comment on its photos and videos (ready, or upl
 
 ## Notifications
 
-What happened that I should know, in albums I'm in. Nobody is told about their own actions.
+What happened that I should know, in albums I'm in (and invites to albums I'm not in yet). Nobody is told about their own actions.
 
 | `kind` | When | |
 |---|---|---|
 | `like` | someone liked my photo | taken back with the like while unread |
 | `comment` | someone commented on my photo | |
 | `media` | someone sent photos or videos to an album I'm in | one per sender and album, `count` going up while unread and within 6 h |
-| `joined` | someone joined my album | |
+| `joined` | someone joined my album (accepting an invite) | |
+| `invite` | someone invited me to an album | shown while I'm not in the album yet; gone once I answer or the invite is taken back |
+| `request` | someone asks to join my album | gone once answered |
+| `approved` | the owner let me in | |
 
 ```json
 {"id": "uuid", "kind": "media", "text": "Bruno enviou 3 fotos e vídeos em Praia.", "actor": {"id": "uuid", "name": "Bruno", "handle": "bruno", "avatar_url": ""},

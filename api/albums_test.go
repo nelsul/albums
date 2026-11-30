@@ -132,11 +132,9 @@ func TestAlbumLifecycle(t *testing.T) {
 		pv.AlbumID != al.ID || pv.Owner.Handle != "ana" || pv.IsMember || pv.MemberCount != 1 {
 		t.Fatalf("preview: %d %+v", code, pv)
 	}
+	joinApproved(t, ta, "ana", "bruno", al.ID, al.InviteCode)
 	var joined Album
-	if code := bruno.do("POST", "/api/invites/"+al.InviteCode+"/join", nil, &joined); code != 200 || joined.Role != "member" || joined.MemberCount != 2 {
-		t.Fatalf("join: %d %+v", code, joined)
-	}
-	if code := bruno.do("POST", "/api/invites/"+al.InviteCode+"/join", nil, &joined); code != 200 || joined.MemberCount != 2 {
+	if code := bruno.do("POST", "/api/invites/"+al.InviteCode+"/join", nil, &joined); code != 200 || joined.MemberCount != 2 || joined.Role != "member" {
 		t.Fatalf("join twice: %d %+v", code, joined)
 	}
 	if code := bruno.do("GET", "/api/invites/"+al.InviteCode, nil, &pv); code != 200 || !pv.IsMember {
@@ -186,9 +184,7 @@ func TestAlbumLifecycle(t *testing.T) {
 	if code := carla.do("POST", "/api/invites/"+al.InviteCode+"/join", nil, nil); code != 404 {
 		t.Fatalf("old code: %d", code)
 	}
-	if code := carla.do("POST", "/api/invites/"+nc.InviteCode+"/join", nil, nil); code != 200 {
-		t.Fatalf("new code join: %d", code)
-	}
+	joinApproved(t, ta, "ana", "carla", al.ID, nc.InviteCode)
 
 	// Leaving and removing people.
 	ids := map[string]string{}
@@ -218,7 +214,7 @@ func TestAlbumLifecycle(t *testing.T) {
 	}
 
 	// Deleting is for the owner, and it's gone for everyone.
-	bruno.do("POST", "/api/invites/"+nc.InviteCode+"/join", nil, nil)
+	joinApproved(t, ta, "ana", "bruno", al.ID, nc.InviteCode)
 	if code := bruno.do("DELETE", path, nil, nil); code != 403 {
 		t.Fatalf("member deletes: %d", code)
 	}
