@@ -67,3 +67,47 @@ Anyone in an album can share its `invite_code` (as a link or a QR code). Codes a
 | `POST /api/albums/{id}/invite-code` | owner only: `{invite_code}`, a new code. Old links stop working; people already in stay |
 | `GET /api/invites/{code}` | before joining: `{album_id, kind, title, place, starts_on, ends_on, member_count, owner: {id, name, handle, avatar_url}, is_member}`. 404 `Convite inválido ou expirado.` |
 | `POST /api/invites/{code}/join` | joins and answers with the album. Joining twice is fine |
+
+## Photos and videos
+
+The originals are kept as sent, in full quality, in a private bucket (Cloudflare R2). The app uploads **straight to the bucket** in parts, with presigned URLs, so big videos never pass through the API and an upload can resume after the app is closed.
+
+```json
+{
+  "id": "uuid",
+  "album_id": "uuid",
+  "kind": "photo",
+  "content_type": "image/heic",
+  "size_bytes": 3481234,
+  "original_name": "IMG_0001.HEIC",
+  "taken_at": "2027-01-12T21:00:00Z",
+  "status": "ready",
+  "uploader": {"id": "uuid", "name": "Bia", "handle": "bia", "avatar_url": ""},
+  "created_at": "…",
+  "url": "https://…"
+}
+```
+
+- `kind` is `photo` or `video`. `status` is `uploading` until the upload completes, then `ready`.
+- `taken_at` comes from the phone (EXIF or video metadata) and may be null.
+- `url` reads the original and only comes with `ready` media. It is signed once per UTC day, so it stays the same all day: **cache by the path without the query**, which never changes.
+- Accepted types: `image/jpeg`, `image/heic`, `image/heif`, `image/png`, `image/webp`, `image/avif`, `video/mp4`, `video/quicktime`, `video/3gpp`, `video/webm`. Photos can be up to 200 MB and videos up to 4 GB.
+
+### Uploading
+
+1. `POST /api/albums/{id}/media` `{filename, content_type, size, taken_at?}` → 201 `{media, part_size, part_count}`. Any member can add. `part_size` is 16 MiB; the last part is whatever is left.
+2. `POST /api/media/{id}/parts` `{parts: [1, 2, …]}` → `{parts: [{number, url}]}`, up to 100 per call. Each URL works for an hour; an app resuming later asks again.
+3. `PUT` each part's bytes to its URL (no extra headers) and keep the `ETag` response header.
+4. `POST /api/media/{id}/complete` `{etags: ["…", …]}`, in part order → the `ready` media. If the stored file doesn't have the announced size, it's dropped (400) and the app starts again.
+
+Only the uploader asks for parts or completes. An upload left unfinished for 3 days is cancelled.
+
+### Reading and deleting
+
+| | |
+|---|---|
+| `GET /api/albums/{id}/media?limit=&before=` | the feed: `{items: [media], next}`. Ready items only, newest moment first (`taken_at`, else when sent). `limit` 1–100 (default 50); pass `next` as `before` for the next page; `next` is null on the last page |
+| `GET /api/media/{id}` | one item (an upload in progress only for the uploader) |
+| `DELETE /api/media/{id}` | 204. The uploader or the album's owner. Cancels an upload in progress |
+
+Deleting an album deletes its photos and videos from the bucket too.

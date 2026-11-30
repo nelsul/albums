@@ -32,6 +32,14 @@ type Config struct {
 	// Web pages allowed to change data with the session cookie (none yet: the apps send the
 	// session as a bearer token and no Origin).
 	AllowedOrigins []string
+	// The bucket for photos and videos (storage.go): Cloudflare R2 in production.
+	S3Endpoint     string
+	S3AccessKey    string
+	S3SecretKey    string
+	S3Bucket       string
+	S3UseSSL       bool
+	S3Region       string
+	S3CreateBucket bool
 }
 
 func env(key, def string) string {
@@ -58,6 +66,13 @@ func loadConfig() (Config, error) {
 		AccountsURL:    os.Getenv("ACCOUNTS_INTERNAL_URL"),
 		AccountsToken:  os.Getenv("ACCOUNTS_TOKEN"),
 		AllowedOrigins: list(os.Getenv("ALLOWED_ORIGINS")),
+		S3Endpoint:     os.Getenv("S3_ENDPOINT"),
+		S3AccessKey:    os.Getenv("S3_ACCESS_KEY"),
+		S3SecretKey:    os.Getenv("S3_SECRET_KEY"),
+		S3Bucket:       env("S3_BUCKET", "albums"),
+		S3UseSSL:       env("S3_USE_SSL", "true") == "true",
+		S3Region:       env("S3_REGION", "auto"),
+		S3CreateBucket: env("S3_CREATE_BUCKET", "false") == "true",
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")
@@ -65,12 +80,16 @@ func loadConfig() (Config, error) {
 	if c.AccountsURL == "" || c.AccountsToken == "" {
 		return c, errors.New("ACCOUNTS_INTERNAL_URL and ACCOUNTS_TOKEN are required")
 	}
+	if c.S3Endpoint == "" || c.S3AccessKey == "" || c.S3SecretKey == "" {
+		return c, errors.New("S3_ENDPOINT, S3_ACCESS_KEY and S3_SECRET_KEY are required")
+	}
 	return c, nil
 }
 
 type App struct {
 	cfg      Config
 	db       *pgxpool.Pool
+	store    Store
 	accounts Accounts
 	links    linked
 	log      *slog.Logger
@@ -101,7 +120,13 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("migrate: %w", err)
 	}
 
-	app := &App{cfg: cfg, db: db, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), log: log}
+	store, err := newS3Store(ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("storage: %w", err)
+	}
+
+	app := &App{cfg: cfg, db: db, store: store, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), log: log}
+	go app.cleanStaleUploads(ctx)
 	srv := &http.Server{Addr: cfg.Addr, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -202,6 +227,13 @@ func (a *App) routes() http.Handler {
 
 			r.Get("/albums/{id}/members", a.handleListMembers)
 			r.Delete("/albums/{id}/members/{userId}", a.handleRemoveMember)
+
+			r.Get("/albums/{id}/media", a.handleListMedia)
+			r.Post("/albums/{id}/media", a.handleStartUpload)
+			r.Get("/media/{id}", a.handleGetMedia)
+			r.Delete("/media/{id}", a.handleDeleteMedia)
+			r.Post("/media/{id}/parts", a.handlePartURLs)
+			r.Post("/media/{id}/complete", a.handleCompleteUpload)
 
 			r.Get("/invites/{code}", a.handleInvitePreview)
 			r.Post("/invites/{code}/join", a.handleJoin)

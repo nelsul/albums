@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -96,16 +97,92 @@ type client struct {
 
 type testApp struct {
 	*App
-	t    *testing.T
-	fake *fakeAccounts
-	h    http.Handler
+	t     *testing.T
+	fake  *fakeAccounts
+	store *fakeStore
+	h     http.Handler
 }
 
 func newTestApp(t *testing.T, handles ...string) *testApp {
 	t.Helper()
 	f := newFakeAccounts(handles...)
-	a := &App{cfg: Config{AllowedOrigins: []string{"https://albums.nelsul.com"}}, db: testDB(t), accounts: f, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	return &testApp{App: a, t: t, fake: f, h: a.routes()}
+	st := newFakeStore()
+	a := &App{cfg: Config{AllowedOrigins: []string{"https://albums.nelsul.com"}}, db: testDB(t), store: st, accounts: f, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	return &testApp{App: a, t: t, fake: f, store: st, h: a.routes()}
+}
+
+// fakeStore stands in for the bucket. A test "uploads" the parts with put before completing.
+type fakeStore struct {
+	mu      sync.Mutex
+	uploads map[string]string // key → upload id
+	parts   map[string]int64  // key → bytes the app sent
+	objects map[string]int64  // key → size
+	removed []string
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{uploads: map[string]string{}, parts: map[string]int64{}, objects: map[string]int64{}}
+}
+
+func (s *fakeStore) NewUpload(_ context.Context, key, _ string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := fmt.Sprintf("up-%d", len(s.uploads)+1)
+	s.uploads[key] = id
+	return id, nil
+}
+
+func (s *fakeStore) PartURL(_ context.Context, key, uploadID string, part int) (string, error) {
+	return fmt.Sprintf("https://bucket.test/%s?partNumber=%d&uploadId=%s", key, part, uploadID), nil
+}
+
+func (s *fakeStore) put(key string, n int64) {
+	s.mu.Lock()
+	s.parts[key] += n
+	s.mu.Unlock()
+}
+
+func (s *fakeStore) Complete(_ context.Context, key, uploadID string, etags []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.uploads[key] != uploadID || s.parts[key] == 0 {
+		return errors.New("no such upload or no parts")
+	}
+	delete(s.uploads, key)
+	s.objects[key] = s.parts[key]
+	return nil
+}
+
+func (s *fakeStore) Abort(_ context.Context, key, _ string) error {
+	s.mu.Lock()
+	delete(s.uploads, key)
+	s.removed = append(s.removed, key)
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *fakeStore) Size(_ context.Context, key string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, ok := s.objects[key]
+	if !ok {
+		return 0, errors.New("no such object")
+	}
+	return n, nil
+}
+
+func (s *fakeStore) GetURL(_ context.Context, key string) (string, error) {
+	return "https://bucket.test/" + key + "?signed", nil
+}
+
+func (s *fakeStore) Remove(_ context.Context, keys []string) error {
+	s.mu.Lock()
+	for _, k := range keys {
+		delete(s.objects, k)
+		s.removed = append(s.removed, k)
+	}
+	s.mu.Unlock()
+	return nil
 }
 
 // as is a client logged in as one of the fake people.

@@ -8,5 +8,9 @@
 cd "$(dirname "$0")/api"
 export DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums
 export ACCOUNTS_INTERNAL_URL=http://127.0.0.1:8093 ACCOUNTS_TOKEN=dev-internal-token
+# SeaweedFS from docker-compose.dev.yml. Phones on the same Wi-Fi reach it at the Mac's address:
+# set S3_ENDPOINT=<mac ip>:8336 so the signed upload URLs point there.
+export S3_ENDPOINT=${S3_ENDPOINT:-127.0.0.1:8336} S3_ACCESS_KEY=albums S3_SECRET_KEY=albums-dev-secret
+export S3_BUCKET=albums S3_USE_SSL=false S3_REGION=us-east-1 S3_CREATE_BUCKET=true
 export ADDR=0.0.0.0:8096
 exec go run .
