@@ -4,7 +4,9 @@ import SwiftUI
 
 @main
 struct AlbumsLiteApp: App {
+	@UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 	@StateObject private var repo = Repo()
+	@StateObject private var uploader = Uploader.shared
 
 	init() {
 		// Photos on disk by their path (signed URLs change daily), up to 300 MB; in memory, Nuke's
@@ -20,6 +22,7 @@ struct AlbumsLiteApp: App {
 		WindowGroup {
 			RootView()
 				.environmentObject(repo)
+				.environmentObject(uploader)
 				.preferredColorScheme(.dark)
 		}
 	}
@@ -40,6 +43,8 @@ struct RootView: View {
 enum Route: Hashable {
 	case album(String)
 	case photo(albumID: String, mediaID: String)
+	case newTrip
+	case uploads(String)
 }
 
 /// Every screen after the welcome one, in one navigation stack with the app's own headers.
@@ -55,6 +60,8 @@ struct MainView: View {
 						switch route {
 						case .album(let id): AlbumView(albumID: id)
 						case .photo(let albumID, let mediaID): PhotoView(albumID: albumID, mediaID: mediaID)
+						case .newTrip: NewTripView()
+						case .uploads(let albumID): UploadsView(albumID: albumID)
 						}
 					}
 					.toolbar(.hidden, for: .navigationBar)

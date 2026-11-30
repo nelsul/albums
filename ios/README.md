@@ -35,6 +35,13 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
   - images are decoded at the size they're shown (`RemoteImage(pixelSize:)`), and the full screen uses the 1600 px display version, never the original;
   - placeholders and backdrops enlarge 24 px pictures instead of blurring live (`.blur` on grid tiles costs every scrolled frame);
   - grids are lazy.
+- **Uploads** (`App/Uploader.swift`):
+  - The photo picker hands over copies in their original encoding (HEIC, MOV), with their EXIF and GPS ("Location is included"), so no photo library permission is asked.
+  - Each original is cut into the API's 16 MiB parts, one file each, and sent by a background `URLSession`. iOS keeps sending with the app suspended or closed. "Complete" goes the same way, and `AppDelegate` hands iOS's wake-ups to the uploader.
+  - A ~480 px JPEG goes first as the album's preview.
+  - The queue is saved in `Application Support/Uploads/jobs.json` and picked up again on launch.
+  - "Só no Wi-Fi" asks iOS to hold the parts until there's Wi-Fi.
+  - Progress redraws at most 4 times a second.
 - **Images** go through Nuke, cached on disk by their path without the query, because signed URLs change daily (`mediaKey`).
 - **Layout:** photos fill as `overlay`s on a base that takes the given size, so a `.fill` image never widens the screen.
 - **The session token** lives only in the Keychain (`TokenStore`, this device only). Never log it.
@@ -43,11 +50,10 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
 
 Done:
 - login (email and code);
-- albums (featured, grid, filters, joining with a code);
-- the album (hero, day tickets, grid, refresh while processing);
+- albums (featured, grid, filters, joining with a code, new trip);
+- the album (hero, day tickets, grid, local tiles with progress while sending, refresh while processing);
+- sending photos and videos in the background (uploads screen, retry, cancel, "Só no Wi-Fi");
 - photos and videos full screen, with captions, likes (double tap too), comments and who liked;
 - deleting.
 
-Next, to match Android:
-- new trip, and sending photos and videos (background `URLSession`, previews);
-- profile, friends, the person card and album members.
+Next, to match Android: profile, friends, the person card and album members.

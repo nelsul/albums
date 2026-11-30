@@ -116,6 +116,42 @@ public enum API {
 	public static func comment(_ mediaID: String, _ body: String) async throws -> Comment { try await send("POST", "/api/media/\(mediaID)/comments", ["body": body]) }
 	public static func deleteComment(_ id: String) async throws { try await call("DELETE", "/api/comments/\(id)") }
 
+	// Uploading (api/API.md "Uploading"): start, part URLs, a preview, then complete.
+
+	public struct Started: Decodable, Sendable {
+		public let media: Media
+		public let partSize: Int64
+		public let partCount: Int
+		enum CodingKeys: String, CodingKey { case media, partSize = "part_size", partCount = "part_count" }
+	}
+
+	public static func startUpload(_ albumID: String, filename: String, contentType: String, size: Int64, takenAt: String?) async throws -> Started {
+		struct In: Encodable { let filename: String; let content_type: String; let size: Int64; let taken_at: String? }
+		return try await send("POST", "/api/albums/\(albumID)/media", In(filename: filename, content_type: contentType, size: size, taken_at: takenAt))
+	}
+
+	/// Signed PUT URLs for parts (numbered from 1), up to 100 per call.
+	public static func partURLs(_ mediaID: String, parts: [Int]) async throws -> [Int: String] {
+		struct Part: Decodable { let number: Int; let url: String }
+		struct Out: Decodable { let parts: [Part] }
+		let out: Out = try await send("POST", "/api/media/\(mediaID)/parts", ["parts": parts])
+		return Dictionary(out.parts.map { ($0.number, $0.url) }, uniquingKeysWith: { a, _ in a })
+	}
+
+	/// The low-res JPEG the album shows while the original travels (up to 512 KB).
+	public static func sendPreview(_ mediaID: String, jpeg: Data) async throws {
+		try await HTTP.send(HTTP.request(base, "PUT", "/api/media/\(mediaID)/preview", body: jpeg, contentType: "image/jpeg"))
+	}
+
+	/// The "complete" request, for a background upload task (its body is a file).
+	public static func completeRequest(_ mediaID: String) -> URLRequest {
+		var r = HTTP.request(base, "POST", "/api/media/\(mediaID)/complete")
+		r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		return r
+	}
+
+	public static func completeBody(etags: [String]) -> Data { HTTP.body(["etags": etags]) }
+
 	public static func forgetSession() async { _ = try? await HTTP.send(HTTP.request(base, "POST", "/api/session/forget", body: Data())) }
 
 	static func clean(_ code: String) -> String {
