@@ -48,7 +48,7 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 ```
 
 - The local account service has test people Ana to Lia (`<handle>@example.test`), each with the fixed session `tok-<handle>`. Ana, Bruno, Carla and Davi are friends.
-- **Media processing** (`api/process.go`) needs libvips and ffmpeg, which are in the Docker image, not on the Mac: locally it runs as the `worker` service of `docker-compose.dev.yml` (rebuild it with `--build worker` after changing `api/`). The real processor's test runs in Docker against sample files: `docker build --target media-test -t albums-media-test . && docker run --rm -v /path/to/samples:/samples:ro albums-media-test`.
+- **Media processing** (`api/process.go`) needs libvips and ffmpeg, which are in the Docker image, not on the Mac: locally it runs as the `worker` service of `docker-compose.dev.yml` (rebuild it with `--build worker` after changing `api/`). It runs two lanes, so a photo never waits behind a video: `PHOTO_WORKERS` (default 2) and `VIDEO_WORKERS` (default 1). The real processor's test runs in Docker against sample files: `docker build --target media-test -t albums-media-test . && docker run --rm -v /path/to/samples:/samples:ro albums-media-test`.
 - **Test with realistic media** (iPhone HEIC, 4K/60 HDR video), and never commit real people's photos or screenshots of them: the repo is public.
 - `accounts.dev.yml` is a copy of the one in nelsul/accounts. Keep it the same.
 - **Never send real emails or run migrations against production from a laptop.**

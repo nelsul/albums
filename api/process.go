@@ -282,13 +282,16 @@ type processJob struct {
 	attempts                                 int
 }
 
-// claimProcessing takes the oldest file that needs processing, leasing it for processLease.
-func (a *App) claimProcessing(ctx context.Context) (*processJob, error) {
+// claimProcessing takes the oldest file of a kind ("photo", "video", or "" for any) that needs
+// processing, leasing it for processLease. FOR UPDATE SKIP LOCKED lets many loops claim at once
+// without ever taking the same file.
+func (a *App) claimProcessing(ctx context.Context, kind string) (*processJob, error) {
 	var j processJob
 	err := a.db.QueryRow(ctx, `UPDATE media SET process_attempts = process_attempts + 1, process_after = now() + $1::interval
 		WHERE id = (SELECT id FROM media WHERE status = 'ready' AND processing = 'pending' AND process_after <= now()
+			AND ($2 = '' OR kind = $2)
 			ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id, album_id, kind, object_key, preview_key, process_attempts`, fmt.Sprintf("%d seconds", int(processLease.Seconds()))).
+		RETURNING id, album_id, kind, object_key, preview_key, process_attempts`, fmt.Sprintf("%d seconds", int(processLease.Seconds())), kind).
 		Scan(&j.id, &j.albumID, &j.kind, &j.objectKey, &j.previewKey, &j.attempts)
 	if isNoRows(err) {
 		return nil, nil
@@ -296,14 +299,27 @@ func (a *App) claimProcessing(ctx context.Context) (*processJob, error) {
 	return &j, err
 }
 
-// processLoop runs until ctx ends, taking one job at a time. wake makes it look again at once (a
-// file just finished uploading).
-func (a *App) processLoop(ctx context.Context) {
-	a.log.Info("media worker started")
+// startWorkers runs the media worker as two lanes, so a photo never waits behind a video: photos
+// are quick and light (they run several at a time), videos are slow and take the CPU (one at a time
+// by default). The sizes come from PHOTO_WORKERS and VIDEO_WORKERS.
+func (a *App) startWorkers(ctx context.Context, photos, videos int) {
+	a.wake = map[string]chan struct{}{"photo": make(chan struct{}, photos), "video": make(chan struct{}, videos)}
+	for i := 0; i < photos; i++ {
+		go a.processLoop(ctx, "photo")
+	}
+	for i := 0; i < videos; i++ {
+		go a.processLoop(ctx, "video")
+	}
+	a.log.Info("media worker started", "photo_workers", photos, "video_workers", videos)
+}
+
+// processLoop runs until ctx ends, taking one file of its kind at a time. wake makes it look again
+// at once (a file just finished uploading).
+func (a *App) processLoop(ctx context.Context, kind string) {
 	for {
-		j, err := a.claimProcessing(ctx)
+		j, err := a.claimProcessing(ctx, kind)
 		if err != nil && ctx.Err() == nil {
-			a.log.Warn("claim processing", "err", err)
+			a.log.Warn("claim processing", "kind", kind, "err", err)
 		}
 		if j != nil {
 			a.processOne(ctx, j)
@@ -312,20 +328,21 @@ func (a *App) processLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-a.wake:
+		case <-a.wake[kind]:
 		case <-time.After(10 * time.Second):
 		}
 	}
 }
 
-// wakeWorker tells the worker there is new work, without waiting.
-func (a *App) wakeWorker() {
-	if a.wake == nil {
-		return
-	}
-	select {
-	case a.wake <- struct{}{}:
-	default:
+// wakeWorker tells the loops of a kind that there is new work, without waiting.
+func (a *App) wakeWorker(kind string) {
+	ch := a.wake[kind]
+	for i := 0; i < cap(ch); i++ {
+		select {
+		case ch <- struct{}{}:
+		default:
+			return
+		}
 	}
 }
 

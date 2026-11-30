@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -46,11 +47,21 @@ type Config struct {
 	// WorkerOnly runs just the media worker, no HTTP (local development: the worker in Docker
 	// next to an API running on the Mac without libvips and ffmpeg).
 	WorkerOnly bool
+	// How many photos and videos the worker processes at once (two lanes, see startWorkers).
+	PhotoWorkers int
+	VideoWorkers int
 }
 
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
+	}
+	return def
+}
+
+func envInt(key string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(key)); err == nil && n >= 1 {
+		return n
 	}
 	return def
 }
@@ -81,6 +92,8 @@ func loadConfig() (Config, error) {
 		S3CreateBucket: env("S3_CREATE_BUCKET", "false") == "true",
 		ProcessMedia:   env("PROCESS_MEDIA", "auto"),
 		WorkerOnly:     env("WORKER_ONLY", "false") == "true",
+		PhotoWorkers:   envInt("PHOTO_WORKERS", 2),
+		VideoWorkers:   envInt("VIDEO_WORKERS", 1),
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")
@@ -99,7 +112,7 @@ type App struct {
 	db       *pgxpool.Pool
 	store    Store
 	proc     Processor
-	wake     chan struct{}
+	wake     map[string]chan struct{} // per media kind: wakes the worker's loops
 	accounts Accounts
 	links    linked
 	log      *slog.Logger
@@ -138,8 +151,8 @@ func run(log *slog.Logger) error {
 	app := &App{cfg: cfg, db: db, store: store, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), log: log}
 	process := cfg.ProcessMedia == "on" || cfg.WorkerOnly || (cfg.ProcessMedia == "auto" && mediaToolsAvailable())
 	if process {
-		app.proc, app.wake = toolProcessor{}, make(chan struct{}, 1)
-		go app.processLoop(ctx)
+		app.proc = toolProcessor{}
+		app.startWorkers(ctx, cfg.PhotoWorkers, cfg.VideoWorkers)
 	} else {
 		log.Info("media worker off: photos and videos wait, unprocessed, until a worker runs (see docker-compose.dev.yml)")
 	}

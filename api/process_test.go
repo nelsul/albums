@@ -15,7 +15,7 @@ import (
 func drain(t *testing.T, ta *testApp) {
 	t.Helper()
 	for {
-		j, err := ta.claimProcessing(context.Background())
+		j, err := ta.claimProcessing(context.Background(), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +94,7 @@ func TestProcessingRetriesThenFails(t *testing.T) {
 	if _, err := ta.db.Exec(ctx, `UPDATE media SET process_after = now()`); err != nil {
 		t.Fatal(err)
 	}
-	if j, _ := ta.claimProcessing(ctx); j != nil {
+	if j, _ := ta.claimProcessing(ctx, ""); j != nil {
 		t.Fatal("a failed file was claimed again")
 	}
 }
@@ -199,4 +199,46 @@ func TestCaptureTimes(t *testing.T) {
 	if v := p.taken(); v == nil || v.UTC().Format(time.RFC3339) != "2026-11-15T23:50:17Z" {
 		t.Fatalf("video: %v", v)
 	}
+}
+
+// A photo must not wait behind a slow video: they run in separate lanes.
+func TestPhotosDontWaitForVideos(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno")
+	album := newSharedAlbum(t, ta)
+	gate := make(chan struct{})
+	ta.proc.(*fakeProcessor).videoGate = gate
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ta.startWorkers(ctx, 2, 1)
+
+	var st startAnswer
+	ta.as("bruno").do("POST", album+"/media", map[string]any{"filename": "VID.MOV", "content_type": "video/quicktime", "size": 9000}, &st)
+	ta.store.put(st.Media.objectKeyFromStore(ta), 9000)
+	ta.as("bruno").do("POST", "/api/media/"+st.Media.ID+"/complete", map[string]any{"etags": []string{"e"}}, nil)
+	photos := []Media{upload(t, ta, "bruno", album, 100, nil), upload(t, ta, "bruno", album, 200, nil), upload(t, ta, "bruno", album, 300, nil)}
+
+	state := func(id string) string {
+		var s string
+		if err := ta.db.QueryRow(context.Background(), `SELECT processing FROM media WHERE id = $1`, id).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	waitFor := func(id string) {
+		deadline := time.Now().Add(5 * time.Second)
+		for state(id) != "done" {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s still %s", id, state(id))
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	for _, p := range photos {
+		waitFor(p.ID)
+	}
+	if s := state(st.Media.ID); s != "pending" {
+		t.Fatalf("video should still be processing, is %s", s)
+	}
+	close(gate)
+	waitFor(st.Media.ID)
 }

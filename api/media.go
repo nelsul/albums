@@ -319,7 +319,7 @@ func (a *App) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	md.Status, md.uploadID = "ready", ""
-	a.wakeWorker()
+	a.wakeWorker(md.Kind)
 	if err := a.withURL(ctx, md); err != nil {
 		a.serverError(w, r, err)
 		return

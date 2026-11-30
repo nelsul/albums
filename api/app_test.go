@@ -216,6 +216,8 @@ type fakeProcessor struct {
 	mu    sync.Mutex
 	fail  bool
 	calls int
+	// videoGate, when set, holds every video until it is closed (a slow video).
+	videoGate chan struct{}
 }
 
 func (p *fakeProcessor) make(dir string, names ...string) (map[string]string, error) {
@@ -245,7 +247,14 @@ func (p *fakeProcessor) Photo(_ context.Context, _, dir string) (Derived, error)
 	return Derived{Thumb: f["thumb.webp"], Display: f["display.webp"], Placeholder: "data:image/jpeg;base64,AAA=", Width: 1200, Height: 1600}, nil
 }
 
-func (p *fakeProcessor) Video(_ context.Context, _, dir string) (Derived, error) {
+func (p *fakeProcessor) Video(ctx context.Context, _, dir string) (Derived, error) {
+	if p.videoGate != nil {
+		select {
+		case <-p.videoGate:
+		case <-ctx.Done():
+			return Derived{}, ctx.Err()
+		}
+	}
 	f, err := p.make(dir, "thumb.webp", "poster.webp", "video.mp4")
 	if err != nil {
 		return Derived{}, err
