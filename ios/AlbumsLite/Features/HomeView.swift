@@ -12,7 +12,6 @@ struct HomeView: View {
 	@State private var filter: AlbumKind?
 	@State private var error: String?
 	@State private var joining = false
-	@State private var menu = false
 
 	var body: some View {
 		let shown = (repo.albums ?? []).filter { filter == nil || $0.albumKind == filter }
@@ -66,9 +65,8 @@ struct HomeView: View {
 			JoinSheet { id in joining = false; repo.path.append(.album(id)) }
 				.presentationDetents([.height(360)])
 		}
-		.confirmationDialog("Sua conta", isPresented: $menu) {
-			Button("Sair", role: .destructive) { Task { await repo.signOut() } }
-		}
+		// Friend requests waiting show as a dot on my avatar. The account service being slow mustn't hold the albums.
+		.task { try? await repo.loadPeople() }
 	}
 
 	private func load() async {
@@ -80,13 +78,18 @@ struct HomeView: View {
 			Text("Álbuns").font(.system(size: 28, weight: .heavy)).foregroundStyle(AppColors.text)
 			Spacer()
 			GlassIconButton(systemName: "plus", label: "Nova viagem") { repo.path.append(.newTrip) }
-			Button { menu = true } label: {
+			Button { repo.path.append(.profile) } label: {
 				Avatar(name: repo.me?.name ?? "", id: repo.me?.id ?? "", url: repo.me?.avatarURL ?? "", size: 40)
 					.overlay(Circle().stroke(Color(argb: 0x8CFFFFFF), lineWidth: 2).frame(width: 44, height: 44))
 					.frame(width: 44, height: 44)
+					.overlay(alignment: .topTrailing) {
+						if !repo.requests.incoming.isEmpty {
+							Circle().fill(AppColors.error).frame(width: 10, height: 10).padding(2).background(AppColors.bg, in: Circle())
+						}
+					}
 			}
 			.buttonStyle(.plain)
-			.accessibilityLabel("Perfil")
+			.accessibilityLabel(repo.requests.incoming.isEmpty ? "Perfil e amigos" : "Perfil e amigos, pedidos de amizade esperando")
 		}
 		.padding(.horizontal, 16).padding(.top, 6)
 	}

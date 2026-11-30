@@ -17,6 +17,7 @@ struct PhotoView: View {
 	@State private var playing: URL?
 	@State private var pop = false
 	@State private var captionOpen = false
+	@State private var person: Person?
 
 	var body: some View {
 		let items = repo.feeds[albumID] ?? []
@@ -58,6 +59,7 @@ struct PhotoView: View {
 		.sheet(item: Binding(get: { likesFor.map(Sheet.init) }, set: { likesFor = $0?.id })) { s in
 			LikesSheet(mediaID: s.id, palette: p).presentationDetents([.medium])
 		}
+		.personSheet($person) { repo.path.append(.profile) }
 		.fullScreenCover(item: Binding(get: { playing.map(Sheet.init) }, set: { playing = $0.flatMap { URL(string: $0.id) } })) { s in
 			VideoScreen(url: URL(string: s.id)!)
 		}
@@ -104,11 +106,18 @@ struct PhotoView: View {
 		let day = Trips.dayNumber(Day(album?.startsOn), Day(album?.endsOn ?? album?.startsOn), moment: m.moment)
 		return VStack(alignment: .leading, spacing: 0) {
 			HStack(spacing: 10) {
-				Avatar(name: m.uploader.name, id: m.uploader.id, url: m.uploader.avatarURL, size: 40)
-				VStack(alignment: .leading, spacing: 1) {
-					Text(m.uploader.name.isEmpty ? "Alguém" : m.uploader.name).font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
-					Text(Labels.moment(m.moment)).font(Type.small).foregroundStyle(TripColors.soft)
+				Button { person = m.uploader } label: {
+					HStack(spacing: 10) {
+						Avatar(name: m.uploader.name, id: m.uploader.id, url: m.uploader.avatarURL, size: 40)
+						VStack(alignment: .leading, spacing: 1) {
+							Text(m.uploader.name.isEmpty ? "Alguém" : m.uploader.name).font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
+							Text(Labels.moment(m.moment)).font(Type.small).foregroundStyle(TripColors.soft)
+						}
+					}
+					.contentShape(Rectangle())
 				}
+				.buttonStyle(.plain)
+				.accessibilityLabel("Ver \(m.uploader.name)")
 				Spacer()
 				if let day { Sticker(text: "Dia \(day)", color: Stickers.peach, rotation: 3) }
 			}
