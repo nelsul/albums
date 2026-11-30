@@ -1,0 +1,95 @@
+name: Deploy
+
+# Every merge into main that touches the API deploys it to albums.nelsul.com.
+# Secrets live in the "production" environment, which only protected branches (main) can use,
+# so workflows from pull requests and forks never see them.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "api/**"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://albums.nelsul.com/api/health
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write .env from secrets
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          ACCOUNTS_TOKEN: ${{ secrets.ACCOUNTS_TOKEN }}
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+        run: |
+          umask 077
+          for v in POSTGRES_PASSWORD ACCOUNTS_TOKEN S3_ENDPOINT S3_ACCESS_KEY S3_SECRET_KEY S3_BUCKET; do
+            [ -n "${!v}" ] || { echo "::error::secret $v is empty"; exit 1; }
+          done
+          {
+            printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD"
+            printf 'ACCOUNTS_TOKEN=%s\n' "$ACCOUNTS_TOKEN"
+            printf 'S3_ENDPOINT=%s\n' "$S3_ENDPOINT"
+            printf 'S3_ACCESS_KEY=%s\n' "$S3_ACCESS_KEY"
+            printf 'S3_SECRET_KEY=%s\n' "$S3_SECRET_KEY"
+            printf 'S3_BUCKET=%s\n' "$S3_BUCKET"
+          } > .env
+
+      - name: Set up SSH (pinned host key)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The deploy key is locked on the server to one script (~/bin/deploy-albums) that
+      # unpacks this bundle into ~/apps/albums and runs `docker compose up -d --build`.
+      - name: Ship and rebuild on the VPS
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          tar -czf - .env Dockerfile docker-compose.yml api \
+          | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 "claude@${DEPLOY_HOST}"
+
+      # Health alone proves the API started; the 401 proves it is the Albums API with its
+      # routes and its link to the account service.
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS https://albums.nelsul.com/api/health | grep -q '"ok"' \
+              && curl -sS https://albums.nelsul.com/api/albums | grep -q 'Entre para continuar'; then
+              echo "albums.nelsul.com is up"; exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::API did not come back after deploy"; exit 1
+
+      - name: Remove secrets from the runner
+        if: always()
+        run: rm -f .env ~/.ssh/deploy_key
