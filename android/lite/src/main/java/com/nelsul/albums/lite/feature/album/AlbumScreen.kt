@@ -65,13 +65,17 @@ import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.Media
 import com.nelsul.albums.core.Trips
 import com.nelsul.albums.core.upload.MediaReader
+import com.nelsul.albums.core.upload.UploadJob
 import com.nelsul.albums.core.upload.Uploads
+import androidx.compose.material3.CircularProgressIndicator
+import com.nelsul.albums.core.upload.LocalThumbs
+import androidx.compose.ui.graphics.asImageBitmap
+import com.nelsul.albums.lite.ui.ProgressiveImage
 import com.nelsul.albums.lite.Repo
 import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Cover
 import com.nelsul.albums.lite.ui.Glass
 import com.nelsul.albums.lite.ui.Icons
-import com.nelsul.albums.lite.ui.MediaImage
 import com.nelsul.albums.lite.ui.Sticker
 import com.nelsul.albums.lite.ui.Stickers
 import com.nelsul.albums.lite.ui.TactileButton
@@ -144,9 +148,25 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	val end = Trips.parse(album.endsOn ?: album.startsOn)
 	val days = Trips.days(start, end)
 	var selected by rememberSaveable(albumId) { mutableStateOf(Trips.today(start, end)) }
-	val items = feed.orEmpty().filter { selected == null || Trips.dayNumber(start, end, it.moment) == selected }
+	val sentBytes by Uploads.sent.collectAsState()
+	val inDay = { moment: String? -> selected == null || Trips.dayNumber(start, end, moment) == selected }
+	val feedById = feed.orEmpty().associateBy { it.id }
+	// This phone's own files on their way show from the local picture until the album has them sharp:
+	// while uploading, and after, until the server's versions are ready.
+	val mine = jobs.filter { j -> j.albumId == albumId && (j.state != UploadJob.State.Done || feedById[j.mediaId]?.isPending != false) }
+		.filter { inDay(it.takenAt) }
+	val localIds = mine.mapNotNull { it.mediaId }.toSet()
+	val items = feed.orEmpty().filter { inDay(it.moment) && it.id !in localIds }
 	val sending = jobs.count { it.albumId == albumId && it.active }
-	val failed = jobs.count { it.albumId == albumId && it.state == com.nelsul.albums.core.upload.UploadJob.State.Failed }
+	val failed = jobs.count { it.albumId == albumId && it.state == UploadJob.State.Failed }
+	// Files on their way or being processed sharpen by themselves: look again every few seconds.
+	val waiting = feed.orEmpty().any { it.isPending && it.processing != "failed" } || sending > 0
+	LaunchedEffect(albumId, waiting) {
+		while (waiting) {
+			kotlinx.coroutines.delay(4000)
+			runCatching { Repo.loadFeed(albumId) }
+		}
+	}
 
 	Box(Modifier.fillMaxSize().background(p.bg)) {
 		LazyVerticalGrid(
@@ -161,12 +181,14 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			item(span = { GridItemSpan(maxLineSpan) }) {
 				Row(Modifier.padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
 					Text(selected?.let { "Dia $it" } ?: "Todas as fotos", style = Type.heading.copy(fontWeight = FontWeight.ExtraBold), color = p.text, modifier = Modifier.weight(1f))
-					Text(if (feed == null) "" else "${items.size} ${if (items.size == 1) "item" else "itens"}", style = Type.small, color = p.muted)
+					val n = items.size + mine.size
+					Text(if (feed == null) "" else "$n ${if (n == 1) "item" else "itens"}", style = Type.small, color = p.muted)
 				}
 			}
 			item { AddTile(p, addPhotos) }
+			items(mine, key = { "local-" + it.id }) { j -> LocalTile(j, sentBytes[j.id], onClick = onUploads) }
 			items(items, key = { it.id }) { m -> Tile(m, onClick = { onPhoto(m.id) }) }
-			if (feed != null && items.isEmpty()) item(span = { GridItemSpan(2) }) {
+			if (feed != null && items.isEmpty() && mine.isEmpty()) item(span = { GridItemSpan(2) }) {
 				Text(if (selected != null) "Nenhuma foto deste dia ainda." else "Nenhuma foto ainda. Toque em Foto para enviar as suas.",
 					style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted, modifier = Modifier.padding(8.dp))
 			}
@@ -279,11 +301,49 @@ private fun AddTile(p: AlbumPalette, onClick: () -> Unit) {
 @Composable
 private fun Tile(m: Media, onClick: () -> Unit) {
 	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(TripColors.surface).clickable(role = Role.Image, onClickLabel = "Abrir", onClick = onClick)) {
-		if (m.isVideo) {
-			Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF26445C), Color(0xFF14202C)))))
-			Icon(Icons.play, "Vídeo", Modifier.align(Alignment.Center).size(28.dp), tint = Color.White)
-		} else MediaImage(m.url, Modifier.fillMaxSize(), sizePx = 240, description = "Foto de ${m.uploader.name}")
+		if (m.isVideo) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF26445C), Color(0xFF14202C)))))
+		ProgressiveImage(m, full = false, Modifier.fillMaxSize())
+		if (m.isVideo) Row(
+			Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x8C000000)).padding(horizontal = 5.dp, vertical = 2.dp),
+			verticalAlignment = Alignment.CenterVertically,
+		) {
+			Icon(Icons.play, "Vídeo", Modifier.size(10.dp), tint = Color.White)
+			m.durationS?.let { Text(duration(it), style = Type.small.copy(fontSize = 11.sp), color = Color.White, modifier = Modifier.padding(start = 3.dp)) }
+		}
 	}
+}
+
+/** A file still on this phone, on its way: the local picture, dimmed, with the progress around it. */
+@Composable
+private fun LocalTile(job: UploadJob, sent: Long?, onClick: () -> Unit) {
+	val failed = job.state == UploadJob.State.Failed
+	val progress = when (job.state) {
+		UploadJob.State.Done, UploadJob.State.Finishing -> 1f
+		else -> ((sent ?: (job.etags.size * job.partSize)).toFloat() / job.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+	}
+	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(TripColors.surface).clickable(role = Role.Button, onClickLabel = "Ver envio", onClick = onClick)) {
+		val ctx = LocalContext.current
+		val thumb by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, job.sourceUri) {
+			value = withContext(Dispatchers.IO) { LocalThumbs.load(ctx, android.net.Uri.parse(job.sourceUri), job.isVideo, 240) }?.asImageBitmap()
+		}
+		thumb?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+		// A video this phone can't decode a frame of (some HDR HEVC): a stand-in until the server's poster.
+		if (thumb == null && job.isVideo) {
+			Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF26445C), Color(0xFF14202C)))))
+			Icon(Icons.play, "Vídeo", Modifier.align(Alignment.TopEnd).padding(8.dp).size(14.dp), tint = Color.White)
+		}
+		Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+		if (failed) Icon(Icons.retry, "Falhou", Modifier.align(Alignment.Center).size(26.dp), tint = Color(0xFFFFB38A))
+		else CircularProgressIndicator(
+			progress = { progress }, modifier = Modifier.align(Alignment.Center).size(30.dp),
+			color = Color.White, trackColor = Color(0x40FFFFFF), strokeWidth = 3.dp,
+		)
+	}
+}
+
+private fun duration(seconds: Double): String {
+	val s = seconds.toInt()
+	return "%d:%02d".format(s / 60, s % 60)
 }
 
 /** Lets the cover run under the grid's side padding, edge to edge. */

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"strconv"
@@ -29,8 +30,37 @@ type Media struct {
 	// cache by the path without the query, which never changes. Only for ready media.
 	URL string `json:"url,omitempty"`
 
-	objectKey string
-	uploadID  string
+	// The optimized versions (process.go). processing: pending, done or failed. Until done, show
+	// PreviewURL (the uploader's phone sends it first) over Placeholder, a tiny blurred data: URI.
+	Processing  string   `json:"processing"`
+	Width       *int     `json:"width"`
+	Height      *int     `json:"height"`
+	DurationS   *float64 `json:"duration_s"`
+	Placeholder string   `json:"placeholder"`
+	ThumbURL    string   `json:"thumb_url,omitempty"`
+	DisplayURL  string   `json:"display_url,omitempty"`
+	PosterURL   string   `json:"poster_url,omitempty"`
+	VideoURL    string   `json:"video_url,omitempty"`
+	PreviewURL  string   `json:"preview_url,omitempty"`
+
+	objectKey  string
+	uploadID   string
+	previewKey string
+	thumbKey   string
+	displayKey string
+	posterKey  string
+	videoKey   string
+}
+
+// keys is every object of a media item: the original and its versions.
+func (md Media) keys() []string {
+	var out []string
+	for _, k := range []string{md.objectKey, md.previewKey, md.thumbKey, md.displayKey, md.posterKey, md.videoKey} {
+		if k != "" {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // mediaTypes are the files the apps may upload, with their kind and file extension.
@@ -60,23 +90,49 @@ const (
 func partCount(size int64) int { return int((size + partSize - 1) / partSize) }
 
 const mediaCols = `m.id, m.album_id, m.kind, m.content_type, m.size_bytes, m.original_name, m.taken_at, m.status,
-	u.id, u.name, u.handle, u.avatar_url, m.created_at, m.object_key, m.upload_id`
+	u.id, u.name, u.handle, u.avatar_url, m.created_at, m.object_key, m.upload_id,
+	m.processing, m.width, m.height, m.duration_s, m.placeholder, m.preview_key, m.thumb_key, m.display_key, m.poster_key, m.video_key`
 
 func scanMedia(row pgx.Row) (Media, error) {
 	var md Media
 	err := row.Scan(&md.ID, &md.AlbumID, &md.Kind, &md.ContentType, &md.SizeBytes, &md.OriginalName, &md.TakenAt, &md.Status,
-		&md.Uploader.ID, &md.Uploader.Name, &md.Uploader.Handle, &md.Uploader.AvatarURL, &md.CreatedAt, &md.objectKey, &md.uploadID)
+		&md.Uploader.ID, &md.Uploader.Name, &md.Uploader.Handle, &md.Uploader.AvatarURL, &md.CreatedAt, &md.objectKey, &md.uploadID,
+		&md.Processing, &md.Width, &md.Height, &md.DurationS, &md.Placeholder, &md.previewKey, &md.thumbKey, &md.displayKey, &md.posterKey, &md.videoKey)
 	return md, err
 }
 
-// withURL signs the read URL of ready media.
+// withURL signs the read URLs: the original once it's complete, and every version that exists.
 func (a *App) withURL(ctx context.Context, md *Media) error {
-	if md.Status != "ready" {
-		return nil
+	sign := func(key string, dst *string) error {
+		if key == "" {
+			return nil
+		}
+		u, err := a.store.GetURL(ctx, key)
+		*dst = u
+		return err
 	}
-	u, err := a.store.GetURL(ctx, md.objectKey)
-	md.URL = u
-	return err
+	if md.Status == "ready" {
+		if err := sign(md.objectKey, &md.URL); err != nil {
+			return err
+		}
+	}
+	for _, s := range []struct {
+		key string
+		dst *string
+	}{{md.thumbKey, &md.ThumbURL}, {md.displayKey, &md.DisplayURL}, {md.posterKey, &md.PosterURL}, {md.videoKey, &md.VideoURL}, {md.previewKey, &md.PreviewURL}} {
+		if err := sign(s.key, s.dst); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moment is when it happened: when taken, else when sent. The feed is sorted by it.
+func (md Media) moment() time.Time {
+	if md.TakenAt != nil {
+		return *md.TakenAt
+	}
+	return md.CreatedAt
 }
 
 // memberMedia loads the media in the URL when the current person is in its album, or
@@ -263,6 +319,7 @@ func (a *App) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	md.Status, md.uploadID = "ready", ""
+	a.wakeWorker()
 	if err := a.withURL(ctx, md); err != nil {
 		a.serverError(w, r, err)
 		return
@@ -275,7 +332,7 @@ func (a *App) handleGetMedia(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if md.Status != "ready" && md.Uploader.ID != currentUser(r.Context()) {
+	if md.Status != "ready" && md.previewKey == "" && md.Uploader.ID != currentUser(r.Context()) {
 		writeError(w, 404, "Foto ou vídeo não encontrado.")
 		return
 	}
@@ -315,9 +372,12 @@ func (a *App) removeObjects(ctx context.Context, items []Media) {
 			if err := a.store.Abort(ctx, md.objectKey, md.uploadID); err != nil {
 				a.log.Warn("abort upload", "key", md.objectKey, "err", err)
 			}
+			if md.previewKey != "" {
+				keys = append(keys, md.previewKey)
+			}
 			continue
 		}
-		keys = append(keys, md.objectKey)
+		keys = append(keys, md.keys()...)
 	}
 	if len(keys) > 0 {
 		if err := a.store.Remove(ctx, keys); err != nil {
@@ -352,9 +412,11 @@ func (a *App) handleListMedia(w http.ResponseWriter, r *http.Request) {
 		beforeT, beforeID = t, id
 	}
 	ctx := r.Context()
-	rows, err := a.db.Query(ctx, `SELECT `+mediaCols+`, coalesce(m.taken_at, m.created_at)
+	// Ready files, and files still uploading whose phone already sent a low-res preview: everyone
+	// sees the photo at once, sharpening as the original and its versions arrive.
+	rows, err := a.db.Query(ctx, `SELECT `+mediaCols+`
 		FROM media m JOIN users u ON u.id = m.uploader_id
-		WHERE m.album_id = $1 AND m.status = 'ready'
+		WHERE m.album_id = $1 AND (m.status = 'ready' OR m.preview_key <> '')
 			AND (coalesce(m.taken_at, m.created_at), m.id) < ($2, $3::uuid)
 		ORDER BY coalesce(m.taken_at, m.created_at) DESC, m.id DESC
 		LIMIT $4`, al.ID, beforeT, beforeID, limit+1)
@@ -363,18 +425,14 @@ func (a *App) handleListMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := []Media{}
-	var moments []time.Time
 	for rows.Next() {
-		var md Media
-		var moment time.Time
-		if err := rows.Scan(&md.ID, &md.AlbumID, &md.Kind, &md.ContentType, &md.SizeBytes, &md.OriginalName, &md.TakenAt, &md.Status,
-			&md.Uploader.ID, &md.Uploader.Name, &md.Uploader.Handle, &md.Uploader.AvatarURL, &md.CreatedAt, &md.objectKey, &md.uploadID, &moment); err != nil {
+		md, err := scanMedia(rows)
+		if err != nil {
 			rows.Close()
 			a.serverError(w, r, err)
 			return
 		}
 		items = append(items, md)
-		moments = append(moments, moment)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -383,8 +441,8 @@ func (a *App) handleListMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	var next *string
 	if len(items) > limit {
-		items, moments = items[:limit], moments[:limit]
-		c := formatCursor(moments[limit-1], items[limit-1].ID)
+		items = items[:limit]
+		c := formatCursor(items[limit-1].moment(), items[limit-1].ID)
 		next = &c
 	}
 	for i := range items {
@@ -412,7 +470,7 @@ func parseCursor(s string) (time.Time, string, bool) {
 
 // albumMedia lists every media row of an album, for removing its files.
 func (a *App) albumMedia(ctx context.Context, albumID string) ([]Media, error) {
-	rows, err := a.db.Query(ctx, `SELECT object_key, upload_id FROM media WHERE album_id = $1`, albumID)
+	rows, err := a.db.Query(ctx, `SELECT object_key, upload_id, preview_key, thumb_key, display_key, poster_key, video_key FROM media WHERE album_id = $1`, albumID)
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +478,7 @@ func (a *App) albumMedia(ctx context.Context, albumID string) ([]Media, error) {
 	var out []Media
 	for rows.Next() {
 		var md Media
-		if err := rows.Scan(&md.objectKey, &md.uploadID); err != nil {
+		if err := rows.Scan(&md.objectKey, &md.uploadID, &md.previewKey, &md.thumbKey, &md.displayKey, &md.posterKey, &md.videoKey); err != nil {
 			return nil, err
 		}
 		out = append(out, md)
@@ -448,14 +506,14 @@ func (a *App) cleanStaleUploads(ctx context.Context) {
 
 func (a *App) cleanStaleUploadsOnce(ctx context.Context) error {
 	rows, err := a.db.Query(ctx, `DELETE FROM media WHERE status = 'uploading' AND created_at < now() - $1::interval
-		RETURNING object_key, upload_id`, fmt.Sprintf("%d seconds", int(staleUploadAge.Seconds())))
+		RETURNING object_key, upload_id, preview_key`, fmt.Sprintf("%d seconds", int(staleUploadAge.Seconds())))
 	if err != nil {
 		return err
 	}
 	var stale []Media
 	for rows.Next() {
 		var md Media
-		if err := rows.Scan(&md.objectKey, &md.uploadID); err != nil {
+		if err := rows.Scan(&md.objectKey, &md.uploadID, &md.previewKey); err != nil {
 			rows.Close()
 			return err
 		}
@@ -467,4 +525,46 @@ func (a *App) cleanStaleUploadsOnce(ctx context.Context) error {
 	}
 	a.removeObjects(ctx, stale)
 	return nil
+}
+
+const maxPreviewBytes = 512 << 10
+
+// handleUploadPreview takes the low-res picture the uploader's phone makes before sending the original
+// (a JPEG or WebP, up to 512 KB). The album shows it to everyone until the optimized versions are ready.
+func (a *App) handleUploadPreview(w http.ResponseWriter, r *http.Request) {
+	md, _, ok := a.memberMedia(w, r)
+	if !ok {
+		return
+	}
+	if md.Uploader.ID != currentUser(r.Context()) {
+		writeError(w, 403, "Só quem está enviando pode fazer isso.")
+		return
+	}
+	ctype := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
+	ext := map[string]string{"image/jpeg": "jpg", "image/webp": "webp"}[ctype]
+	if ext == "" {
+		writeError(w, 400, "A prévia deve ser JPEG ou WEBP.")
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPreviewBytes+1))
+	if err != nil || len(data) == 0 || len(data) > maxPreviewBytes {
+		writeError(w, 400, "A prévia pode ter até 512 KB.")
+		return
+	}
+	if md.Processing == "done" {
+		// The real versions already exist: nothing to do.
+		w.WriteHeader(204)
+		return
+	}
+	ctx := r.Context()
+	key := derivedBase(md.AlbumID, md.ID) + "preview." + ext
+	if err := a.store.PutBytes(ctx, key, data, ctype); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	if _, err := a.db.Exec(ctx, `UPDATE media SET preview_key = $2 WHERE id = $1 AND processing <> 'done'`, md.ID, key); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	w.WriteHeader(204)
 }

@@ -47,7 +47,7 @@ import com.nelsul.albums.lite.formatMoment
 import com.nelsul.albums.lite.ui.Avatar
 import com.nelsul.albums.lite.ui.Glass
 import com.nelsul.albums.lite.ui.Icons
-import com.nelsul.albums.lite.ui.MediaImage
+import com.nelsul.albums.lite.ui.ProgressiveImage
 import com.nelsul.albums.lite.ui.Sticker
 import com.nelsul.albums.lite.ui.Stickers
 import com.nelsul.albums.lite.ui.TripColors
@@ -84,12 +84,15 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit) {
 		HorizontalPager(pager, Modifier.fillMaxSize(), key = { items[it].id }) { i ->
 			val m = items[i]
 			Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-				if (m.isVideo) {
-					// Lite plays videos in the phone's own player (no player library, a smaller app).
+				// Low-res first, sharp on top: the placeholder, the quick version, then the display version.
+				ProgressiveImage(m, full = true, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+				if (m.isVideo && m.playUrl.isNotEmpty()) {
+					// Lite plays videos in the phone's own player (no player library, a smaller app), from the
+					// light 720p version when it's ready.
 					Glass(Modifier.size(84.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Assistir") {
-						runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(m.url), m.contentType.ifEmpty { "video/*" })) }
+						runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(m.playUrl), if (m.videoUrl.isNotEmpty()) "video/mp4" else m.contentType.ifEmpty { "video/*" })) }
 					}, CircleShape) { Icon(Icons.play, "Assistir", Modifier.align(Alignment.Center).size(34.dp), tint = Color.White) }
-				} else MediaImage(m.url, Modifier.fillMaxSize(), sizePx = 1440, contentScale = ContentScale.Fit, description = "Foto de ${m.uploader.name}")
+				}
 			}
 		}
 

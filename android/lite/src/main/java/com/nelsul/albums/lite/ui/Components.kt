@@ -20,11 +20,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -161,5 +163,36 @@ fun Backdrop(kind: AlbumKind, url: String?, modifier: Modifier = Modifier, scrim
 		Box(Modifier.fillMaxSize().background(kindBrush(kind)))
 		if (!url.isNullOrEmpty()) MediaImage(url, Modifier.fillMaxSize(), sizePx = 24)
 		Box(Modifier.fillMaxSize().background(scrim))
+	}
+}
+
+/** The ~24 px placeholder from the API (a data: URI), stretched smoothly; blurred where Android can (12+). */
+@Composable
+fun Placeholder(dataUri: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+	val bitmap = androidx.compose.runtime.remember(dataUri) {
+		runCatching {
+			val bytes = android.util.Base64.decode(dataUri.substringAfter("base64,"), android.util.Base64.DEFAULT)
+			android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+		}.getOrNull()
+	} ?: return
+	val blur = if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(14.dp) else Modifier
+	androidx.compose.foundation.Image(bitmap, null, modifier.then(blur), contentScale = contentScale, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+}
+
+/**
+ * A photo the way Apple Photos shows it: the tiny placeholder at once, then the quick version (thumbnail
+ * or the uploader's preview), then — full screen — the sharp one on top as soon as it arrives. Layers
+ * that don't exist yet are skipped, so a file still uploading or being processed just looks low-res.
+ */
+@Composable
+fun ProgressiveImage(m: com.nelsul.albums.core.Media, full: Boolean, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+	Box(modifier) {
+		if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize(), contentScale)
+		val quick = if (full) m.quickUrl else m.gridUrl
+		if (quick.isNotEmpty()) MediaImage(quick, Modifier.fillMaxSize(), sizePx = if (full) 480 else 240, contentScale = contentScale)
+		if (full) {
+			val best = m.fullUrl
+			if (best.isNotEmpty() && best != quick) MediaImage(best, Modifier.fillMaxSize(), sizePx = 1600, contentScale = contentScale, description = "Foto de ${m.uploader.name}")
+		}
 	}
 }

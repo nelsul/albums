@@ -40,7 +40,7 @@ People, login, profiles and friends live in the shared account service ([nelsul/
 ### Test locally first
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d          # Albums Postgres on :5437, SeaweedFS S3 on :8336
+docker compose -f docker-compose.dev.yml up -d --build  # Postgres :5437, SeaweedFS S3 :8336, and the media worker
 docker compose -f accounts.dev.yml up -d --build        # account service on :8092 (internal :8093)
 ./dev.sh                                                # API on :8096
 curl -H 'Authorization: Bearer tok-ana' http://localhost:8096/api/albums
@@ -48,6 +48,8 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 ```
 
 - The local account service has test people Ana to Lia (`<handle>@example.test`), each with the fixed session `tok-<handle>`. Ana, Bruno, Carla and Davi are friends.
+- **Media processing** (`api/process.go`) needs libvips and ffmpeg, which are in the Docker image, not on the Mac: locally it runs as the `worker` service of `docker-compose.dev.yml` (rebuild it with `--build worker` after changing `api/`). The real processor's test runs in Docker against sample files: `docker build --target media-test -t albums-media-test . && docker run --rm -v /path/to/samples:/samples:ro albums-media-test`.
+- **Test with realistic media** (iPhone HEIC, 4K/60 HDR video), and never commit real people's photos or screenshots of them: the repo is public.
 - `accounts.dev.yml` is a copy of the one in nelsul/accounts. Keep it the same.
 - **Never send real emails or run migrations against production from a laptop.**
 

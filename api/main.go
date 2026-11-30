@@ -40,6 +40,12 @@ type Config struct {
 	S3UseSSL       bool
 	S3Region       string
 	S3CreateBucket bool
+	// ProcessMedia runs the media worker in this process: "auto" (when libvips and ffmpeg are
+	// installed, as in the Docker image), "on" or "off".
+	ProcessMedia string
+	// WorkerOnly runs just the media worker, no HTTP (local development: the worker in Docker
+	// next to an API running on the Mac without libvips and ffmpeg).
+	WorkerOnly bool
 }
 
 func env(key, def string) string {
@@ -73,11 +79,13 @@ func loadConfig() (Config, error) {
 		S3UseSSL:       env("S3_USE_SSL", "true") == "true",
 		S3Region:       env("S3_REGION", "auto"),
 		S3CreateBucket: env("S3_CREATE_BUCKET", "false") == "true",
+		ProcessMedia:   env("PROCESS_MEDIA", "auto"),
+		WorkerOnly:     env("WORKER_ONLY", "false") == "true",
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")
 	}
-	if c.AccountsURL == "" || c.AccountsToken == "" {
+	if (c.AccountsURL == "" || c.AccountsToken == "") && !c.WorkerOnly {
 		return c, errors.New("ACCOUNTS_INTERNAL_URL and ACCOUNTS_TOKEN are required")
 	}
 	if c.S3Endpoint == "" || c.S3AccessKey == "" || c.S3SecretKey == "" {
@@ -90,6 +98,8 @@ type App struct {
 	cfg      Config
 	db       *pgxpool.Pool
 	store    Store
+	proc     Processor
+	wake     chan struct{}
 	accounts Accounts
 	links    linked
 	log      *slog.Logger
@@ -126,6 +136,17 @@ func run(log *slog.Logger) error {
 	}
 
 	app := &App{cfg: cfg, db: db, store: store, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), log: log}
+	process := cfg.ProcessMedia == "on" || cfg.WorkerOnly || (cfg.ProcessMedia == "auto" && mediaToolsAvailable())
+	if process {
+		app.proc, app.wake = toolProcessor{}, make(chan struct{}, 1)
+		go app.processLoop(ctx)
+	} else {
+		log.Info("media worker off: photos and videos wait, unprocessed, until a worker runs (see docker-compose.dev.yml)")
+	}
+	if cfg.WorkerOnly {
+		<-ctx.Done()
+		return nil
+	}
 	go app.cleanStaleUploads(ctx)
 	srv := &http.Server{Addr: cfg.Addr, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -234,6 +255,7 @@ func (a *App) routes() http.Handler {
 			r.Delete("/media/{id}", a.handleDeleteMedia)
 			r.Post("/media/{id}/parts", a.handlePartURLs)
 			r.Post("/media/{id}/complete", a.handleCompleteUpload)
+			r.Put("/media/{id}/preview", a.handleUploadPreview)
 
 			r.Get("/invites/{code}", a.handleInvitePreview)
 			r.Post("/invites/{code}/join", a.handleJoin)
