@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.Media
@@ -159,6 +160,14 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 						Text(formatMoment(current.moment), style = Type.small, color = TripColors.soft)
 					}
 					day?.let { Sticker("Dia $it", Stickers.peach, rotation = 3f) }
+				}
+				// The caption, short on the photo; a tap shows all of it.
+				if (current.caption.isNotEmpty()) {
+					var open by remember(current.id) { mutableStateOf(false) }
+					Text(
+						current.caption, style = Type.body, color = p.text, maxLines = if (open) 12 else 2, overflow = TextOverflow.Ellipsis,
+						modifier = Modifier.padding(top = 10.dp).clickable(enabled = !open) { open = true },
+					)
 				}
 				error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C), modifier = Modifier.padding(top = 8.dp)) }
 				Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {

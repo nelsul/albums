@@ -43,6 +43,12 @@ type Media struct {
 	VideoURL    string   `json:"video_url,omitempty"`
 	PreviewURL  string   `json:"preview_url,omitempty"`
 
+	// Caption is what the sender wrote about it. Lat and Lng are where it was taken, from the
+	// file's GPS (null when unknown).
+	Caption string   `json:"caption"`
+	Lat     *float64 `json:"lat"`
+	Lng     *float64 `json:"lng"`
+
 	// Likes and comments (reactions.go). liked: whether the person asking liked it.
 	LikeCount    int  `json:"like_count"`
 	Liked        bool `json:"liked"`
@@ -96,13 +102,15 @@ func partCount(size int64) int { return int((size + partSize - 1) / partSize) }
 
 const mediaCols = `m.id, m.album_id, m.kind, m.content_type, m.size_bytes, m.original_name, m.taken_at, m.status,
 	u.id, u.name, u.handle, u.avatar_url, m.created_at, m.object_key, m.upload_id,
-	m.processing, m.width, m.height, m.duration_s, m.placeholder, m.preview_key, m.thumb_key, m.display_key, m.poster_key, m.video_key`
+	m.processing, m.width, m.height, m.duration_s, m.placeholder, m.preview_key, m.thumb_key, m.display_key, m.poster_key, m.video_key,
+	m.caption, m.lat, m.lng`
 
 func scanMedia(row pgx.Row) (Media, error) {
 	var md Media
 	err := row.Scan(&md.ID, &md.AlbumID, &md.Kind, &md.ContentType, &md.SizeBytes, &md.OriginalName, &md.TakenAt, &md.Status,
 		&md.Uploader.ID, &md.Uploader.Name, &md.Uploader.Handle, &md.Uploader.AvatarURL, &md.CreatedAt, &md.objectKey, &md.uploadID,
-		&md.Processing, &md.Width, &md.Height, &md.DurationS, &md.Placeholder, &md.previewKey, &md.thumbKey, &md.displayKey, &md.posterKey, &md.videoKey)
+		&md.Processing, &md.Width, &md.Height, &md.DurationS, &md.Placeholder, &md.previewKey, &md.thumbKey, &md.displayKey, &md.posterKey, &md.videoKey,
+		&md.Caption, &md.Lat, &md.Lng)
 	return md, err
 }
 
@@ -340,6 +348,48 @@ func (a *App) handleGetMedia(w http.ResponseWriter, r *http.Request) {
 	if md.Status != "ready" && md.previewKey == "" && md.Uploader.ID != currentUser(r.Context()) {
 		writeError(w, 404, "Foto ou vídeo não encontrado.")
 		return
+	}
+	if err := a.withURL(r.Context(), md); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	items := []Media{*md}
+	if err := a.withReactions(r.Context(), items, currentUser(r.Context())); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, 200, items[0])
+}
+
+const maxCaptionRunes = 2000
+
+// handleUpdateMedia lets whoever sent a photo change its caption.
+func (a *App) handleUpdateMedia(w http.ResponseWriter, r *http.Request) {
+	md, _, ok := a.memberMedia(w, r)
+	if !ok {
+		return
+	}
+	if md.Uploader.ID != currentUser(r.Context()) {
+		writeError(w, 403, "Só quem enviou pode mudar a legenda.")
+		return
+	}
+	var in struct {
+		Caption *string `json:"caption"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if in.Caption != nil {
+		c := strings.TrimSpace(*in.Caption)
+		if utf8.RuneCountInString(c) > maxCaptionRunes {
+			writeError(w, 400, "Legendas podem ter até 2000 caracteres.")
+			return
+		}
+		if _, err := a.db.Exec(r.Context(), `UPDATE media SET caption = $2 WHERE id = $1`, md.ID, c); err != nil {
+			a.serverError(w, r, err)
+			return
+		}
+		md.Caption = c
 	}
 	if err := a.withURL(r.Context(), md); err != nil {
 		a.serverError(w, r, err)

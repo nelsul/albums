@@ -32,6 +32,7 @@ type Derived struct {
 	Height      int
 	Duration    float64    // seconds (videos)
 	TakenAt     *time.Time // when it was taken, read from the file (used only when the app didn't send it)
+	Lat, Lng    *float64   // where it was taken, from the file's GPS (kept only when there's no location yet)
 }
 
 // Processor turns an original into its derived files. Tests use a fake.
@@ -134,7 +135,51 @@ func (toolProcessor) Photo(ctx context.Context, src, dir string) (Derived, error
 	}
 	d.Placeholder, err = placeholder(ctx, d.Display, dir)
 	d.TakenAt = exifTaken(ctx, src)
+	d.Lat, d.Lng = fileGPS(ctx, src)
 	return d, err
+}
+
+// fileGPS is where a photo or video was taken, read with exiftool: GPSLatitude/GPSLongitude in
+// photos, GPSCoordinates ("lat lng alt") in iPhone and Android videos. nil when there's none.
+func fileGPS(ctx context.Context, file string) (lat, lng *float64) {
+	out, err := execTool(ctx, "exiftool", "-n", "-j", "-GPSLatitude", "-GPSLongitude", "-GPSCoordinates", file)
+	if err != nil {
+		return nil, nil
+	}
+	return parseGPS(out)
+}
+
+func parseGPS(exiftoolJSON []byte) (lat, lng *float64) {
+	var tags []map[string]any
+	if json.Unmarshal(exiftoolJSON, &tags) != nil || len(tags) == 0 {
+		return nil, nil
+	}
+	num := func(v any) (float64, bool) {
+		switch x := v.(type) {
+		case float64:
+			return x, true
+		case string:
+			f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+			return f, err == nil
+		}
+		return 0, false
+	}
+	la, okA := num(tags[0]["GPSLatitude"])
+	lo, okB := num(tags[0]["GPSLongitude"])
+	if !okA || !okB {
+		if c, ok := tags[0]["GPSCoordinates"].(string); ok {
+			f := strings.FieldsFunc(c, func(r rune) bool { return r == ' ' || r == ',' })
+			if len(f) >= 2 {
+				la, okA = num(f[0])
+				lo, okB = num(f[1])
+			}
+		}
+	}
+	// 0,0 is what some phones write when they had no fix.
+	if !okA || !okB || la < -90 || la > 90 || lo < -180 || lo > 180 || (la == 0 && lo == 0) {
+		return nil, nil
+	}
+	return &la, &lo
 }
 
 // exifTaken is the photo's capture time from EXIF. The camera writes its local clock, with the offset
@@ -266,6 +311,7 @@ func (toolProcessor) Video(ctx context.Context, src, dir string) (Derived, error
 	}
 	d.Placeholder, err = placeholder(ctx, frame, dir)
 	d.TakenAt = taken
+	d.Lat, d.Lng = fileGPS(ctx, src)
 	return d, err
 }
 
@@ -414,8 +460,9 @@ func (a *App) processFile(ctx context.Context, j *processJob) error {
 	}
 	tag, err := a.db.Exec(ctx, `UPDATE media SET processing = 'done', processed_at = now(), process_error = '',
 		thumb_key = $2, display_key = $3, poster_key = $4, video_key = $5, placeholder = $6, width = $7, height = $8, duration_s = $9, preview_key = '',
-		taken_at = coalesce(taken_at, $10)
-		WHERE id = $1`, j.id, keys["thumb.webp"], keys["display.webp"], keys["poster.webp"], keys["video.mp4"], d.Placeholder, d.Width, d.Height, dur, d.TakenAt)
+		taken_at = coalesce(taken_at, $10),
+		lat = CASE WHEN lat IS NULL THEN $11 ELSE lat END, lng = CASE WHEN lat IS NULL THEN $12 ELSE lng END
+		WHERE id = $1`, j.id, keys["thumb.webp"], keys["display.webp"], keys["poster.webp"], keys["video.mp4"], d.Placeholder, d.Width, d.Height, dur, d.TakenAt, d.Lat, d.Lng)
 	if err != nil {
 		return err
 	}

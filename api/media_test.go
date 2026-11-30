@@ -227,3 +227,21 @@ func TestStaleUploadsAreCancelled(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestCaption(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno")
+	al := newSharedAlbum(t, ta)
+	md := upload(t, ta, "bruno", al, 1000, nil)
+	var got Media
+	if code := ta.as("bruno").do("PATCH", "/api/media/"+md.ID, map[string]any{"caption": "  Pôr do sol  "}, &got); code != 200 || got.Caption != "Pôr do sol" {
+		t.Fatalf("bruno sets caption: %d %q", code, got.Caption)
+	}
+	if code := ta.as("ana").do("PATCH", "/api/media/"+md.ID, map[string]any{"caption": "x"}, nil); code != 403 {
+		t.Fatalf("someone else sets caption: %d", code)
+	}
+	var f feed
+	ta.as("ana").do("GET", al+"/media", nil, &f)
+	if f.Items[0].Caption != "Pôr do sol" || f.Items[0].Lat != nil {
+		t.Fatalf("feed: %+v", f.Items[0])
+	}
+}
