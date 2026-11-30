@@ -5,6 +5,7 @@
 
 # Build output
 api/albums
+api/api
 build/
 .gradle/
 local.properties

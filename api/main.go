@@ -1,0 +1,213 @@
+// Command api is the Albums HTTP API, used by the Android apps (and later the website).
+package main
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+type Config struct {
+	Addr        string
+	DatabaseURL string
+	// The account service's internal API (accounts.go) and the token both sides share.
+	AccountsURL   string
+	AccountsToken string
+	// Web pages allowed to change data with the session cookie (none yet: the apps send the
+	// session as a bearer token and no Origin).
+	AllowedOrigins []string
+}
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func list(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func loadConfig() (Config, error) {
+	c := Config{
+		Addr:           env("ADDR", ":8080"),
+		DatabaseURL:    os.Getenv("DATABASE_URL"),
+		AccountsURL:    os.Getenv("ACCOUNTS_INTERNAL_URL"),
+		AccountsToken:  os.Getenv("ACCOUNTS_TOKEN"),
+		AllowedOrigins: list(os.Getenv("ALLOWED_ORIGINS")),
+	}
+	if c.DatabaseURL == "" {
+		return c, errors.New("DATABASE_URL is required")
+	}
+	if c.AccountsURL == "" || c.AccountsToken == "" {
+		return c, errors.New("ACCOUNTS_INTERNAL_URL and ACCOUNTS_TOKEN are required")
+	}
+	return c, nil
+}
+
+type App struct {
+	cfg      Config
+	db       *pgxpool.Pool
+	accounts Accounts
+	links    linked
+	log      *slog.Logger
+}
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	if err := run(log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := connectDB(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := migrate(ctx, db, log); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+
+	app := &App{cfg: cfg, db: db, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), log: log}
+	srv := &http.Server{Addr: cfg.Addr, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown)
+	}()
+	log.Info("listening", "addr", cfg.Addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func connectDB(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	var lastErr error
+	for i := 0; i < 30; i++ {
+		db, err := pgxpool.New(ctx, url)
+		if err == nil {
+			if err = db.Ping(ctx); err == nil {
+				return db, nil
+			}
+			db.Close()
+		}
+		lastErr = err
+		time.Sleep(time.Second)
+	}
+	return nil, fmt.Errorf("connect to database: %w", lastErr)
+}
+
+// migrate applies every embedded migrations/*.sql file not yet recorded, in name order.
+// Files already on main are never edited: a change is a new numbered file.
+func migrate(ctx context.Context, db *pgxpool.Pool, log *slog.Logger) error {
+	if _, err := db.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+		return err
+	}
+	entries, err := migrationsFS.ReadDir("migrations")
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		var exists bool
+		if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)`, name).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		sql, err := migrationsFS.ReadFile("migrations/" + name)
+		if err != nil {
+			return err
+		}
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, string(sql)); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (name) VALUES ($1)`, name); err != nil {
+			_ = tx.Rollback(ctx)
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		log.Info("migration applied", "name", name)
+	}
+	return nil
+}
+
+func (a *App) routes() http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RealIP, middleware.Recoverer)
+
+	r.Route("/api", func(r chi.Router) {
+		r.Use(middleware.Logger, a.checkOrigin)
+		r.Get("/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"ok": "true"}) })
+		r.Post("/session/forget", a.handleForgetSession)
+
+		r.Group(func(r chi.Router) {
+			r.Use(a.requireUser)
+			r.Get("/me", a.handleMe)
+			r.Post("/me/sync", a.handleSyncMe)
+
+			r.Get("/albums", a.handleListAlbums)
+			r.Post("/albums", a.handleCreateAlbum)
+			r.Get("/albums/{id}", a.handleGetAlbum)
+			r.Patch("/albums/{id}", a.handleUpdateAlbum)
+			r.Delete("/albums/{id}", a.handleDeleteAlbum)
+			r.Post("/albums/{id}/invite-code", a.handleNewInviteCode)
+
+			r.Get("/albums/{id}/members", a.handleListMembers)
+			r.Delete("/albums/{id}/members/{userId}", a.handleRemoveMember)
+
+			r.Get("/invites/{code}", a.handleInvitePreview)
+			r.Post("/invites/{code}/join", a.handleJoin)
+		})
+		r.NotFound(func(w http.ResponseWriter, r *http.Request) { writeError(w, 404, "Não encontrado.") })
+		r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) { writeError(w, 405, "Método não permitido.") })
+	})
+	return r
+}

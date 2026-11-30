@@ -1,3 +1,54 @@
+# AGENTS.md
+
+Guide for AI coding agents working in this repo. Humans: start with [README.md](README.md).
+
+## The project
+
+Albums are shared photo and video albums for events: trips, weddings, birthdays, and days and nights out. The owner is Nelson. There will be two native Android apps (Albums Lite for Android 11+, Albums for Android 16+) on one API.
+
+| Folder | What | Stack |
+|---|---|---|
+| `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17 |
+| `.github/workflows/` | `ci.yml` (the `check` job) | GitHub Actions |
+| `docs/research/` | Why the stack is what it is | |
+
+People, login, profiles and friends live in the shared account service ([nelsul/accounts](https://github.com/nelsul/accounts)). This API asks its internal API whose session a token is (`api/accounts.go`) and keeps a local `users` row per account. Never store passwords, codes or profile edits here.
+
+## Rules
+
+### Secrets and privacy (most important)
+
+- **Never commit or print secrets**: `.env`, tokens, database passwords, server addresses, SSH keys, signing keys. The repo is **public**.
+- Never put real people's email addresses in code, tests, commits, issues or PRs. Test people use `@example.test`.
+- Before every push, check the diff and new files for anything secret-looking.
+
+### Workflow
+
+- Work on a branch and open a PR; never push to `main`.
+- CI's `check` job must pass: `gofmt`, `go vet`, `go test` (with a Postgres), and the Docker build.
+- Merge with squash. Commit messages and PR descriptions are in English.
+
+### API
+
+- Update [api/API.md](api/API.md) with every endpoint change. The apps on people's phones run older versions: **add fields; don't rename or remove them**.
+- Migrations are `api/migrations/NNN_name.sql`, applied in order when the API starts. Add a new numbered file; never edit one already on `main`.
+- Every message people see is in **Portuguese (pt-BR)**, API errors included. Code, comments, commits and docs are in English.
+- Albums someone isn't in answer 404, the same as albums that don't exist.
+
+### Test locally first
+
+```bash
+docker compose -f docker-compose.dev.yml up -d          # Albums Postgres on 127.0.0.1:5437
+docker compose -f accounts.dev.yml up -d --build        # account service on :8092 (internal :8093)
+./dev.sh                                                # API on :8096
+curl -H 'Authorization: Bearer tok-ana' http://localhost:8096/api/albums
+cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go test ./...
+```
+
+- The local account service has test people Ana to Lia (`<handle>@example.test`), each with the fixed session `tok-<handle>`. Ana, Bruno, Carla and Davi are friends.
+- `accounts.dev.yml` is a copy of the one in nelsul/accounts. Keep it the same.
+- **Never send real emails or run migrations against production from a laptop.**
+
 ## Agent skills
 
 ### Issue tracker
