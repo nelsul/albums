@@ -55,7 +55,7 @@ func TestComments(t *testing.T) {
 	// carla joins too; bruno sends the photo.
 	var a Album
 	ta.as("ana").do("GET", al, nil, &a)
-	ta.as("carla").do("POST", "/api/invites/"+a.InviteCode+"/join", nil, nil)
+	joinApproved(t, ta, "ana", "carla", a.ID, a.InviteCode)
 	md := upload(t, ta, "bruno", al, 1000, nil)
 	path := "/api/media/" + md.ID + "/comments"
 

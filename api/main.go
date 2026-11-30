@@ -257,6 +257,7 @@ func (a *App) routes() http.Handler {
 			r.Post("/me/sync", a.handleSyncMe)
 
 			r.Get("/albums", a.handleListAlbums)
+			r.Get("/albums/waiting", a.handleWaiting)
 			r.Post("/albums", a.handleCreateAlbum)
 			r.Get("/albums/{id}", a.handleGetAlbum)
 			r.Patch("/albums/{id}", a.handleUpdateAlbum)
@@ -265,6 +266,14 @@ func (a *App) routes() http.Handler {
 
 			r.Get("/albums/{id}/members", a.handleListMembers)
 			r.Delete("/albums/{id}/members/{userId}", a.handleRemoveMember)
+			r.Get("/albums/{id}/invites", a.handleListWaiting)
+			r.Post("/albums/{id}/invites", a.handleInvite)
+			r.Delete("/albums/{id}/invites/{userId}", a.handleCancelInvite)
+			r.Post("/albums/{id}/requests/{userId}/approve", a.handleApproveRequest)
+			r.Delete("/albums/{id}/requests/{userId}", a.handleDeclineRequest)
+			r.Post("/albums/{id}/invite/accept", a.handleAcceptInvite)
+			r.Post("/albums/{id}/invite/decline", a.handleDeclineInvite)
+			r.Delete("/albums/{id}/request", a.handleWithdrawRequest)
 
 			r.Get("/albums/{id}/media", a.handleListMedia)
 			r.Post("/albums/{id}/media", a.handleStartUpload)

@@ -14,7 +14,10 @@ import (
 //   - comment: someone commented on my photo;
 //   - media: someone sent photos to an album I'm in. One row per sender and album, counting up while
 //     unread and recent, so a batch of 40 photos is one notification, not 40;
-//   - joined: someone joined my album.
+//   - joined: someone joined my album;
+//   - invite: someone invited me to an album (shown while I'm not in it yet);
+//   - request: someone asks to join my album;
+//   - approved: the owner let me in.
 // Nobody is told about their own actions. The text is written here, in Portuguese, so both apps (and
 // older versions of them) show new kinds right.
 
@@ -61,6 +64,12 @@ func (n *Notification) write() {
 		}
 	case "joined":
 		n.Text = name + " entrou no álbum " + n.Album + "."
+	case "invite":
+		n.Text = name + " te convidou para o álbum " + n.Album + "."
+	case "request":
+		n.Text = name + " pediu para entrar no álbum " + n.Album + "."
+	case "approved":
+		n.Text = name + " aprovou sua entrada no álbum " + n.Album + "."
 	}
 }
 
@@ -103,6 +112,9 @@ func (a *App) unnotifyLike(ctx context.Context, actor, mediaID string) {
 
 const maxNotificationsPage = 50
 
+// visibleNotification keeps notifications n from albums I'm in, and invites to albums I'm not in yet.
+const visibleNotification = `(n.kind = 'invite' OR EXISTS (SELECT 1 FROM album_members am WHERE am.album_id = n.album_id AND am.user_id = n.user_id))`
+
 // handleListNotifications is my list, newest first, only from albums I'm still in. ?before= pages.
 func (a *App) handleListNotifications(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -122,10 +134,9 @@ func (a *App) handleListNotifications(w http.ResponseWriter, r *http.Request) {
 		FROM notifications n
 		JOIN users u ON u.id = n.actor_id
 		JOIN albums al ON al.id = n.album_id
-		JOIN album_members am ON am.album_id = n.album_id AND am.user_id = n.user_id
 		LEFT JOIN media m ON m.id = n.media_id
 		LEFT JOIN media_comments c ON c.id = n.comment_id
-		WHERE n.user_id = $1 AND n.created_at < $2
+		WHERE n.user_id = $1 AND n.created_at < $2 AND `+visibleNotification+`
 		ORDER BY n.created_at DESC, n.id DESC
 		LIMIT $3`, me, before, maxNotificationsPage+1)
 	if err != nil {
@@ -176,8 +187,7 @@ func (a *App) handleListNotifications(w http.ResponseWriter, r *http.Request) {
 func (a *App) unreadCount(ctx context.Context, me string) (int, error) {
 	var n int
 	err := a.db.QueryRow(ctx, `SELECT count(*) FROM notifications n
-		JOIN album_members am ON am.album_id = n.album_id AND am.user_id = n.user_id
-		WHERE n.user_id = $1 AND n.read_at IS NULL`, me).Scan(&n)
+		WHERE n.user_id = $1 AND n.read_at IS NULL AND `+visibleNotification, me).Scan(&n)
 	return n, err
 }
 

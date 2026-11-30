@@ -96,14 +96,25 @@ func TestNotifications(t *testing.T) {
 		return l
 	}
 
-	// Bruno (in newSharedAlbum) and Carla join: the owner is told about each, once.
+	// Carla asks to join (twice): the owner is told once. Bruno's request (newSharedAlbum) went away
+	// when it was approved.
 	var a Album
 	ta.as("ana").do("GET", al, nil, &a)
 	ta.as("carla").do("POST", "/api/invites/"+a.InviteCode+"/join", nil, nil)
-	ta.as("carla").do("POST", "/api/invites/"+a.InviteCode+"/join", nil, nil) // twice: still one
-	if l := list("ana"); l.Unread != 2 || l.Items[0].Kind != "joined" || l.Items[0].Text != "Carla entrou no álbum Praia." {
-		t.Fatalf("joined: %+v", l)
+	ta.as("carla").do("POST", "/api/invites/"+a.InviteCode+"/join", nil, nil)
+	if l := list("ana"); l.Unread != 1 || l.Items[0].Kind != "request" || l.Items[0].Text != "Carla pediu para entrar no álbum Praia." {
+		t.Fatalf("request: %+v", l)
 	}
+	// Approved: carla is told, and ana's request notification goes.
+	ta.as("ana").do("POST", al+"/requests/"+userID(t, ta, "carla")+"/approve", nil, nil)
+	if l := list("ana"); l.Unread != 0 {
+		t.Fatalf("request after approval: %+v", l)
+	}
+	if l := list("carla"); l.Unread != 1 || l.Items[0].Kind != "approved" || l.Items[0].Text != "Ana aprovou sua entrada no álbum Praia." {
+		t.Fatalf("approved: %+v", l)
+	}
+	ta.as("carla").do("POST", "/api/notifications/read", nil, nil)
+	ta.as("bruno").do("POST", "/api/notifications/read", nil, nil) // his own "approved"
 
 	// Bruno sends 3 photos: one notification each for ana and carla, counting 3; none for bruno.
 	var ids []string
@@ -114,7 +125,7 @@ func TestNotifications(t *testing.T) {
 	if l.Unread != 1 || l.Items[0].Kind != "media" || l.Items[0].Count != 3 || l.Items[0].Text != "Bruno enviou 3 fotos e vídeos em Praia." {
 		t.Fatalf("media for carla: %+v", l)
 	}
-	if l := list("bruno"); len(l.Items) != 0 {
+	if l := list("bruno"); l.Unread != 0 {
 		t.Fatalf("bruno told about himself: %+v", l)
 	}
 

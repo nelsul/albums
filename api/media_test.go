@@ -32,9 +32,7 @@ func newSharedAlbum(t *testing.T, ta *testApp) string {
 	if code := ta.as("ana").do("POST", "/api/albums", map[string]any{"kind": "trip", "title": "Praia"}, &al); code != 201 {
 		t.Fatalf("create album: %d", code)
 	}
-	if code := ta.as("bruno").do("POST", "/api/invites/"+al.InviteCode+"/join", nil, nil); code != 200 {
-		t.Fatalf("join: %d", code)
-	}
+	joinApproved(t, ta, "ana", "bruno", al.ID, al.InviteCode)
 	return "/api/albums/" + al.ID
 }
 
