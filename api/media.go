@@ -76,16 +76,19 @@ func (md Media) keys() []string {
 
 // mediaTypes are the files the apps may upload, with their kind and file extension.
 var mediaTypes = map[string]struct{ kind, ext string }{
-	"image/jpeg":      {"photo", "jpg"},
-	"image/heic":      {"photo", "heic"},
-	"image/heif":      {"photo", "heif"},
-	"image/png":       {"photo", "png"},
-	"image/webp":      {"photo", "webp"},
-	"image/avif":      {"photo", "avif"},
-	"video/mp4":       {"video", "mp4"},
-	"video/quicktime": {"video", "mov"},
-	"video/3gpp":      {"video", "3gp"},
-	"video/webm":      {"video", "webm"},
+	"image/jpeg": {"photo", "jpg"},
+	"image/heic": {"photo", "heic"},
+	"image/heif": {"photo", "heif"},
+	"image/png":  {"photo", "png"},
+	"image/webp": {"photo", "webp"},
+	"image/avif": {"photo", "avif"},
+	// iPhone ProRAW: libvips reads the full-size picture stored next to the raw data.
+	"image/x-adobe-dng": {"photo", "dng"},
+	"image/dng":         {"photo", "dng"},
+	"video/mp4":         {"video", "mp4"},
+	"video/quicktime":   {"video", "mov"},
+	"video/3gpp":        {"video", "3gp"},
+	"video/webm":        {"video", "webm"},
 }
 
 const (
@@ -195,7 +198,7 @@ func (a *App) handleStartUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	t, known := mediaTypes[strings.ToLower(in.ContentType)]
 	if !known {
-		writeError(w, 400, "Formato não suportado. Envie fotos (JPG, HEIC, PNG, WEBP) ou vídeos (MP4, MOV).")
+		writeError(w, 400, "Formato não suportado. Envie fotos (JPG, HEIC, PNG, WEBP, DNG) ou vídeos (MP4, MOV).")
 		return
 	}
 	limit, what := int64(maxPhotoBytes), "Fotos podem ter até 200 MB."

@@ -81,7 +81,7 @@ func TestUpload(t *testing.T) {
 		body map[string]any
 		want string
 	}{
-		{map[string]any{"filename": "a.gif", "content_type": "image/gif", "size": 10}, "Formato não suportado. Envie fotos (JPG, HEIC, PNG, WEBP) ou vídeos (MP4, MOV)."},
+		{map[string]any{"filename": "a.gif", "content_type": "image/gif", "size": 10}, "Formato não suportado. Envie fotos (JPG, HEIC, PNG, WEBP, DNG) ou vídeos (MP4, MOV)."},
 		{map[string]any{"filename": "a.jpg", "content_type": "image/jpeg", "size": 201 << 20}, "Fotos podem ter até 200 MB."},
 		{map[string]any{"filename": "a.mp4", "content_type": "video/mp4", "size": 5 << 30}, "Vídeos podem ter até 4 GB."},
 		{map[string]any{"filename": "a.jpg", "content_type": "image/jpeg", "size": 0}, "Fotos podem ter até 200 MB."},

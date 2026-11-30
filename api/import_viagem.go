@@ -100,6 +100,7 @@ type objectCopier interface {
 type importReport struct {
 	People, Matched                                 int
 	Unmatched                                       []string // Viagem user ids without an account
+	Blocking                                        []string // those of them with photos, likes or comments, which would be lost
 	Photos, Videos, Skipped, Missing, Already       int
 	Bytes                                           int64
 	Captions, Located, Likes, Comments, CommentsCut int
@@ -107,7 +108,7 @@ type importReport struct {
 }
 
 func (r importReport) log(log *slog.Logger, apply bool) {
-	log.Info("viagem import", "apply", apply, "people", r.People, "with_account", r.Matched, "without_account", strings.Join(r.Unmatched, ","),
+	log.Info("viagem import", "apply", apply, "people", r.People, "with_account", r.Matched, "without_account", strings.Join(r.Unmatched, ","), "without_account_with_content", strings.Join(r.Blocking, ","),
 		"photos", r.Photos, "videos", r.Videos, "gb", fmt.Sprintf("%.1f", float64(r.Bytes)/1e9), "already_in_albums", r.Already,
 		"skipped_unknown_type", r.Skipped, "missing_in_bucket", r.Missing, "captions", r.Captions, "with_location", r.Located,
 		"likes", r.Likes, "comments", r.Comments, "comments_shortened", r.CommentsCut, "failed", strings.Join(r.Failed, ","))
@@ -189,6 +190,24 @@ func (a *App) importViagem(ctx context.Context, exp viagemExport, known []knownA
 			}
 		}
 	}
+	// People without an account only block the import when something of theirs would be lost.
+	// Someone who never posted, liked or commented is just left out (they can join with the code).
+	has := map[string]bool{}
+	for _, m := range exp.Media {
+		has[m.UserID] = true
+	}
+	for _, l := range exp.Likes {
+		has[l.UserID] = true
+	}
+	for _, c := range exp.Comments {
+		has[c.UserID] = true
+	}
+	for _, id := range rep.Unmatched {
+		if has[id] {
+			rep.Blocking = append(rep.Blocking, id)
+		}
+	}
+
 	already, err := a.existingMedia(ctx, todo)
 	if err != nil {
 		return rep, err
@@ -207,8 +226,8 @@ func (a *App) importViagem(ctx context.Context, exp viagemExport, known []knownA
 		})
 		return rep, nil
 	}
-	if len(rep.Unmatched) > 0 {
-		return rep, fmt.Errorf("%d Viagem people have no account: nothing imported", len(rep.Unmatched))
+	if len(rep.Blocking) > 0 {
+		return rep, fmt.Errorf("%d Viagem people without an account have photos, likes or comments: nothing imported", len(rep.Blocking))
 	}
 
 	// The album, its owner and everyone from Viagem as members.
@@ -372,6 +391,7 @@ type s3Copier struct {
 	src, dst             *minio.Core
 	srcBucket, dstBucket string
 	sameAccount          bool
+	log                  *slog.Logger
 
 	mu         sync.Mutex
 	noInR2Copy bool
@@ -400,6 +420,9 @@ func (c *s3Copier) Copy(ctx context.Context, srcKey, dstKey, contentType string)
 			return nil
 		}
 		c.mu.Lock()
+		if !c.noInR2Copy {
+			c.log.Warn("viagem import: can't copy inside R2 (the key needs both buckets); streaming every file instead", "err", err)
+		}
 		c.noInR2Copy = true
 		c.mu.Unlock()
 	}
@@ -460,7 +483,7 @@ func runImportViagem(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	cp := &s3Copier{src: src, dst: store.core, srcBucket: srcBucket, dstBucket: cfg.S3Bucket, sameAccount: srcEndpoint == cfg.S3Endpoint}
+	cp := &s3Copier{src: src, dst: store.core, srcBucket: srcBucket, dstBucket: cfg.S3Bucket, sameAccount: srcEndpoint == cfg.S3Endpoint, log: log}
 
 	app := &App{cfg: cfg, db: db, store: store, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), log: log}
 	start := time.Now()
