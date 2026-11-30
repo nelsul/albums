@@ -1,4 +1,7 @@
 #include "Base.xcconfig"
-// The local stack (see the root AGENTS.md). The simulator reaches the Mac's localhost directly.
-ALBUMS_API_BASE_URL = http:/$()/localhost:8096
-ACCOUNTS_BASE_URL = http:/$()/localhost:8092
+// On a real iPhone, even in Debug: production (localhost there is the phone itself).
+ALBUMS_API_BASE_URL = https:/$()/albums.nelsul.com
+ACCOUNTS_BASE_URL = https:/$()/accounts.nelsul.com
+// On the simulator: the local stack (see the root AGENTS.md). The simulator reaches the Mac's localhost.
+ALBUMS_API_BASE_URL[sdk=iphonesimulator*] = http:/$()/localhost:8096
+ACCOUNTS_BASE_URL[sdk=iphonesimulator*] = http:/$()/localhost:8092
