@@ -73,6 +73,10 @@ func (a *App) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "Essa pessoa não está no álbum.")
 		return
 	}
+	// What they were told about this album goes with them.
+	if _, err := a.db.Exec(r.Context(), `DELETE FROM notifications WHERE album_id = $1 AND user_id = $2`, al.ID, target); err != nil {
+		a.log.Warn("drop notifications", "err", err)
+	}
 	w.WriteHeader(204)
 }
 
@@ -129,10 +133,17 @@ func (a *App) handleJoin(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, r, err)
 		return
 	}
-	if _, err := a.db.Exec(ctx, `INSERT INTO album_members (album_id, user_id, role) VALUES ($1, $2, 'member')
-		ON CONFLICT (album_id, user_id) DO NOTHING`, albumID, me); err != nil {
+	tag, err := a.db.Exec(ctx, `INSERT INTO album_members (album_id, user_id, role) VALUES ($1, $2, 'member')
+		ON CONFLICT (album_id, user_id) DO NOTHING`, albumID, me)
+	if err != nil {
 		a.serverError(w, r, err)
 		return
+	}
+	if tag.RowsAffected() > 0 {
+		var owner string
+		if a.db.QueryRow(ctx, `SELECT user_id FROM album_members WHERE album_id = $1 AND role = 'owner'`, albumID).Scan(&owner) == nil {
+			a.notify(ctx, "joined", owner, me, albumID, nil, nil)
+		}
 	}
 	al, err := a.loadAlbum(ctx, albumID, me)
 	if err != nil {

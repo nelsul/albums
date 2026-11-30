@@ -46,6 +46,8 @@ An album is one event. `kind` is one of `trip`, `wedding`, `birthday`, `day_out`
 
 `role` is the viewer's: `owner` (who created it) or `member`. `starts_on` and `ends_on` may be null.
 
+`cover_url` (signed, omitted when unset) is the cover the owner chose, and `cover_media_id` is set when it's one of the album's photos. Without them, the apps show the newest photo.
+
 | | |
 |---|---|
 | `GET /api/albums` | the albums I'm in, newest event first |
@@ -55,6 +57,18 @@ An album is one event. `kind` is one of `trip`, `wedding`, `birthday`, `day_out`
 | `DELETE /api/albums/{id}` | owner only, 204. Gone for everyone |
 
 Rules: `title` 1–80 letters, `place` up to 120, `ends_on` not before `starts_on`.
+
+### Cover
+
+Only the owner:
+
+| | |
+|---|---|
+| `PUT /api/albums/{id}/cover` `{media_id}` | one of the album's photos or videos as the cover (its display version, or the poster). 400 `Essa foto não está neste álbum.` |
+| `PUT /api/albums/{id}/cover` with a JPEG or WebP body | a photo of its own (the app sends it framed and resized; up to 4 MB). `Content-Type: image/jpeg` |
+| `DELETE /api/albums/{id}/cover` | back to automatic |
+
+All three answer the album. A chosen photo that's deleted makes the cover automatic again.
 
 ## Members and invites
 
@@ -154,3 +168,29 @@ Anyone in the album can like and comment on its photos and videos (ready, or upl
 | `GET /api/media/{id}/comments` | the comments, oldest first (up to 500) |
 | `POST /api/media/{id}/comments` `{body}` | 201 with the comment. 1 to 1000 characters, trimmed. 400 `Escreva alguma coisa.` when empty |
 | `DELETE /api/comments/{id}` | 204. Its author, whoever sent the photo, or the album's owner; 403 for anyone else in the album |
+
+## Notifications
+
+What happened that I should know, in albums I'm in. Nobody is told about their own actions.
+
+| `kind` | When | |
+|---|---|---|
+| `like` | someone liked my photo | taken back with the like while unread |
+| `comment` | someone commented on my photo | |
+| `media` | someone sent photos or videos to an album I'm in | one per sender and album, `count` going up while unread and within 6 h |
+| `joined` | someone joined my album | |
+
+```json
+{"id": "uuid", "kind": "media", "text": "Bruno enviou 3 fotos e vídeos em Praia.", "actor": {"id": "uuid", "name": "Bruno", "handle": "bruno", "avatar_url": ""},
+ "album_id": "uuid", "album_title": "Praia", "media_id": "uuid", "thumb_url": "https://…", "count": 3, "created_at": "…", "read": false}
+```
+
+`text` is ready to show, in Portuguese, so apps show kinds added later too. `media_id` and `thumb_url` come for kinds about a photo (the newest one, for `media`).
+
+| | |
+|---|---|
+| `GET /api/notifications?before=` | `{items, next, unread}`, newest first, 50 at a time; pass `next` as `before` |
+| `GET /api/notifications/unread` | `{unread}`: for the bell's badge and the apps' background checks |
+| `POST /api/notifications/read` | 204, everything read (the apps call it when the list opens) |
+
+Leaving or being removed from an album takes its notifications away.

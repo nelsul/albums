@@ -280,6 +280,11 @@ func (a *App) routes() http.Handler {
 			r.Get("/media/{id}/comments", a.handleListComments)
 			r.Post("/media/{id}/comments", a.handleAddComment)
 			r.Delete("/comments/{id}", a.handleDeleteComment)
+			r.Put("/albums/{id}/cover", a.handleSetCover)
+			r.Delete("/albums/{id}/cover", a.handleClearCover)
+			r.Get("/notifications", a.handleListNotifications)
+			r.Get("/notifications/unread", a.handleUnreadNotifications)
+			r.Post("/notifications/read", a.handleReadNotifications)
 
 			r.Get("/invites/{code}", a.handleInvitePreview)
 			r.Post("/invites/{code}/join", a.handleJoin)
