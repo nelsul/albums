@@ -63,17 +63,17 @@ struct ProfileView: View {
 
 					Button { repo.path.append(.friends) } label: {
 						HStack(spacing: 12) {
-							Image(systemName: "person.2").font(.system(size: 19, weight: .semibold)).foregroundStyle(AppColors.text)
+							Image(systemName: "person.2").font(.app(size: 19, weight: .semibold)).foregroundStyle(AppColors.text)
 							VStack(alignment: .leading, spacing: 1) {
 								Text("Amigos").font(Type.heading).foregroundStyle(AppColors.text)
 								Text(repo.friends.map { "\($0.count) \($0.count == 1 ? "amigo" : "amigos")" } ?? "Pedidos e amizades").font(Type.small).foregroundStyle(AppColors.muted)
 							}
 							Spacer()
 							if !repo.requests.incoming.isEmpty {
-								Text("\(repo.requests.incoming.count)").font(.system(size: 12, weight: .bold)).foregroundStyle(AppColors.pillInk)
+								Text("\(repo.requests.incoming.count)").font(.app(size: 12, weight: .bold)).foregroundStyle(AppColors.pillInk)
 									.frame(width: 24, height: 24).background(AppColors.error, in: Circle())
 							}
-							Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(AppColors.muted)
+							Image(systemName: "chevron.right").font(.app(size: 14, weight: .semibold)).foregroundStyle(AppColors.muted)
 						}
 						.padding(14)
 						.glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -83,7 +83,7 @@ struct ProfileView: View {
 					.buttonStyle(.plain)
 
 					Text("Seu perfil e seus amigos são os mesmos no Cotinha e no Games Night.")
-						.font(.system(size: 12)).foregroundStyle(AppColors.faint).multilineTextAlignment(.center)
+						.font(.app(size: 12)).foregroundStyle(AppColors.faint).multilineTextAlignment(.center)
 					GhostButton(title: "Sair", color: AppColors.error) { Task { await repo.signOut() } }
 				}
 				.padding(.horizontal, 16).padding(.bottom, 16)

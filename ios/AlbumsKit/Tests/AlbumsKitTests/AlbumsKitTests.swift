@@ -152,3 +152,14 @@ import Testing
 		#expect(w.requests.first?.handle == "carla" && w.invited.isEmpty)
 	}
 }
+
+@Suite struct StableHashTests {
+	// The same numbers as StableHashTest on Android: a person's avatar has the same color on both.
+	@Test func sameAsAndroid() {
+		#expect(stableHash("ana") == 409224)
+		#expect(stableHash("bruno") == 2353)
+		#expect(stableHash("davi") == 371882)
+		#expect(stableHash("joão") == 368519)
+		#expect(stableHash("") == 5381)
+	}
+}

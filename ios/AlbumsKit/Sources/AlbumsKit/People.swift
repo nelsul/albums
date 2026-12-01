@@ -160,3 +160,12 @@ public enum People {
 	public static func cancel(_ requestID: String) async throws { try await post("/api/friend-requests/\(requestID)/cancel") }
 	public static func unfriend(_ accountID: String) async throws { try await HTTP.send(HTTP.request(base, "DELETE", "/api/friends/\(accountID)")) }
 }
+
+/// The same number for the same text on every launch and every phone, Android included (core's
+/// StableHash.kt): djb2 with xor over the UTF-8 bytes, in 32 bits. Picks a person's avatar color.
+/// (Swift's hashValue changes per launch.)
+public func stableHash(_ s: String) -> Int {
+	var h: UInt32 = 5381
+	for b in s.utf8 { h = (h &* 33) ^ UInt32(b) }
+	return Int(h % 1_000_003)
+}

@@ -53,7 +53,7 @@ struct PillButton: View {
 			}
 			.frame(maxWidth: .infinity, minHeight: 50)
 			.foregroundStyle(AppColors.pillInk)
-			.background(enabled ? AppColors.pill : AppColors.pill.opacity(0.5), in: Capsule())
+			.background(enabled ? AppColors.pill : AppColors.pillOff, in: Capsule())
 		}
 		.buttonStyle(.plain)
 		.disabled(!enabled || loading)
@@ -89,7 +89,7 @@ struct GlassIconButton: View {
 	var body: some View {
 		Button(action: action) {
 			Image(systemName: systemName)
-				.font(.system(size: 17, weight: .semibold))
+				.font(.app(size: 17, weight: .semibold))
 				.foregroundStyle(AppColors.text)
 				.frame(width: 44, height: 44)
 				.glass(Circle(), tint: tint)
@@ -107,13 +107,14 @@ struct TactileButton: View {
 	var edge = TripColors.accentShadow
 	var ink = TripColors.accentInk
 	var height: CGFloat = 52
+	var enabled = true
 	let action: () -> Void
 
 	var body: some View {
 		Button(action: action) {
 			HStack(spacing: 8) {
-				if let systemImage { Image(systemName: systemImage).font(.system(size: 17, weight: .bold)) }
-				Text(title).font(.system(size: 16, weight: .heavy))
+				if let systemImage { Image(systemName: systemImage).font(.app(size: 17, weight: .bold)) }
+				Text(title).font(.app(size: 16, weight: .heavy))
 			}
 			.foregroundStyle(ink)
 			.frame(maxWidth: .infinity, minHeight: height)
@@ -121,6 +122,9 @@ struct TactileButton: View {
 			.background(edge, in: Capsule().offset(y: 4))
 		}
 		.buttonStyle(PressDownStyle())
+		.disabled(!enabled)
+		// Dimmed as a whole when off, the same as Android.
+		.opacity(enabled ? 1 : 0.55)
 		.padding(.bottom, 4)
 	}
 }
@@ -140,7 +144,7 @@ struct Sticker: View {
 
 	var body: some View {
 		Text(text)
-			.font(.system(size: 12, weight: .heavy))
+			.font(.app(size: 12, weight: .heavy))
 			.foregroundStyle(color.ink)
 			.padding(.horizontal, 10).padding(.vertical, 5)
 			.background(color.fill, in: RoundedRectangle(cornerRadius: 11))
@@ -172,13 +176,6 @@ struct Avatar: View {
 		.frame(width: size, height: size)
 		.clipShape(Circle())
 	}
-}
-
-/// The same number for the same text on every launch (Swift's hashValue changes per launch).
-func stableHash(_ s: String) -> Int {
-	var h: UInt32 = 5381
-	for b in s.utf8 { h = (h &* 33) ^ UInt32(b) }
-	return Int(h % 1_000_003)
 }
 
 /// The cache key of a signed URL: the path without its query, which changes daily.
@@ -291,6 +288,7 @@ struct ProgressiveImage: View {
 struct SaveStatus: View {
 	let text: String
 	let busy: Bool
+	var tint: Color = AppColors.glass
 
 	var body: some View {
 		HStack(spacing: 8) {
@@ -298,7 +296,7 @@ struct SaveStatus: View {
 			Text(text).font(Type.label).foregroundStyle(.white)
 		}
 		.padding(.horizontal, 14).frame(height: 36)
-		.glass(Capsule(), tint: TripColors.glass)
+		.glass(Capsule(), tint: tint)
 		.accessibilityElement(children: .combine)
 	}
 }

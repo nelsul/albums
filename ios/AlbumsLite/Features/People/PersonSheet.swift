@@ -22,7 +22,7 @@ struct PersonSheet: View {
 			Avatar(name: name, id: person.id, url: info?.avatarURL.isEmpty == false ? info!.avatarURL : person.avatarURL, size: 88)
 				.padding(.top, 28)
 			VStack(spacing: 2) {
-				Text(name).font(.system(size: 24, weight: .heavy)).foregroundStyle(AppColors.text).multilineTextAlignment(.center)
+				Text(name).font(.app(size: 24, weight: .heavy)).foregroundStyle(AppColors.text).multilineTextAlignment(.center)
 				if !handle.isEmpty { Text("@\(handle)").font(Type.label).foregroundStyle(AppColors.muted) }
 			}
 			if let error { Text(error).font(Type.label).foregroundStyle(AppColors.error).multilineTextAlignment(.center) }
@@ -72,7 +72,7 @@ struct PersonSheet: View {
 	}
 
 	private func note(_ s: String) -> some View {
-		Text(s).font(.system(size: 13)).foregroundStyle(AppColors.muted).multilineTextAlignment(.center)
+		Text(s).font(.app(size: 13)).foregroundStyle(AppColors.muted).multilineTextAlignment(.center)
 	}
 
 	private func act(_ block: @escaping () async throws -> Void) {

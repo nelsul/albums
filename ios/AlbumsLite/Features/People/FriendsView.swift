@@ -21,7 +21,7 @@ struct FriendsView: View {
 				Text("Amigos").font(Type.heading).foregroundStyle(AppColors.text)
 				Spacer()
 				ShareLink(item: shareText) {
-					Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold)).foregroundStyle(AppColors.text)
+					Image(systemName: "square.and.arrow.up").font(.app(size: 17, weight: .semibold)).foregroundStyle(AppColors.text)
 						.frame(width: 44, height: 44).glass(Circle())
 				}
 				.accessibilityLabel("Compartilhar meu @")
@@ -29,7 +29,7 @@ struct FriendsView: View {
 			.padding(.horizontal, 16).padding(.vertical, 6)
 
 			HStack(spacing: 10) {
-				Image(systemName: "magnifyingglass").font(.system(size: 16)).foregroundStyle(AppColors.muted)
+				Image(systemName: "magnifyingglass").font(.app(size: 16)).foregroundStyle(AppColors.muted)
 				TextField("", text: $query, prompt: Text("Buscar pelo @").foregroundColor(AppColors.faint))
 					.font(Type.body).foregroundStyle(AppColors.text)
 					.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
@@ -126,7 +126,7 @@ struct FriendsView: View {
 	}
 
 	private func hint(_ s: String) -> some View {
-		Text(s).font(.system(size: 13)).foregroundStyle(AppColors.muted).padding(.horizontal, 16).padding(.vertical, 10)
+		Text(s).font(.app(size: 13)).foregroundStyle(AppColors.muted).padding(.horizontal, 16).padding(.vertical, 10)
 	}
 }
 
@@ -142,7 +142,7 @@ struct PersonRow<Trailing: View>: View {
 				HStack(spacing: 12) {
 					Avatar(name: person.name, id: person.id, url: person.avatarURL, size: 44)
 					VStack(alignment: .leading, spacing: 1) {
-						Text(person.name.isEmpty ? "Alguém" : person.name).font(.system(size: 16, weight: .bold)).foregroundStyle(AppColors.text).lineLimit(1)
+						Text(person.name.isEmpty ? "Alguém" : person.name).font(.app(size: 16, weight: .bold)).foregroundStyle(AppColors.text).lineLimit(1)
 						if !person.handle.isEmpty { Text("@\(person.handle)").font(Type.small).foregroundStyle(AppColors.muted).lineLimit(1) }
 					}
 					Spacer(minLength: 0)

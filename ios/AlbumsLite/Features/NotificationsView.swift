@@ -27,7 +27,7 @@ struct NotificationsView: View {
 					if let items {
 						if items.isEmpty {
 							Text("Nada por aqui ainda. Quando alguém curtir, comentar ou enviar fotos nos seus álbuns, aparece aqui.")
-								.font(.system(size: 14)).foregroundStyle(AppColors.muted).multilineTextAlignment(.center).padding(24)
+								.font(.app(size: 14)).foregroundStyle(AppColors.muted).multilineTextAlignment(.center).padding(24)
 						}
 						ForEach(items) { n in row(n) }
 						if let cursor = next {
@@ -57,7 +57,7 @@ struct NotificationsView: View {
 			HStack(spacing: 12) {
 				Avatar(name: n.actor.name, id: n.actor.id, url: n.actor.avatarURL, size: 44)
 				VStack(alignment: .leading, spacing: 2) {
-					Text(n.text).font(.system(size: 14, weight: n.read ? .regular : .semibold)).foregroundStyle(AppColors.text).lineLimit(3)
+					Text(n.text).font(.app(size: 14, weight: n.read ? .regular : .semibold)).foregroundStyle(AppColors.text).lineLimit(3)
 						.multilineTextAlignment(.leading)
 					Text(Labels.ago(n.createdAt)).font(Type.small).foregroundStyle(AppColors.muted)
 				}

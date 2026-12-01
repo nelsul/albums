@@ -69,7 +69,7 @@ fun UploadScreen(albumId: String, onBack: () -> Unit) {
 		LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 			item {
 				Row(Modifier.padding(top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-					Box(Modifier.size(44.dp).clip(CircleShape).background(TripColors.surface).clickable(role = Role.Button, onClickLabel = "Voltar", onClick = onBack), contentAlignment = Alignment.Center) {
+					Box(Modifier.size(44.dp).clip(CircleShape).background(p.tile).clickable(role = Role.Button, onClickLabel = "Voltar", onClick = onBack), contentAlignment = Alignment.Center) {
 						Icon(Icons.back, "Voltar", Modifier.size(22.dp), tint = p.text)
 					}
 					Column(Modifier.padding(start = 10.dp)) {
@@ -86,27 +86,27 @@ fun UploadScreen(albumId: String, onBack: () -> Unit) {
 				}
 			}
 			if (mine.isNotEmpty()) item {
-				Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(TripColors.surface).border(1.dp, TripColors.line, RoundedCornerShape(24.dp)).padding(16.dp)) {
+				Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(p.tile).border(1.dp, p.line, RoundedCornerShape(24.dp)).padding(16.dp)) {
 					Row { Text("Enviado", style = Type.label.copy(fontWeight = FontWeight.Normal), color = p.muted, modifier = Modifier.weight(1f)); Text("qualidade original", style = Type.label.copy(fontWeight = FontWeight.Normal), color = p.muted) }
 					Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
 						Text(mb(done), style = Type.display.copy(fontSize = 30.sp), color = p.accent)
 						Text(" de ${mb(total)}", style = Type.heading, color = p.muted, modifier = Modifier.padding(bottom = 4.dp))
 					}
-					ProgressBar(done.toFloat() / total, p.accent, p.accentEdge, Modifier.padding(top = 10.dp))
+					ProgressBar(done.toFloat() / total, p.accent, p.accentEdge, p.surface, Modifier.padding(top = 10.dp))
 					Text("Continua mesmo se você fechar o app.", style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted, modifier = Modifier.padding(top = 10.dp))
 				}
 			}
 			items(mine, key = { it.id }) { j -> JobRow(j, bytesDone(j), p) }
 			item {
 				Row(
-					Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(TripColors.surface).clickable(role = Role.Switch) { Uploads.setWifiOnly(!wifiOnly) }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+					Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.tile).clickable(role = Role.Switch) { Uploads.setWifiOnly(!wifiOnly) }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
 					verticalAlignment = Alignment.CenterVertically,
 				) {
 					Column(Modifier.weight(1f)) {
 						Text("Só no Wi-Fi", style = Type.label.copy(fontWeight = FontWeight.ExtraBold, fontSize = 14.sp), color = p.text)
 						Text("Os próximos envios esperam o Wi-Fi", style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted)
 					}
-					Switch(wifiOnly, p.accent)
+					Switch(wifiOnly, p.accent, p.line)
 				}
 			}
 		}
@@ -121,12 +121,12 @@ private fun JobRow(j: UploadJob, done: Long, p: AlbumPalette) {
 	val (label, color) = when (j.state) {
 		UploadJob.State.Done -> "Pronto" to Stickers.mint
 		UploadJob.State.Failed -> "Erro" to Stickers.peach
-		UploadJob.State.Waiting -> (if (j.wifiOnly) "Esperando Wi-Fi" else "Na fila") to StickerColor(TripColors.surface2, TripColors.surface2, TripColors.soft)
+		UploadJob.State.Waiting -> (if (j.wifiOnly) "Esperando Wi-Fi" else "Na fila") to StickerColor(p.surface, p.surface, p.soft)
 		else -> "${(done * 100 / j.size.coerceAtLeast(1)).toInt()}%" to StickerColor(p.accent, p.accent, p.accentInk)
 	}
-	Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(TripColors.surface).padding(8.dp)) {
+	Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.tile).padding(8.dp)) {
 		Row(verticalAlignment = Alignment.CenterVertically) {
-			Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(TripColors.surface2)) {
+			Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(p.surface)) {
 				AsyncImage(j.sourceUri, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
 			}
 			Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -134,7 +134,7 @@ private fun JobRow(j: UploadJob, done: Long, p: AlbumPalette) {
 				Text(j.error ?: mb(j.size), style = Type.small.copy(fontWeight = FontWeight.Normal), color = if (j.error != null) Color(0xFFFFB38A) else p.muted, maxLines = 2)
 			}
 			if (j.state == UploadJob.State.Failed) {
-				Box(Modifier.size(44.dp).clip(CircleShape).background(TripColors.surface2).clickable(role = Role.Button, onClickLabel = "Tentar de novo") { Uploads.retry(j.id) }, contentAlignment = Alignment.Center) {
+				Box(Modifier.size(44.dp).clip(CircleShape).background(p.surface).clickable(role = Role.Button, onClickLabel = "Tentar de novo") { Uploads.retry(j.id) }, contentAlignment = Alignment.Center) {
 					Icon(Icons.retry, "Tentar de novo", Modifier.size(20.dp), tint = p.text)
 				}
 			} else Text(label, style = Type.small.copy(fontWeight = FontWeight.ExtraBold), color = color.ink, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(color.fill).padding(horizontal = 9.dp, vertical = 5.dp))
@@ -144,8 +144,8 @@ private fun JobRow(j: UploadJob, done: Long, p: AlbumPalette) {
 
 /** Cotinha's progress bar: solid for what's done, striped for what's moving. */
 @Composable
-private fun ProgressBar(fraction: Float, fill: Color, stripe: Color, modifier: Modifier = Modifier) {
-	Box(modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(TripColors.surface2)) {
+private fun ProgressBar(fraction: Float, fill: Color, stripe: Color, track: Color, modifier: Modifier = Modifier) {
+	Box(modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(track)) {
 		Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(12.dp).clip(CircleShape).background(fill).drawBehind {
 			var x = -size.height
 			while (x < size.width) {
@@ -157,8 +157,8 @@ private fun ProgressBar(fraction: Float, fill: Color, stripe: Color, modifier: M
 }
 
 @Composable
-private fun Switch(on: Boolean, accent: Color) {
-	Box(Modifier.width(52.dp).height(32.dp).clip(CircleShape).background(if (on) accent else TripColors.line).padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+private fun Switch(on: Boolean, accent: Color, off: Color) {
+	Box(Modifier.width(52.dp).height(32.dp).clip(CircleShape).background(if (on) accent else off).padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
 		Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0xFFF2F5F9)))
 	}
 }

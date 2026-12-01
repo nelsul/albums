@@ -22,14 +22,14 @@ struct UploadsView: View {
 				VStack(alignment: .leading, spacing: 8) {
 					HStack(spacing: 10) {
 						Button { dismiss() } label: {
-							Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundStyle(p.text)
-								.frame(width: 44, height: 44).background(TripColors.surface, in: Circle())
+							Image(systemName: "chevron.left").font(.app(size: 18, weight: .semibold)).foregroundStyle(p.text)
+								.frame(width: 44, height: 44).background(p.tile, in: Circle())
 						}
 						.buttonStyle(.plain).accessibilityLabel("Voltar")
 						VStack(alignment: .leading, spacing: 0) {
 							Text(repo.album(albumID)?.title ?? "").font(Type.small).foregroundStyle(p.muted)
 							Text(active > 0 ? "Enviando \(active) \(active == 1 ? "arquivo" : "arquivos")" : mine.isEmpty ? "Nada sendo enviado" : "Tudo enviado")
-								.font(.system(size: 22, weight: .heavy)).foregroundStyle(p.text)
+								.font(.app(size: 22, weight: .heavy)).foregroundStyle(p.text)
 						}
 					}
 					.padding(.top, 6).padding(.bottom, 8)
@@ -37,21 +37,21 @@ struct UploadsView: View {
 					if !mine.isEmpty {
 						VStack(alignment: .leading, spacing: 0) {
 							HStack {
-								Text("Enviado").font(.system(size: 13)).foregroundStyle(p.muted)
+								Text("Enviado").font(.app(size: 13)).foregroundStyle(p.muted)
 								Spacer()
-								Text("qualidade original").font(.system(size: 13)).foregroundStyle(p.muted)
+								Text("qualidade original").font(.app(size: 13)).foregroundStyle(p.muted)
 							}
 							HStack(alignment: .lastTextBaseline, spacing: 0) {
-								Text(mb(done)).font(.system(size: 30, weight: .heavy)).foregroundStyle(p.accent)
+								Text(mb(done)).font(.app(size: 30, weight: .heavy)).foregroundStyle(p.accent)
 								Text(" de \(mb(total))").font(Type.heading).foregroundStyle(p.muted)
 							}
 							.padding(.top, 4)
-							ProgressBar(fraction: Double(done) / Double(total), fill: p.accent, stripe: p.accentEdge).padding(.top, 10)
-							Text("Continua mesmo se você fechar o app.").font(.system(size: 12)).foregroundStyle(p.muted).padding(.top, 10)
+							ProgressBar(fraction: Double(done) / Double(total), fill: p.accent, stripe: p.accentEdge, track: p.surface).padding(.top, 10)
+							Text("Continua mesmo se você fechar o app.").font(.app(size: 12)).foregroundStyle(p.muted).padding(.top, 10)
 						}
 						.padding(16)
-						.background(TripColors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-						.overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(TripColors.line, lineWidth: 1))
+						.background(p.tile, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+						.overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(p.line, lineWidth: 1))
 					}
 
 					ForEach(Array(mine)) { j in JobRow(job: j, done: uploader.sent(j), palette: p) }
@@ -59,15 +59,15 @@ struct UploadsView: View {
 					Button { uploader.wifiOnly.toggle() } label: {
 						HStack {
 							VStack(alignment: .leading, spacing: 1) {
-								Text("Só no Wi-Fi").font(.system(size: 14, weight: .heavy)).foregroundStyle(p.text)
-								Text("Os próximos envios esperam o Wi-Fi").font(.system(size: 12)).foregroundStyle(p.muted)
+								Text("Só no Wi-Fi").font(.app(size: 14, weight: .heavy)).foregroundStyle(p.text)
+								Text("Os próximos envios esperam o Wi-Fi").font(.app(size: 12)).foregroundStyle(p.muted)
 							}
 							Spacer()
-							Capsule().fill(uploader.wifiOnly ? p.accent : TripColors.line).frame(width: 52, height: 32)
+							Capsule().fill(uploader.wifiOnly ? p.accent : p.line).frame(width: 52, height: 32)
 								.overlay(alignment: uploader.wifiOnly ? .trailing : .leading) { Circle().fill(Color(hex: 0xF2F5F9)).frame(width: 26, height: 26).padding(3) }
 						}
 						.padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 10)
-						.background(TripColors.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+						.background(p.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 					}
 					.buttonStyle(.plain)
 					.accessibilityAddTraits(uploader.wifiOnly ? [.isButton, .isSelected] : .isButton)
@@ -96,30 +96,30 @@ private struct JobRow: View {
 			switch job.state {
 			case .done: return ("Pronto", Stickers.mint)
 			case .failed: return ("Erro", Stickers.peach)
-			case .waiting, .preparing: return (job.wifiOnly ? "Esperando Wi-Fi" : "Na fila", StickerColor(fill: TripColors.surface2, edge: TripColors.surface2, ink: TripColors.soft))
+			case .waiting, .preparing: return (job.wifiOnly ? "Esperando Wi-Fi" : "Na fila", StickerColor(fill: p.surface, edge: p.surface, ink: p.soft))
 			default: return ("\(Int(done * 100 / max(job.size, 1)))%", StickerColor(fill: p.accent, edge: p.accent, ink: p.accentInk))
 			}
 		}()
 		HStack(spacing: 12) {
 			LocalPreview(job: job).frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 			VStack(alignment: .leading, spacing: 1) {
-				Text(job.name).font(.system(size: 14, weight: .heavy)).foregroundStyle(p.text).lineLimit(1)
-				Text(job.error ?? mb(job.size)).font(.system(size: 12)).foregroundStyle(job.error != nil ? Color(hex: 0xFFB38A) : p.muted).lineLimit(2)
+				Text(job.name).font(.app(size: 14, weight: .heavy)).foregroundStyle(p.text).lineLimit(1)
+				Text(job.error ?? mb(job.size)).font(.app(size: 12)).foregroundStyle(job.error != nil ? Color(hex: 0xFFB38A) : p.muted).lineLimit(2)
 			}
 			Spacer(minLength: 0)
 			if job.state == .failed {
 				Button { uploader.retry(job.id) } label: {
-					Image(systemName: "arrow.clockwise").font(.system(size: 17, weight: .semibold)).foregroundStyle(p.text)
-						.frame(width: 44, height: 44).background(TripColors.surface2, in: Circle())
+					Image(systemName: "arrow.clockwise").font(.app(size: 17, weight: .semibold)).foregroundStyle(p.text)
+						.frame(width: 44, height: 44).background(p.surface, in: Circle())
 				}
 				.buttonStyle(.plain).accessibilityLabel("Tentar de novo")
 			} else {
-				Text(label).font(.system(size: 12, weight: .heavy)).foregroundStyle(color.ink)
+				Text(label).font(.app(size: 12, weight: .heavy)).foregroundStyle(color.ink)
 					.padding(.horizontal, 9).padding(.vertical, 5).background(color.fill, in: RoundedRectangle(cornerRadius: 10))
 			}
 		}
 		.padding(8)
-		.background(TripColors.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+		.background(p.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 		.contextMenu {
 			if job.active { Button("Cancelar envio", role: .destructive) { uploader.cancel(job.id) } }
 		}
@@ -148,10 +148,11 @@ private struct ProgressBar: View {
 	let fraction: Double
 	let fill: Color
 	let stripe: Color
+	let track: Color
 
 	var body: some View {
 		GeometryReader { g in
-			Capsule().fill(TripColors.surface2)
+			Capsule().fill(track)
 				.overlay(alignment: .leading) {
 					Capsule().fill(fill)
 						.overlay(

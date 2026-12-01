@@ -46,7 +46,7 @@ struct PhotoView: View {
 				VStack {
 					topBar(index: items.firstIndex(of: current) ?? 0, count: items.count, palette: p)
 					Spacer()
-					if let status = saver.status { SaveStatus(text: status, busy: saver.active) }
+					if let status = saver.status { SaveStatus(text: status, busy: saver.active, tint: p.glass) }
 					card(current, album: album, palette: p)
 				}
 			}
@@ -87,7 +87,7 @@ struct PhotoView: View {
 			if m.isVideo, let url = URL(string: m.playURL), !m.playURL.isEmpty {
 				Button { playing = url } label: {
 					Image(systemName: "play.fill").font(.system(size: 32)).foregroundStyle(.white)
-						.frame(width: 84, height: 84).glass(Circle(), tint: TripColors.glass)
+						.frame(width: 84, height: 84).glass(Circle(), tint: AppColors.glass)
 				}
 				.buttonStyle(.plain)
 				.accessibilityLabel("Assistir")
@@ -100,10 +100,10 @@ struct PhotoView: View {
 
 	private func topBar(index: Int, count: Int, palette: AlbumPalette) -> some View {
 		HStack {
-			GlassIconButton(systemName: "xmark", label: "Fechar", tint: TripColors.glass) { dismiss() }
+			GlassIconButton(systemName: "xmark", label: "Fechar", tint: palette.glass) { dismiss() }
 			Spacer()
-			Text("\(index + 1) de \(count)").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
-				.padding(.horizontal, 12).frame(height: 32).glass(Capsule(), tint: TripColors.glass)
+			Text("\(index + 1) de \(count)").font(.app(size: 13, weight: .heavy)).foregroundStyle(.white)
+				.padding(.horizontal, 12).frame(height: 32).glass(Capsule(), tint: palette.glass)
 			Spacer()
 			Color.clear.frame(width: 44, height: 44)
 		}
@@ -118,8 +118,8 @@ struct PhotoView: View {
 					HStack(spacing: 10) {
 						Avatar(name: m.uploader.name, id: m.uploader.id, url: m.uploader.avatarURL, size: 40)
 						VStack(alignment: .leading, spacing: 1) {
-							Text(m.uploader.name.isEmpty ? "Alguém" : m.uploader.name).font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
-							Text(Labels.moment(m.moment)).font(Type.small).foregroundStyle(TripColors.soft)
+							Text(m.uploader.name.isEmpty ? "Alguém" : m.uploader.name).font(.app(size: 17, weight: .heavy)).foregroundStyle(p.text)
+							Text(Labels.moment(m.moment)).font(Type.small).foregroundStyle(p.soft)
 						}
 					}
 					.contentShape(Rectangle())
@@ -138,13 +138,13 @@ struct PhotoView: View {
 			HStack(spacing: 8) {
 				HStack(spacing: 0) {
 					Button { like(m) } label: {
-						Image(systemName: m.liked ? "heart.fill" : "heart").font(.system(size: 20, weight: .semibold))
+						Image(systemName: m.liked ? "heart.fill" : "heart").font(.app(size: 20, weight: .semibold))
 							.foregroundStyle(m.liked ? AppColors.heart : p.text).frame(width: 44, height: 44)
 					}
 					.accessibilityLabel(m.liked ? "Descurtir" : "Curtir")
 					if m.likeCount > 0 {
 						Button { likesFor = m.id } label: {
-							Text("\(m.likeCount)").font(.system(size: 13, weight: .heavy)).foregroundStyle(p.text).padding(.trailing, 14).frame(height: 44)
+							Text("\(m.likeCount)").font(.app(size: 13, weight: .heavy)).foregroundStyle(p.text).padding(.trailing, 14).frame(height: 44)
 						}
 						.accessibilityLabel("Ver quem curtiu")
 					}
@@ -152,8 +152,8 @@ struct PhotoView: View {
 				.background(p.surface, in: Capsule())
 				Button { commentsFor = m.id } label: {
 					HStack(spacing: 6) {
-						Image(systemName: "bubble.left").font(.system(size: 18, weight: .semibold))
-						if m.commentCount > 0 { Text("\(m.commentCount)").font(.system(size: 13, weight: .heavy)) }
+						Image(systemName: "bubble.left").font(.app(size: 18, weight: .semibold))
+						if m.commentCount > 0 { Text("\(m.commentCount)").font(.app(size: 13, weight: .heavy)) }
 					}
 					.foregroundStyle(p.text).padding(.horizontal, 13).frame(height: 44)
 					.background(p.surface, in: Capsule())
@@ -163,7 +163,7 @@ struct PhotoView: View {
 				// Anyone can save the original (full quality, as sent) to their Photos.
 				if m.canSave {
 					Button { saver.save([m]) } label: {
-						Image(systemName: "arrow.down.to.line").font(.system(size: 17, weight: .semibold)).foregroundStyle(p.text)
+						Image(systemName: "arrow.down.to.line").font(.app(size: 17, weight: .semibold)).foregroundStyle(p.text)
 							.frame(width: 44, height: 44).background(p.surface, in: Circle())
 					}
 					.disabled(saver.active)
@@ -177,7 +177,7 @@ struct PhotoView: View {
 							do { repo.put(try await API.setCover(albumID, mediaID: m.id)); error = nil } catch { self.error = repo.handle(error) }
 						}
 					} label: {
-						Image(systemName: isCover ? "photo.fill" : "photo").font(.system(size: 17, weight: .semibold)).foregroundStyle(isCover ? p.accentInk : p.text)
+						Image(systemName: isCover ? "photo.fill" : "photo").font(.app(size: 17, weight: .semibold)).foregroundStyle(isCover ? p.accentInk : p.text)
 							.frame(width: 44, height: 44).background(isCover ? p.accent : p.surface, in: Circle())
 					}
 					.disabled(isCover)
@@ -185,7 +185,7 @@ struct PhotoView: View {
 				}
 				if canModerate(m, album) {
 					Button { confirmDelete = true } label: {
-						Image(systemName: "trash").font(.system(size: 17, weight: .semibold)).foregroundStyle(p.text)
+						Image(systemName: "trash").font(.app(size: 17, weight: .semibold)).foregroundStyle(p.text)
 							.frame(width: 44, height: 44).background(p.surface, in: Circle())
 					}
 					.accessibilityLabel("Apagar")
@@ -195,7 +195,7 @@ struct PhotoView: View {
 			.padding(.top, 10)
 		}
 		.padding(14)
-		.glass(RoundedRectangle(cornerRadius: 26, style: .continuous), tint: TripColors.glass)
+		.glass(RoundedRectangle(cornerRadius: 26, style: .continuous), tint: p.glass)
 		.padding(10)
 	}
 
@@ -249,7 +249,7 @@ private struct VideoScreen: View {
 		ZStack(alignment: .topLeading) {
 			Color.black.ignoresSafeArea()
 			if let player { VideoPlayer(player: player).ignoresSafeArea() }
-			GlassIconButton(systemName: "xmark", label: "Fechar", tint: TripColors.glass) { dismiss() }.padding(12)
+			GlassIconButton(systemName: "xmark", label: "Fechar", tint: AppColors.glass) { dismiss() }.padding(12)
 		}
 		.onAppear {
 			let p = AVPlayer(url: url)

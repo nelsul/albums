@@ -19,7 +19,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -27,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -89,13 +95,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The colors an album screen uses. Trips have their own; the other kinds will get theirs. */
+/** The colors of an album's screens. Trips have their own; the other kinds use the app's (iOS: AlbumPalette in Theme.swift). */
 data class AlbumPalette(
 	val bg: Color, val surface: Color, val text: Color, val muted: Color, val dashed: Color,
 	val accent: Color, val accentInk: Color, val accentEdge: Color, val ticketEdge: Color,
+	/** Floating controls over the photos. */
+	val glass: Color,
+	/** Secondary text over photos (the place, the moment). */
+	val soft: Color,
+	/** Photo tiles and cards. */
+	val tile: Color,
+	val line: Color,
 )
 
-val TripPalette = AlbumPalette(TripColors.bg, TripColors.surface2, TripColors.text, TripColors.muted, TripColors.dashed, TripColors.accent, TripColors.accentInk, TripColors.accentShadow, TripColors.pressedShadow)
-val PlainPalette = AlbumPalette(AppColors.bg, Color(0xFF1C1C22), AppColors.text, AppColors.muted, Color(0xFF3A3A44), AppColors.pill, AppColors.pillInk, Color(0xFF9A9AA4), Color(0xFF0E0E12))
+val TripPalette = AlbumPalette(TripColors.bg, TripColors.surface2, TripColors.text, TripColors.muted, TripColors.dashed, TripColors.accent, TripColors.accentInk, TripColors.accentShadow, TripColors.pressedShadow,
+	TripColors.glass, TripColors.soft, TripColors.surface, TripColors.line)
+val PlainPalette = AlbumPalette(AppColors.bg, Color(0xFF1C1C22), AppColors.text, AppColors.muted, Color(0xFF3A3A44), AppColors.pill, AppColors.pillInk, Color(0xFF9A9AA4), Color(0xFF0E0E12),
+	AppColors.glass, Color(0xFFD1D1D6), Color(0xFF16161C), Color(0xFF2A2A32))
 
 fun paletteOf(kind: AlbumKind) = if (kind == AlbumKind.Trip) TripPalette else PlainPalette
 
@@ -159,8 +175,8 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	}
 
 	if (album == null) {
-		Box(Modifier.fillMaxSize().background(TripColors.bg), contentAlignment = Alignment.Center) {
-			Text(error ?: "Carregando…", style = Type.label, color = TripColors.muted)
+		Box(Modifier.fillMaxSize().background(AppColors.bg), contentAlignment = Alignment.Center) {
+			Text(error ?: "Carregando…", style = Type.label, color = AppColors.muted)
 		}
 		return
 	}
@@ -197,7 +213,8 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 		LazyVerticalGrid(
 			GridCells.Fixed(3),
 			Modifier.fillMaxSize(),
-			contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
+			// Room for the bottom button, the upload pill and the navigation bar (3-button phones too).
+			contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 150.dp),
 			horizontalArrangement = Arrangement.spacedBy(6.dp),
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
@@ -224,10 +241,10 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			}
 			if (!selecting) {
 				item { AddTile(p, addPhotos) }
-				items(mine, key = { "local-" + it.id }) { j -> LocalTile(j, sentBytes[j.id], onClick = onUploads) }
+				items(mine, key = { "local-" + it.id }) { j -> LocalTile(j, sentBytes[j.id], p, onClick = onUploads) }
 			}
 			items(items, key = { it.id }) { m ->
-				Tile(m, chosen = choosingCover && m.id == album.coverMediaId, picked = if (selecting) m.id in chosen else null, onClick = {
+				Tile(m, p, chosen = choosingCover && m.id == album.coverMediaId, picked = if (selecting) m.id in chosen else null, onClick = {
 					when {
 						selecting -> if (m.canSave) chosen = if (m.id in chosen) chosen - m.id else chosen + m.id
 						choosingCover -> { choosingCover = false; changeCover { com.nelsul.albums.core.Api.setCover(albumId, m.id) } }
@@ -235,11 +252,14 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 					}
 				})
 			}
-			if (feed != null && items.isEmpty() && mine.isEmpty()) item(span = { GridItemSpan(2) }) {
+			if (feed != null && items.isEmpty() && mine.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
 				Text(if (selected != null) "Nenhuma foto deste dia ainda." else "Nenhuma foto ainda. Toque em Foto para enviar as suas.",
 					style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted, modifier = Modifier.padding(8.dp))
 			}
 		}
+
+		// Behind the status bar, a soft shade: what scrolls under it never mixes with the clock.
+		Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Brush.verticalGradient(listOf(p.bg.copy(alpha = 0.85f), p.bg.copy(alpha = 0.4f)))))
 
 		if (choosingCover) Glass(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(12.dp).fillMaxWidth(), RoundedCornerShape(22.dp), color = Color(0xF00E141E)) {
 			Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -252,7 +272,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 		if (!choosingCover) Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
 			error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C), modifier = Modifier.padding(bottom = 8.dp)) }
 			if (!selecting && (sending > 0 || failed > 0)) {
-				Glass(Modifier.padding(bottom = 10.dp).height(36.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onUploads), CircleShape, color = TripColors.glass) {
+				Glass(Modifier.padding(bottom = 10.dp).heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onUploads), CircleShape, color = p.glass) {
 					Text(
 						if (failed > 0) "$failed com erro · ver envios" else "Enviando $sending ${if (sending == 1) "arquivo" else "arquivos"}…",
 						style = Type.label, color = if (failed > 0) Color(0xFFFFB38A) else p.text,
@@ -269,7 +289,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 						selecting = false; chosen = emptySet()
 					}
 				},
-				Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.download,
+				Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.download, enabled = chosen.isNotEmpty(),
 			) else TactileButton(
 				selected?.let { "Adicionar ao dia $it" } ?: "Adicionar fotos", addPhotos, Modifier.fillMaxWidth(),
 				fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.plus,
@@ -331,19 +351,19 @@ private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, 
 			Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 0.75f to p.bg.copy(alpha = 0.8f), 1f to p.bg)))
 		}
 		Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp)) {
-			Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Voltar", onClick = onBack), CircleShape, color = TripColors.glass) {
+			Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Voltar", onClick = onBack), CircleShape, color = p.glass) {
 				Icon(Icons.back, "Voltar", Modifier.align(Alignment.Center).size(22.dp), tint = p.text)
 			}
 			Spacer(Modifier.weight(1f))
 			// The owner changes the cover.
 			if (onCover != null) {
-				Glass(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !coverBusy, role = Role.Button, onClickLabel = "Mudar a capa", onClick = onCover), CircleShape, color = TripColors.glass) {
+				Glass(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !coverBusy, role = Role.Button, onClickLabel = "Mudar a capa", onClick = onCover), CircleShape, color = p.glass) {
 					if (coverBusy) CircularProgressIndicator(Modifier.align(Alignment.Center).size(18.dp), color = p.text, strokeWidth = 2.dp)
 					else Icon(Icons.image, "Mudar a capa", Modifier.align(Alignment.Center).size(20.dp), tint = p.text)
 				}
 				Spacer(Modifier.size(8.dp))
 			}
-			Glass(Modifier.height(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Convidar pessoas", onClick = onInvite), CircleShape, color = TripColors.glass) {
+			Glass(Modifier.height(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Convidar pessoas", onClick = onInvite), CircleShape, color = p.glass) {
 				Row(Modifier.align(Alignment.Center).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
 					Icon(Icons.invite, null, Modifier.size(18.dp), tint = p.text)
 					Text("Convidar", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.text, modifier = Modifier.padding(start = 6.dp))
@@ -359,7 +379,7 @@ private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, 
 				}
 			}
 			Text(a.title, style = Type.display, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-			if (a.place.isNotEmpty()) Text(a.place, style = Type.label.copy(fontWeight = FontWeight.Normal), color = TripColors.soft)
+			if (a.place.isNotEmpty()) Text(a.place, style = Type.label.copy(fontWeight = FontWeight.Normal), color = p.soft)
 		}
 	}
 }
@@ -367,7 +387,11 @@ private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, 
 /** The days of the trip as boarding passes: "Tudo", then DIA 1, DIA 2… */
 @Composable
 private fun DayTickets(count: Int, selected: Int?, p: AlbumPalette, onPick: (Int?) -> Unit) {
-	LazyRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 4.dp)) {
+	// The chosen day (today, when the trip is on) is in sight, with the one before it showing.
+	val state = rememberLazyListState()
+	LaunchedEffect(selected) { state.animateScrollToItem(((selected ?: 0) - 1).coerceAtLeast(0)) }
+	// Edge to edge, like the home filters: the row runs under the grid's side padding.
+	LazyRow(Modifier.fullBleed(16.dp).padding(top = 14.dp), state, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
 		item { Ticket("TUDO", "", selected == null, p) { onPick(null) } }
 		items((1..count).toList()) { n -> Ticket("DIA", "$n", selected == n, p) { onPick(n) } }
 	}
@@ -419,9 +443,9 @@ private fun AddTile(p: AlbumPalette, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Tile(m: Media, chosen: Boolean = false, picked: Boolean? = null, onClick: () -> Unit) {
-	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(TripColors.surface)
-		.then(if (chosen || picked == true) Modifier.border(3.dp, TripColors.accent, RoundedCornerShape(16.dp)) else Modifier)
+private fun Tile(m: Media, p: AlbumPalette, chosen: Boolean = false, picked: Boolean? = null, onClick: () -> Unit) {
+	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(p.tile)
+		.then(if (chosen || picked == true) Modifier.border(3.dp, p.accent, RoundedCornerShape(16.dp)) else Modifier)
 		.graphicsLayer { alpha = if (picked != null && !m.canSave) 0.4f else 1f }
 		.clickable(role = if (picked != null) Role.Checkbox else Role.Image, onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir", onClick = onClick)) {
 		if (m.isVideo) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF26445C), Color(0xFF14202C)))))
@@ -450,21 +474,21 @@ private fun Tile(m: Media, chosen: Boolean = false, picked: Boolean? = null, onC
 		// Choosing: a ring that fills with a check.
 		if (picked != null && m.canSave) Box(
 			Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape)
-				.background(if (picked) TripColors.accent else Color(0x59000000)).border(2.dp, Color.White, CircleShape),
+				.background(if (picked) p.accent else Color(0x59000000)).border(2.dp, Color.White, CircleShape),
 			contentAlignment = Alignment.Center,
-		) { if (picked) Icon(Icons.check, null, Modifier.size(15.dp), tint = TripColors.accentInk) }
+		) { if (picked) Icon(Icons.check, null, Modifier.size(15.dp), tint = p.accentInk) }
 	}
 }
 
 /** A file still on this phone, on its way: the local picture, dimmed, with the progress around it. */
 @Composable
-private fun LocalTile(job: UploadJob, sent: Long?, onClick: () -> Unit) {
+private fun LocalTile(job: UploadJob, sent: Long?, p: AlbumPalette, onClick: () -> Unit) {
 	val failed = job.state == UploadJob.State.Failed
 	val progress = when (job.state) {
 		UploadJob.State.Done, UploadJob.State.Finishing -> 1f
 		else -> ((sent ?: (job.etags.size * job.partSize)).toFloat() / job.size.coerceAtLeast(1)).coerceIn(0f, 1f)
 	}
-	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(TripColors.surface).clickable(role = Role.Button, onClickLabel = "Ver envio", onClick = onClick)) {
+	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(p.tile).clickable(role = Role.Button, onClickLabel = "Ver envio", onClick = onClick)) {
 		val ctx = LocalContext.current
 		val thumb by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, job.sourceUri) {
 			value = withContext(Dispatchers.IO) { LocalThumbs.load(ctx, android.net.Uri.parse(job.sourceUri), job.isVideo, 240) }?.asImageBitmap()

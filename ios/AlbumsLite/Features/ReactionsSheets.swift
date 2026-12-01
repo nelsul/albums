@@ -17,12 +17,12 @@ struct CommentsSheet: View {
 	@State private var error: String?
 	@State private var deleting: Comment?
 	@State private var person: Person?
+	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
 		let p = palette
 		VStack(spacing: 0) {
-			Text("Comentários").font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
-				.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 6)
+			SheetHeader(title: "Comentários", palette: p) { dismiss() }
 			ScrollViewReader { proxy in
 				ScrollView {
 					LazyVStack(alignment: .leading, spacing: 0) {
@@ -50,7 +50,7 @@ struct CommentsSheet: View {
 				let ready = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending
 				Button(action: send) {
 					ZStack {
-						if sending { ProgressView().tint(p.accentInk) } else { Image(systemName: "arrow.right").font(.system(size: 18, weight: .bold)) }
+						if sending { ProgressView().tint(p.accentInk) } else { Image(systemName: "arrow.right").font(.app(size: 18, weight: .bold)) }
 					}
 					.foregroundStyle(ready ? p.accentInk : p.muted)
 					.frame(width: 46, height: 46).background(ready ? p.accent : p.bg, in: Circle())
@@ -74,7 +74,7 @@ struct CommentsSheet: View {
 				.onTapGesture { person = c.author }
 			VStack(alignment: .leading, spacing: 2) {
 				HStack(spacing: 0) {
-					Text(c.author.name.isEmpty ? "Alguém" : c.author.name).font(.system(size: 13, weight: .heavy)).foregroundStyle(palette.text).lineLimit(1)
+					Text(c.author.name.isEmpty ? "Alguém" : c.author.name).font(.app(size: 13, weight: .heavy)).foregroundStyle(palette.text).lineLimit(1)
 					Text(" · \(Labels.ago(c.createdAt))").font(Type.small).foregroundStyle(palette.muted)
 				}
 				Text(c.body).font(Type.body).foregroundStyle(palette.text).fixedSize(horizontal: false, vertical: true)
@@ -82,7 +82,7 @@ struct CommentsSheet: View {
 			Spacer(minLength: 0)
 			if c.author.id == myID || canModerate {
 				Button { deleting = c } label: {
-					Image(systemName: "trash").font(.system(size: 15)).foregroundStyle(palette.muted).frame(width: 44, height: 44)
+					Image(systemName: "trash").font(.app(size: 15)).foregroundStyle(palette.muted).frame(width: 44, height: 44)
 				}
 				.buttonStyle(.plain).accessibilityLabel("Apagar comentário")
 			}
@@ -91,7 +91,7 @@ struct CommentsSheet: View {
 	}
 
 	private func hint(_ s: String) -> some View {
-		Text(s).font(.system(size: 13)).foregroundStyle(palette.muted).padding(.horizontal, 20).padding(.vertical, 14)
+		Text(s).font(.app(size: 13)).foregroundStyle(palette.muted).padding(.horizontal, 20).padding(.vertical, 14)
 	}
 
 	private func load() async {
@@ -136,19 +136,20 @@ struct LikesSheet: View {
 	@State private var people: [Person]?
 	@State private var error: String?
 	@State private var person: Person?
+	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			Text("Curtidas").font(.system(size: 17, weight: .heavy)).foregroundStyle(palette.text).padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 6)
+			SheetHeader(title: "Curtidas", palette: palette) { dismiss() }
 			ScrollView {
 				LazyVStack(alignment: .leading, spacing: 2) {
 					if let people {
-						if people.isEmpty { Text("Ninguém curtiu ainda.").font(.system(size: 13)).foregroundStyle(palette.muted).padding(20) }
+						if people.isEmpty { Text("Ninguém curtiu ainda.").font(.app(size: 13)).foregroundStyle(palette.muted).padding(20) }
 						ForEach(people) { u in
 							HStack(spacing: 12) {
 								Avatar(name: u.name, id: u.id, url: u.avatarURL, size: 40)
 								VStack(alignment: .leading, spacing: 1) {
-									Text(u.name.isEmpty ? "Alguém" : u.name).font(.system(size: 16, weight: .bold)).foregroundStyle(palette.text)
+									Text(u.name.isEmpty ? "Alguém" : u.name).font(.app(size: 16, weight: .bold)).foregroundStyle(palette.text)
 									if !u.handle.isEmpty { Text("@\(u.handle)").font(Type.small).foregroundStyle(palette.muted) }
 								}
 							}
@@ -157,7 +158,7 @@ struct LikesSheet: View {
 							.onTapGesture { person = u }
 						}
 					} else {
-						Text(error ?? "Carregando…").font(.system(size: 13)).foregroundStyle(palette.muted).padding(20)
+						Text(error ?? "Carregando…").font(.app(size: 13)).foregroundStyle(palette.muted).padding(20)
 					}
 				}
 			}
@@ -168,5 +169,21 @@ struct LikesSheet: View {
 		.task {
 			do { people = try await API.likes(mediaID) } catch { self.error = repo.handle(error) }
 		}
+	}
+}
+
+/// A sheet's title with its close button, the same as Android's sheets.
+private struct SheetHeader: View {
+	let title: String
+	let palette: AlbumPalette
+	let close: () -> Void
+
+	var body: some View {
+		HStack {
+			Text(title).font(.app(size: 17, weight: .heavy)).foregroundStyle(palette.text)
+			Spacer()
+			GlassIconButton(systemName: "xmark", label: "Fechar", tint: palette.glass, action: close)
+		}
+		.padding(.leading, 20).padding(.trailing, 12).padding(.top, 12).padding(.bottom, 2)
 	}
 }

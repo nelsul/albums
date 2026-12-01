@@ -162,7 +162,7 @@ fun WelcomeScreen(onSignedIn: (needsProfile: Boolean) -> Unit) {
 			Glass(
 				Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(12.dp).fillMaxWidth(),
 				RoundedCornerShape(30.dp),
-				color = Color(0xE616161C),
+				color = AppColors.sheet,
 			) {
 				Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 					Row(verticalAlignment = Alignment.CenterVertically) {

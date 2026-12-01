@@ -58,12 +58,14 @@ struct HomeView: View {
 				}
 				.padding(.bottom, 120)
 			}
+			// Cut at the status bar, as on Android: cards never draw behind the clock.
+			.clipped()
 			.refreshable { await load() }
 
 			Button { joining = true } label: {
 				HStack(spacing: 8) {
-					Image(systemName: "qrcode").font(.system(size: 16, weight: .semibold))
-					Text("Entrar com código").font(.system(size: 14, weight: .semibold))
+					Image(systemName: "qrcode").font(.app(size: 16, weight: .semibold))
+					Text("Entrar com código").font(.app(size: 14, weight: .semibold))
 				}
 				.foregroundStyle(AppColors.text)
 				.padding(.horizontal, 20).frame(height: 52)
@@ -105,7 +107,7 @@ struct HomeView: View {
 
 	private var header: some View {
 		HStack(spacing: 8) {
-			Text("Álbuns").font(.system(size: 28, weight: .heavy)).foregroundStyle(AppColors.text)
+			Text("Álbuns").font(.app(size: 28, weight: .heavy)).foregroundStyle(AppColors.text)
 			Spacer()
 			GlassIconButton(systemName: "bell", label: repo.unread > 0 ? "Notificações, \(repo.unread) novas" : "Notificações") { repo.path.append(.notifications) }
 				.overlay(alignment: .topTrailing) {
@@ -137,18 +139,20 @@ struct HomeView: View {
 				ForEach(filters, id: \.1) { kind, label in
 					let on = filter == kind
 					Button { filter = kind } label: {
+						// A 36 pt chip in a 44 pt touch area.
 						Text(label).font(Type.label)
 							.foregroundStyle(on ? AppColors.pillInk : AppColors.text)
-							.padding(.horizontal, 14).frame(height: 36)
+							.padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 36)
 							.background(on ? AnyShapeStyle(AppColors.pill) : AnyShapeStyle(AppColors.glass), in: Capsule())
 							.overlay(Capsule().stroke(on ? .clear : AppColors.glassLine, lineWidth: 1))
+							.frame(minHeight: 44).contentShape(Rectangle())
 					}
 					.buttonStyle(.plain)
 				}
 			}
 			.padding(.horizontal, 16)
 		}
-		.padding(.top, 12)
+		.padding(.top, 8)
 	}
 
 	private var empty: some View {
@@ -177,7 +181,7 @@ private struct WaitingCard: View {
 				Cover(kind: AlbumKind.of(w.kind), url: w.coverURL, pixelSize: 192)
 					.frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 				VStack(alignment: .leading, spacing: 4) {
-					Text(w.title).font(.system(size: 16, weight: .bold)).foregroundStyle(AppColors.text).lineLimit(1)
+					Text(w.title).font(.app(size: 16, weight: .bold)).foregroundStyle(AppColors.text).lineLimit(1)
 					HStack(spacing: 6) {
 						Avatar(name: who.name, id: who.id, url: who.avatarURL, size: 20)
 						Text(w.isInvited ? "\(who.name.isEmpty ? "Alguém" : who.name) te convidou" : "Esperando \(w.owner.name.isEmpty ? "o dono" : w.owner.name) aprovar")
@@ -208,7 +212,7 @@ private struct SecondaryPill: View {
 
 	var body: some View {
 		Button(action: action) {
-			Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(AppColors.text)
+			Text(title).font(.app(size: 14, weight: .semibold)).foregroundStyle(AppColors.text)
 				.frame(maxWidth: .infinity, minHeight: 50).background(AppColors.field, in: Capsule())
 		}
 		.buttonStyle(.plain).disabled(!enabled)
@@ -238,13 +242,13 @@ private struct FeaturedCard: View {
 				.overlay(alignment: .bottom) {
 					HStack {
 						VStack(alignment: .leading, spacing: 2) {
-							Text(album.title).font(.system(size: 24, weight: .heavy)).foregroundStyle(AppColors.text).lineLimit(1)
+							Text(album.title).font(.app(size: 24, weight: .heavy)).foregroundStyle(AppColors.text).lineLimit(1)
 							Text([album.albumKind.label, Trips.range(start, Day(album.endsOn)), "\(album.memberCount) \(album.memberCount == 1 ? "pessoa" : "pessoas")"]
 								.filter { !$0.isEmpty }.joined(separator: " · "))
 								.font(Type.small).foregroundStyle(AppColors.muted).lineLimit(1)
 						}
-						Spacer()
-						Text("Abrir").font(.system(size: 14, weight: .semibold)).foregroundStyle(AppColors.pillInk)
+						Spacer(minLength: 10)
+						Text("Abrir").font(.app(size: 14, weight: .semibold)).foregroundStyle(AppColors.pillInk)
 							.padding(.horizontal, 16).frame(height: 44).background(AppColors.pill, in: Capsule())
 					}
 					.padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
@@ -270,7 +274,7 @@ private struct SmallCard: View {
 				.frame(height: 140)
 				.overlay(alignment: .bottom) {
 					VStack(alignment: .leading, spacing: 0) {
-						Text(album.title).font(.system(size: 15, weight: .bold)).foregroundStyle(AppColors.text).lineLimit(1)
+						Text(album.title).font(.app(size: 15, weight: .bold)).foregroundStyle(AppColors.text).lineLimit(1)
 						Text(album.albumKind.label).font(Type.small).foregroundStyle(AppColors.muted)
 					}
 					.frame(maxWidth: .infinity, alignment: .leading)
@@ -298,7 +302,11 @@ struct JoinSheet: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 12) {
-			Text("Entrar com código").font(.system(size: 22, weight: .heavy)).foregroundStyle(AppColors.text)
+			HStack {
+				Text("Entrar com código").font(.app(size: 22, weight: .heavy)).foregroundStyle(AppColors.text)
+				Spacer()
+				GlassIconButton(systemName: "xmark", label: "Fechar") { dismiss() }
+			}
 			if let p = preview {
 				// Outside, only the cover, the name and the owner.
 				Cover(kind: AlbumKind.of(p.kind), url: p.coverURL, pixelSize: 720)
@@ -318,19 +326,19 @@ struct JoinSheet: View {
 					PillButton(title: "Aceitar convite", loading: busy, action: join)
 				} else if p.isRequested {
 					Text("Pedido enviado. \(p.owner.name.isEmpty ? "O dono" : p.owner.name) precisa aprovar sua entrada; você recebe uma notificação.")
-						.font(.system(size: 14)).foregroundStyle(AppColors.text).fixedSize(horizontal: false, vertical: true)
+						.font(.app(size: 14)).foregroundStyle(AppColors.text).fixedSize(horizontal: false, vertical: true)
 					PillButton(title: "Ok") { dismiss() }
 					Button("Cancelar pedido", action: withdraw).font(Type.label).foregroundStyle(AppColors.muted).frame(maxWidth: .infinity).touchTarget().disabled(busy)
 				} else {
 					PillButton(title: "Pedir para entrar", loading: busy, action: join)
 					Text("\(p.owner.name.isEmpty ? "Quem criou o álbum" : p.owner.name) aprova quem entra. Quem entra vê e envia fotos.")
-						.font(.system(size: 12)).foregroundStyle(AppColors.faint).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+						.font(.app(size: 12)).foregroundStyle(AppColors.faint).frame(maxWidth: .infinity).multilineTextAlignment(.center)
 				}
 			} else {
 				VStack(alignment: .leading, spacing: 4) {
 					Text("Código do convite").font(Type.small).foregroundStyle(AppColors.muted)
 					TextField("", text: $code)
-						.font(.system(size: 22, weight: .heavy)).kerning(3).foregroundStyle(AppColors.text)
+						.font(.app(size: 22, weight: .heavy)).kerning(3).foregroundStyle(AppColors.text)
 						.textInputAutocapitalization(.characters).autocorrectionDisabled()
 						.submitLabel(.go).onSubmit(look)
 						.focused($focused)

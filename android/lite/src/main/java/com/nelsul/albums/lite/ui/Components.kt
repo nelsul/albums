@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clipToBounds
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.nelsul.albums.core.AlbumKind
+import com.nelsul.albums.core.stableHash
 import com.nelsul.albums.lite.mediaKey
 
 /** A glass panel. Lite has no live blur (Android 11): a translucent tint over whatever is behind. */
@@ -53,7 +55,7 @@ fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(24.dp
 @Composable
 fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
 	Box(
-		modifier.height(50.dp).clip(CircleShape).background(if (enabled) AppColors.pill else AppColors.pill.copy(alpha = 0.5f))
+		modifier.height(50.dp).clip(CircleShape).background(if (enabled) AppColors.pill else AppColors.pillOff)
 			.clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick),
 		contentAlignment = Alignment.Center,
 	) {
@@ -109,10 +111,11 @@ fun TactileButton(
 	enabled: Boolean = true,
 	loading: Boolean = false,
 ) {
-	Box(modifier.height(height + 4.dp)) {
+	// Dimmed as a whole when off, so the edge doesn't show through the fill.
+	Box(modifier.height(height + 4.dp).graphicsLayer { alpha = if (enabled) 1f else 0.55f }) {
 		Box(Modifier.fillMaxWidth().height(height).offset(y = 4.dp).clip(CircleShape).background(edge))
 		Box(
-			Modifier.fillMaxWidth().height(height).clip(CircleShape).background(if (enabled) fill else fill.copy(alpha = 0.55f))
+			Modifier.fillMaxWidth().height(height).clip(CircleShape).background(fill)
 				.clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick),
 			contentAlignment = Alignment.Center,
 		) {
@@ -150,7 +153,7 @@ private val avatarColors = listOf(Stickers.butter, Stickers.peach, Stickers.mint
  */
 @Composable
 fun Avatar(name: String, id: String, url: String, size: Dp, modifier: Modifier = Modifier) {
-	val c = avatarColors[(name.trim().lowercase().ifEmpty { id }.hashCode() and 0x7fffffff) % avatarColors.size]
+	val c = avatarColors[stableHash(name.trim().lowercase().ifEmpty { id }) % avatarColors.size]
 	Box(modifier.size(size).clip(CircleShape).background(c.fill), contentAlignment = Alignment.Center) {
 		Text(name.firstOrNull()?.uppercase() ?: "?", color = c.ink, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
 		if (url.isNotEmpty()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

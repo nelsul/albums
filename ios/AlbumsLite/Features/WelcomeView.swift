@@ -40,9 +40,9 @@ struct WelcomeView: View {
 			if step == .welcome {
 				VStack(spacing: 0) {
 					Text("Boas-vindas ao").font(Type.label).foregroundStyle(AppColors.faint)
-					Text("Albums").font(.system(size: 42, weight: .heavy)).foregroundStyle(AppColors.text)
+					Text("Albums").font(.app(size: 42, weight: .heavy)).foregroundStyle(AppColors.text)
 					Text("Um álbum para cada viagem, casamento, aniversário ou rolê. Todo mundo envia as fotos, em qualidade original.")
-						.font(.system(size: 14)).foregroundStyle(AppColors.muted).multilineTextAlignment(.center).padding(.top, 8)
+						.font(.app(size: 14)).foregroundStyle(AppColors.muted).multilineTextAlignment(.center).padding(.top, 8)
 					PillButton(title: "Entrar com e-mail") { error = nil; step = .email }
 						.frame(width: 236).padding(.top, 28)
 					Text("Mesmo login da Cotinha e do Games Night").font(Type.small).foregroundStyle(AppColors.faint).padding(.top, 6)
@@ -88,8 +88,8 @@ struct WelcomeView: View {
 		VStack(alignment: .leading, spacing: 12) {
 			HStack(alignment: .top) {
 				VStack(alignment: .leading, spacing: 2) {
-					Text(step == .email ? "Entrar" : "Confira seu e-mail").font(.system(size: 22, weight: .heavy)).foregroundStyle(AppColors.text)
-					if step == .code { Text("Mandamos 6 números para \(email)").font(.system(size: 13)).foregroundStyle(AppColors.muted) }
+					Text(step == .email ? "Entrar" : "Confira seu e-mail").font(.app(size: 22, weight: .heavy)).foregroundStyle(AppColors.text)
+					if step == .code { Text("Mandamos 6 números para \(email)").font(.app(size: 13)).foregroundStyle(AppColors.muted) }
 				}
 				Spacer()
 				GlassIconButton(systemName: "xmark", label: "Fechar") { step = .welcome; error = nil }
@@ -159,16 +159,16 @@ private struct ExampleCard: View {
 					}
 				}
 				.padding(.bottom, 6)
-				Text(e.title).font(.system(size: 23, weight: .heavy)).foregroundStyle(.white).multilineTextAlignment(.center)
-				Text(e.when).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.88))
-				Text(e.place).font(.system(size: 11)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+				Text(e.title).font(.app(size: 23, weight: .heavy)).foregroundStyle(.white).multilineTextAlignment(.center)
+				Text(e.when).font(.app(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.88))
+				Text(e.place).font(.app(size: 11)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
 			}
 			.padding(.horizontal, 10).padding(.bottom, 14)
 		}
 		.overlay(alignment: .topLeading) {
 			HStack(spacing: 5) {
 				Circle().fill(e.dot).frame(width: 8, height: 8)
-				Text(e.kind.label).font(.system(size: 11, weight: .medium)).foregroundStyle(AppColors.text)
+				Text(e.kind.label).font(.app(size: 11, weight: .medium)).foregroundStyle(AppColors.text)
 			}
 			.padding(.horizontal, 9).frame(height: 26)
 			// A plain tint, not Liquid Glass: glass doesn't follow the cards' tilt and scale.
@@ -190,7 +190,7 @@ private struct EmailField: View {
 		VStack(alignment: .leading, spacing: 4) {
 			Text("Seu e-mail").font(Type.small).foregroundStyle(AppColors.muted)
 			TextField("", text: $email)
-				.font(.system(size: 16)).foregroundStyle(AppColors.text)
+				.font(.app(size: 16)).foregroundStyle(AppColors.text)
 				.keyboardType(.emailAddress).textContentType(.emailAddress)
 				.textInputAutocapitalization(.never).autocorrectionDisabled()
 				.submitLabel(.send).onSubmit(onSubmit)
@@ -223,7 +223,7 @@ private struct CodeField: View {
 				ForEach(0..<6, id: \.self) { i in
 					let chars = Array(code)
 					Text(i < chars.count ? String(chars[i]) : "")
-						.font(.system(size: 22, weight: .heavy)).foregroundStyle(AppColors.text)
+						.font(.app(size: 22, weight: .heavy)).foregroundStyle(AppColors.text)
 						.frame(maxWidth: .infinity, minHeight: 50)
 						.background(AppColors.field, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 						.overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)

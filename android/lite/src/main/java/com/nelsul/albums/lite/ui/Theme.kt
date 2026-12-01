@@ -1,5 +1,6 @@
 package com.nelsul.albums.lite.ui
 
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -18,6 +19,12 @@ object AppColors {
 	val muted = Color(0xB8F5F5F7)
 	val faint = Color(0x80F5F5F7)
 	val glass = Color(0x9916161C)
+	/** Glass for controls floating over photos: Lite has no blur, so a lighter tint lets the photo show through the text. */
+	val glassStrong = Color(0xF016161C)
+	/** Sheets over the screen: opaque, so nothing behind shows through their text. */
+	val sheet = Color(0xFF16161C)
+	/** A white pill that can't be tapped yet: dimmed, but opaque, so nothing shows through it. */
+	val pillOff = Color(0xFF7A7A80)
 	val glassLine = Color(0x29FFFFFF)
 	val field = Color(0x1AFFFFFF)
 	val pill = Color(0xFFF5F5F7)
@@ -73,3 +80,10 @@ fun kindBrush(kind: AlbumKind): Brush = when (kind) {
 	AlbumKind.NightOut -> Brush.linearGradient(listOf(Color(0xFFFF2E93), Color(0xFF7A5CFF), Color(0xFF0E0A1A)))
 	AlbumKind.Other -> Brush.verticalGradient(listOf(Color(0xFF3A3A46), Color(0xFF16161C)))
 }
+
+/** Material's colors, for the system pieces the app uses as they are (confirmation dialogs). */
+val appColorScheme = darkColorScheme(
+	primary = AppColors.text, onPrimary = AppColors.pillInk,
+	surface = Color(0xFF1C1C22), onSurface = AppColors.text, onSurfaceVariant = AppColors.muted,
+	surfaceContainerHigh = Color(0xFF1C1C22), background = AppColors.bg, onBackground = AppColors.text, error = AppColors.error,
+)

@@ -26,6 +26,8 @@ enum AppColors {
 	static let field = Color(argb: 0x1AFFFFFF)
 	static let pill = Color(hex: 0xF5F5F7)
 	static let pillInk = Color(hex: 0x111114)
+	/// A white pill that can't be tapped yet: dimmed, but opaque, so nothing shows through it.
+	static let pillOff = Color(hex: 0x7A7A80)
 	static let live = Color(hex: 0x7CF0A0)
 	static let error = Color(hex: 0xFF8F8F)
 	static let heart = Color(hex: 0xFF5C7A)
@@ -60,25 +62,54 @@ enum Stickers {
 	static let sky = StickerColor(fill: Color(hex: 0x8EC9FF), edge: Color(hex: 0x5A93C7), ink: Color(hex: 0x06213A))
 }
 
-/// The type scale. System font (SF), like Android uses the system sans.
+/// The type scale. System font (SF), like Android uses the system sans, at sizes that follow the text
+/// size chosen in Settings (Dynamic Type), as Android's sp do.
+@MainActor
 enum Type {
-	static let display = Font.system(size: 34, weight: .heavy)
-	static let title = Font.system(size: 26, weight: .heavy)
-	static let heading = Font.system(size: 17, weight: .bold)
-	static let body = Font.system(size: 15)
-	static let label = Font.system(size: 13, weight: .semibold)
-	static let small = Font.system(size: 12, weight: .medium)
-	static let button = Font.system(size: 16, weight: .bold)
+	static var display: Font { .app(size: 34, weight: .heavy) }
+	static var title: Font { .app(size: 26, weight: .heavy) }
+	static var heading: Font { .app(size: 17, weight: .bold) }
+	static var body: Font { .app(size: 15) }
+	static var label: Font { .app(size: 13, weight: .semibold) }
+	static var small: Font { .app(size: 12, weight: .medium) }
+	static var button: Font { .app(size: 16, weight: .bold) }
 }
 
-/// The colors an album screen uses. Trips have their own; the other kinds will get theirs.
+extension Font {
+	/// The system font at the app's own size for the default text size, scaled with the person's choice
+	/// in Settings up to the largest standard size (the accessibility sizes would break the controls'
+	/// fixed shapes). RootView redraws every screen when the setting changes.
+	@MainActor
+	static func app(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+		.system(size: scaledSize(size), weight: weight)
+	}
+}
+
+@MainActor
+func scaledSize(_ size: CGFloat) -> CGFloat {
+	let chosen = UIApplication.shared.preferredContentSizeCategory
+	let category: UIContentSizeCategory = chosen.isAccessibilityCategory ? .extraExtraExtraLarge : chosen
+	return UIFontMetrics.default.scaledValue(for: size, compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
+}
+
+/// The colors an album's screens use. Trips have their own; the other kinds use the app's. The same as
+/// Android's AlbumPalette.
 struct AlbumPalette {
-	let bg, surface, text, muted, dashed, accent, accentInk, accentEdge, ticketEdge, glass: Color
+	let bg, surface, text, muted, dashed, accent, accentInk, accentEdge, ticketEdge: Color
+	/// Floating controls over the photos.
+	let glass: Color
+	/// Secondary text over photos (the place, the moment).
+	let soft: Color
+	/// Photo tiles and cards.
+	let tile: Color
+	let line: Color
 
 	static let trip = AlbumPalette(bg: TripColors.bg, surface: TripColors.surface2, text: TripColors.text, muted: TripColors.muted, dashed: TripColors.dashed,
-		accent: TripColors.accent, accentInk: TripColors.accentInk, accentEdge: TripColors.accentShadow, ticketEdge: TripColors.pressedShadow, glass: TripColors.glass)
+		accent: TripColors.accent, accentInk: TripColors.accentInk, accentEdge: TripColors.accentShadow, ticketEdge: TripColors.pressedShadow,
+		glass: TripColors.glass, soft: TripColors.soft, tile: TripColors.surface, line: TripColors.line)
 	static let plain = AlbumPalette(bg: AppColors.bg, surface: Color(hex: 0x1C1C22), text: AppColors.text, muted: AppColors.muted, dashed: Color(hex: 0x3A3A44),
-		accent: AppColors.pill, accentInk: AppColors.pillInk, accentEdge: Color(hex: 0x9A9AA4), ticketEdge: Color(hex: 0x0E0E12), glass: AppColors.glass)
+		accent: AppColors.pill, accentInk: AppColors.pillInk, accentEdge: Color(hex: 0x9A9AA4), ticketEdge: Color(hex: 0x0E0E12),
+		glass: AppColors.glass, soft: Color(hex: 0xD1D1D6), tile: Color(hex: 0x16161C), line: Color(hex: 0x2A2A32))
 
 	static func of(_ kind: AlbumKind) -> AlbumPalette { kind == .trip ? .trip : .plain }
 }
