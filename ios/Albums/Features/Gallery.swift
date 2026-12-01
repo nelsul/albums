@@ -2,10 +2,10 @@ import AlbumsKit
 import CoreGraphics
 import Foundation
 
-/// The album's zoom levels, like Apple Photos: one whole photo per row, then 3, 5, 7, 9, 11, 13 and
-/// 15 per row. The grid itself is `GalleryGrid` (UIKit).
+/// The album's zoom levels, like Apple Photos: one whole photo per row, then 3, 5, 7 and 9 per row
+/// (fewer steps: a pinch from 9 to 1 crosses four). The grid itself is `GalleryGrid` (UIKit).
 enum GalleryLevel: Int, CaseIterable {
-	case one = 1, three = 3, five = 5, seven = 7, nine = 9, eleven = 11, thirteen = 13, fifteen = 15
+	case one = 1, three = 3, five = 5, seven = 7, nine = 9
 
 	private var index: Int { Self.allCases.firstIndex(of: self)! }
 	/// One level bigger (fewer per row) and one smaller (more per row), stopping at the ends.

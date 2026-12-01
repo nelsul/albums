@@ -4,11 +4,12 @@ import SwiftUI
 import UIKit
 
 /// The album as one UIKit collection view, the way Apple Photos does it: the SwiftUI header (cover,
-/// days, title) is the first item, the photos follow. A pinch drives an interactive layout transition
-/// between the zoom levels: every tile moves and resizes from one layout to the other at 120 Hz,
-/// nothing is rebuilt, and the photo under the fingers stays there when it lands. Tiles are plain
-/// image views fed by Nuke at their own pixel size (kept on disk), prefetched ahead of scrolling; the
-/// placeholder shows first, so a fast scroll never shows an empty tile.
+/// days, title) is the first item, the photos follow. A pinch crossfades between zoom levels like
+/// Photos: a snapshot of the grid follows the fingers and fades out while the grid at the next level,
+/// already laid out and loading its pictures, grows in under it, with the photo under the fingers
+/// staying there. Only two layers scale (no layout per frame), and a long pinch goes on through the
+/// levels. Tiles are plain image views fed by Nuke at their own pixel size, prefetched ahead of
+/// scrolling; the placeholder shows first, so a fast scroll never shows an empty tile.
 struct GalleryGrid<Header: View>: UIViewRepresentable {
 	let items: [Media]
 	@Binding var level: GalleryLevel
@@ -32,7 +33,7 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 
 	func makeCoordinator() -> GalleryCoordinator { GalleryCoordinator() }
 
-	func makeUIView(context: Context) -> UICollectionView {
+	func makeUIView(context: Context) -> GridHost {
 		let cv = GridView(frame: .zero, collectionViewLayout: GridLayout(columns: level.rawValue))
 		cv.backgroundColor = .clear
 		cv.contentInsetAdjustmentBehavior = .never
@@ -61,10 +62,11 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 		c.headerKey = headerKey
 		c.headerView = AnyView(header())
 		c.selection = selection
-		return cv
+		return GridHost(cv: cv)
 	}
 
-	func updateUIView(_ cv: UICollectionView, context: Context) {
+	func updateUIView(_ host: GridHost, context: Context) {
+		let cv = host.cv
 		let c = context.coordinator
 		let oldItems = c.items, oldSelection = c.selection
 		apply(to: c)
@@ -95,7 +97,7 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 			cv.reconfigureItems(at: paths.map { IndexPath(item: $0, section: 1) })
 		}
 		// The level changed from the menu (a pinch has already moved the layout).
-		if c.transition == nil, GalleryCoordinator.columns(of: cv.collectionViewLayout) != level.rawValue {
+		if c.idle, GalleryCoordinator.columns(of: cv.collectionViewLayout) != level.rawValue {
 			c.move(to: level, animated: true)
 		}
 	}
@@ -154,13 +156,35 @@ final class GridLayout: UICollectionViewFlowLayout {
 	}
 }
 
+/// Holds the grid and, during a pinch, the snapshot of the level being left above it.
+final class GridHost: UIView {
+	let cv: GridView
+
+	init(cv: GridView) {
+		self.cv = cv
+		super.init(frame: .zero)
+		clipsToBounds = true
+		addSubview(cv)
+	}
+
+	required init?(coder: NSCoder) { fatalError("not used") }
+
+	override func layoutSubviews() {
+		super.layoutSubviews()
+		// Through bounds and center, which stay right while the grid is scaled for a pinch (a frame
+		// doesn't). The bounds' origin is the scroll position: kept.
+		cv.bounds = CGRect(origin: cv.bounds.origin, size: bounds.size)
+		cv.center = CGPoint(x: bounds.midX, y: bounds.midY)
+	}
+}
+
 /// The grid's collection view. When its width changes, even while it's off screen behind a photo seen
 /// sideways, the tiles and the header are sized again for the new width before it lays out.
 final class GridView: UICollectionView {
 	private var laidOutWidth: CGFloat = 0
 
 	override func layoutSubviews() {
-		if bounds.width != laidOutWidth, bounds.width > 0, !(collectionViewLayout is UICollectionViewTransitionLayout) {
+		if bounds.width != laidOutWidth, bounds.width > 0 {
 			laidOutWidth = bounds.width
 			let ctx = UICollectionViewFlowLayoutInvalidationContext()
 			ctx.invalidateFlowLayoutDelegateMetrics = true
@@ -186,19 +210,33 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 	var scroll: ScrollState?
 	weak var collectionView: UICollectionView?
 	weak var dragGesture: UIPanGestureRecognizer?
-	var transition: UICollectionViewTransitionLayout?
-	private var target: GalleryLevel?
-	private var anchor: (path: IndexPath, screenY: CGFloat)?
 	/// Close levels keep their tiles decoded in memory (a scroll back shows them at once); the dense
 	/// ones only on disk (hundreds of tiles).
 	private let nearPrefetcher = ImagePrefetcher(destination: .memoryCache)
 	private let farPrefetcher = ImagePrefetcher(destination: .diskCache)
+	/// The full-width versions of what's on screen at 3 and 5 per row, fetched to disk ahead (on Wi-Fi):
+	/// zooming in to one per row then decodes from disk instead of waiting for the network.
+	private let warmer = ImagePrefetcher(destination: .diskCache)
 	private var dragStart: Int?
 	private var dragOn = true
 	private var dragBase: Set<String> = []
-	/// The pinch's layout change is finishing or going back: a second pinch waits (UIKit aborts when
-	/// an interactive transition is finished twice).
+	/// A level change in progress: the grid is already at `to`, the snapshot shows `from`.
+	private struct Step {
+		let from: GalleryLevel, to: GalleryLevel
+		let snapshot: UIView
+		/// Where both layers scale around (in the host), so the photo under the fingers stays there.
+		let pivot: CGPoint
+		/// A tile at `to` over a tile at `from`: above 1 zooming in.
+		let ratio: CGFloat
+		/// The gesture's scale when the step began (a long pinch chains steps).
+		let base: CGFloat
+		let oldOffset: CGPoint
+	}
+	private var step: Step?
+	/// A step finishing or going back on its own (after the fingers lift): a new pinch waits.
 	private var settling = false
+	/// No level change going on: the menu and the header may change the layout.
+	var idle: Bool { step == nil && !settling }
 	/// The width the header and tiles were sized for.
 	private var sizedWidth: CGFloat = 0
 
@@ -207,12 +245,8 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		(old?.contains(id) ?? false) != (selection?.contains(id) ?? false) || (old == nil) != (selection == nil)
 	}
 
-	/// The columns a layout shows. During a pinch the collection view's layout is the transition between
-	/// two levels: tiles that appear then are set up for the level being reached.
-	static func columns(of layout: UICollectionViewLayout) -> Int {
-		if let t = layout as? UICollectionViewTransitionLayout { return (t.nextLayout as? GridLayout)?.columns ?? (t.currentLayout as? GridLayout)?.columns ?? 3 }
-		return (layout as? GridLayout)?.columns ?? 3
-	}
+	/// The columns a layout shows.
+	static func columns(of layout: UICollectionViewLayout) -> Int { (layout as? GridLayout)?.columns ?? 3 }
 
 	private var level: GalleryLevel {
 		GalleryLevel(rawValue: collectionView.map { Self.columns(of: $0.collectionViewLayout) } ?? 3) ?? .three
@@ -234,8 +268,12 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		}
 		let cell = cv.dequeueReusableCell(withReuseIdentifier: "p", for: path) as! PhotoCell
 		let columns = Self.columns(of: cv.collectionViewLayout)
-		cell.show(items[path.item], columns: columns, size: PhotoCell.pixels(columns: columns, in: cv), palette: palette,
-			selected: selection.map { $0.contains(items[path.item].id) })
+		let m = items[path.item]
+		// One per row: the same photo's tile from 3 per row (decoded in memory after a pinch) stands in
+		// for a square photo until the full-width version is ready; sharper than the placeholder.
+		let stand = columns == 1 ? PhotoCell.request(m, columns: 3, size: PhotoCell.pixels(columns: 3, in: cv)) : nil
+		cell.show(m, columns: columns, size: PhotoCell.pixels(columns: columns, in: cv), palette: palette,
+			selected: selection.map { $0.contains(m.id) }, standIn: stand)
 		return cell
 	}
 
@@ -258,7 +296,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 	/// The header's real height, reported once it's drawn: fixes the first guess.
 	func measured(_ height: CGFloat) {
 		let h = height.rounded(.up)
-		guard abs((headerHeight ?? 0) - h) > 0.5, let cv = collectionView, transition == nil else { return }
+		guard abs((headerHeight ?? 0) - h) > 0.5, let cv = collectionView, idle else { return }
 		headerHeight = h
 		DispatchQueue.main.async { cv.collectionViewLayout.invalidateLayout() }
 	}
@@ -300,10 +338,6 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		section == 1 ? UIEdgeInsets(top: 0, left: 0, bottom: 130, right: 0) : .zero
 	}
 
-	func collectionView(_ cv: UICollectionView, transitionLayoutForOldLayout from: UICollectionViewLayout, newLayout to: UICollectionViewLayout) -> UICollectionViewTransitionLayout {
-		UICollectionViewTransitionLayout(currentLayout: from, nextLayout: to)
-	}
-
 	// MARK: Taps and scrolling
 
 	func collectionView(_ cv: UICollectionView, didSelectItemAt path: IndexPath) {
@@ -330,6 +364,26 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		if scroll.edge.past != past { scroll.edge.past = past }
 	}
 
+	func scrollViewDidEndDragging(_ sv: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { warm() } }
+	func scrollViewDidEndDecelerating(_ sv: UIScrollView) { warm() }
+
+	/// Where the scrolling stops at 3 or 5 per row: the full-width versions of the photos on screen go to
+	/// disk, only on Wi-Fi (not on cellular or in Low Data Mode), lowest priority.
+	private func warm() {
+		guard let cv = collectionView, level == .three || level == .five, idle else { return }
+		let reqs = cv.indexPathsForVisibleItems.filter { $0.section == 1 && $0.item < items.count }.prefix(40).compactMap { path -> ImageRequest? in
+			let m = items[path.item]
+			guard !m.isPending, !m.fullURL.isEmpty, let u = URL(string: m.fullURL) else { return nil }
+			var ur = URLRequest(url: u)
+			ur.allowsExpensiveNetworkAccess = false
+			ur.allowsConstrainedNetworkAccess = false
+			var r = ImageRequest(urlRequest: ur, priority: .veryLow)
+			r.imageID = mediaKey(m.fullURL)
+			return r
+		}
+		warmer.startPrefetching(with: Array(reqs))
+	}
+
 	@objc func refresh(_ control: UIRefreshControl) {
 		Task { @MainActor in
 			await onRefresh()
@@ -337,23 +391,18 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		}
 	}
 
-	/// Changes the layout (from the menu), keeping the photo in the middle of
-	/// the screen (or the anchor) where it was.
-	func move(to level: GalleryLevel, animated: Bool) {
-		guard let cv = collectionView else { return }
-		let keep = anchor ?? middle(cv)
-		cv.setCollectionViewLayout(GridLayout(columns: level.rawValue), animated: animated) { [weak self] _ in
-			self?.land(keep)
-		}
-		if !animated { land(keep) }
+	/// Changes the level from the menu: the same crossfade as a pinch, around the middle of the screen.
+	func move(to target: GalleryLevel, animated: Bool) {
+		guard let cv = collectionView, let host = cv.superview, idle, target != level else { return }
+		begin(to: target, at: CGPoint(x: host.bounds.midX, y: host.bounds.midY), base: 1)
+		guard let s = step else { return }
+		if animated { finish(s, complete: true) } else { commit(s) }
 	}
 
-	private func middle(_ cv: UICollectionView) -> (path: IndexPath, screenY: CGFloat)? {
+	/// The photo nearest the middle of the screen.
+	private func middle(_ cv: UICollectionView) -> IndexPath? {
 		let mid = CGPoint(x: cv.bounds.midX, y: cv.contentOffset.y + cv.bounds.height / 2)
-		let photos = cv.indexPathsForVisibleItems.filter { $0.section == 1 }
-		guard let best = photos.min(by: { distance(cv, $0, mid) < distance(cv, $1, mid) }) else { return nil }
-		let center = cv.layoutAttributesForItem(at: best)?.center ?? mid
-		return (best, center.y - cv.contentOffset.y)
+		return cv.indexPathsForVisibleItems.filter { $0.section == 1 }.min { distance(cv, $0, mid) < distance(cv, $1, mid) }
 	}
 
 	private func distance(_ cv: UICollectionView, _ p: IndexPath, _ to: CGPoint) -> CGFloat {
@@ -361,70 +410,173 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		return hypot(c.x - to.x, c.y - to.y)
 	}
 
-	/// Scrolls so the anchored photo is back at the height it was on screen. The header's last row (the
-	/// title and the size menu) never lands under the status bar: it shows whole below it, or not at all.
-	private func land(_ keep: (path: IndexPath, screenY: CGFloat)?) {
-		defer { anchor = nil }
-		guard let cv = collectionView, let keep, let attrs = cv.layoutAttributesForItem(at: keep.path) else { return }
-		let maxY = max(cv.contentSize.height - cv.bounds.height, 0)
-		var y = min(max(attrs.center.y - keep.screenY, 0), maxY)
-		if let header = cv.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame {
-			let clear = cv.safeAreaInsets.top + 56
-			let bottomOnScreen = header.maxY - y
-			if bottomOnScreen > 0 && bottomOnScreen < clear {
-				let below = max(header.maxY - clear, 0), gone = min(header.maxY, maxY)
-				y = abs(below - y) < abs(gone - y) ? below : gone
-			}
-		}
-		cv.setContentOffset(CGPoint(x: 0, y: y), animated: false)
-		cv.reconfigureItems(at: cv.indexPathsForVisibleItems.filter { $0.section == 1 })
+	// MARK: Pinch: a crossfade between levels, like Photos
+
+	/// The next level in a direction (closer: fewer per row), if any.
+	private func neighbor(of l: GalleryLevel, closer: Bool) -> GalleryLevel? {
+		let n = closer ? l.closer : l.farther
+		return n == l ? nil : n
 	}
 
-	// MARK: Pinch
-
 	@objc func pinch(_ g: UIPinchGestureRecognizer) {
-		guard let cv = collectionView else { return }
+		guard let cv = collectionView, let host = cv.superview else { return }
 		switch g.state {
-		case .began:
-			guard !settling else { return }
-			let point = g.location(in: cv)
-			let path = cv.indexPathForItem(at: point).flatMap { $0.section == 1 ? $0 : nil } ?? middle(cv)?.path
-			anchor = path.map { ($0, point.y - cv.contentOffset.y) }
 		case .changed:
 			guard !settling else { return }
-			if transition == nil {
-				let from = level
-				let next = g.scale > 1 ? from.closer : from.farther
-				guard next != from, g.scale != 1 else { return }
-				target = next
-				transition = cv.startInteractiveTransition(to: GridLayout(columns: next.rawValue)) { [weak self] _, finished in
-					guard let self else { return }
-					let keep = self.anchor
-					self.transition = nil
-					self.settling = false
-					if finished, let t = self.target { self.setLevel(t) }
-					self.target = nil
-					self.land(keep)
-				}
+			let point = g.location(in: host)
+			if step == nil {
+				guard g.scale != 1, let next = neighbor(of: level, closer: g.scale > 1) else { return }
+				begin(to: next, at: point, base: 1)
 			}
-			// Spreading the fingers to twice their distance, or closing them to half, completes a level.
-			let progress = g.scale > 1 ? (g.scale - 1) : (1 - g.scale) * 2
-			transition?.transitionProgress = min(max(progress, 0), 1)
+			guard var s = step else { return }
+			var t = progress(g.scale, s)
+			// Past the next level in one gesture: it settles at once and the one after begins.
+			while t >= 1, let next = neighbor(of: s.to, closer: s.ratio > 1) {
+				let base = s.base * s.ratio
+				commit(s)
+				begin(to: next, at: point, base: base)
+				guard let n = step else { return }
+				s = n
+				t = progress(g.scale, s)
+			}
+			// Back past where it began: this step goes and the other way begins.
+			if t < -0.15, let other = neighbor(of: s.from, closer: s.ratio < 1) {
+				let base = s.base
+				restore(s)
+				begin(to: other, at: point, base: base)
+				guard let n = step else { return }
+				s = n
+				t = progress(g.scale, s)
+			}
+			apply(s, t: min(max(t, 0), 1))
 		case .ended, .cancelled, .failed:
-			guard let t = transition, !settling else { if transition == nil { anchor = nil }; return }
-			// A quick flick finishes even a short pinch.
-			let flick = abs(g.velocity) > 1.5
-			settling = true
-			if t.transitionProgress > 0.3 || flick { cv.finishInteractiveTransition() } else { cv.cancelInteractiveTransition() }
+			guard let s = step, !settling else { return }
+			let t = progress(g.scale, s)
+			// A flick finishes a short pinch, or takes it back.
+			let ahead = s.ratio > 1 ? g.velocity > 1 : g.velocity < -1
+			let back = s.ratio > 1 ? g.velocity < -1 : g.velocity > 1
+			finish(s, complete: !back && (t > 0.3 || ahead))
 		default: break
 		}
+	}
+
+	/// How far a step has gone, 0 to 1, from the gesture's scale (log: the same feel both ways).
+	private func progress(_ scale: CGFloat, _ s: Step) -> CGFloat { log(max(scale, 0.01) / s.base) / log(s.ratio) }
+
+	/// Starts a level change: a snapshot of the grid as it is goes on top, and the grid underneath moves to
+	/// `to` at once, scrolled so the photo under `point` lands where the zoom will carry it. Its tiles are
+	/// set up for the new level now, so their pictures load while the fingers are still moving.
+	private func begin(to: GalleryLevel, at point: CGPoint, base: CGFloat) {
+		guard let cv = collectionView, let host = cv.superview, step == nil else { return }
+		let from = level
+		let width = cv.bounds.width
+		let fromW = from == .one ? width : Self.tileWidth(cv, from.rawValue)
+		let toW = to == .one ? width : Self.tileWidth(cv, to.rawValue)
+		let ratio = toW / max(fromW, 1)
+		let local = host.convert(point, to: cv)
+		let anchor = cv.indexPathForItem(at: local).flatMap { $0.section == 1 ? $0 : nil } ?? middle(cv)
+		let oldCenter = anchor.flatMap { cv.layoutAttributesForItem(at: $0) }.map { cv.convert($0.center, to: host) }
+		guard let snapshot = cv.snapshotView(afterScreenUpdates: false) else { return }
+		snapshot.frame = host.convert(cv.bounds, from: cv)
+		host.addSubview(snapshot)
+		let oldOffset = cv.contentOffset
+		cv.isScrollEnabled = false
+
+		cv.setCollectionViewLayout(GridLayout(columns: to.rawValue), animated: false)
+		cv.layoutIfNeeded()
+		var pivot = point
+		if let anchor, let old = oldCenter, let attrs = cv.layoutAttributesForItem(at: anchor) {
+			// Where the photo lands: as far from the fingers as it was, times the zoom.
+			let wantY = point.y + ratio * (old.y - point.y)
+			let maxY = max(cv.contentSize.height - cv.bounds.height, 0)
+			cv.contentOffset = CGPoint(x: 0, y: clearOfStatusBar(cv, min(max(attrs.center.y - wantY, 0), maxY)))
+			cv.layoutIfNeeded()
+			let new = cv.convert(attrs.center, to: host)
+			// The point both layers scale around: the photo is in the same place on both all the way.
+			pivot = CGPoint(x: (old.x - new.x / ratio) / (1 - 1 / ratio), y: (old.y - new.y / ratio) / (1 - 1 / ratio))
+			// The photo under the fingers first.
+			if var r = PhotoCell.request(items[anchor.item], columns: to.rawValue, size: PhotoCell.pixels(columns: to.rawValue, in: cv)) {
+				r.priority = .veryHigh
+				Task { _ = try? await ImagePipeline.shared.image(for: r) }
+			}
+		}
+		cv.reconfigureItems(at: cv.indexPathsForVisibleItems.filter { $0.section == 1 })
+		let s = Step(from: from, to: to, snapshot: snapshot, pivot: pivot, ratio: ratio, base: base, oldOffset: oldOffset)
+		step = s
+		apply(s, t: 0)
+	}
+
+	/// The two layers at `t` (0: as it was, 1: the new level): the snapshot grows (or shrinks) with the
+	/// fingers and fades; the grid underneath goes from the old tiles' size to its own.
+	private func apply(_ s: Step, t: CGFloat) {
+		guard let cv = collectionView, let host = cv.superview else { return }
+		let scale = pow(s.ratio, t)
+		s.snapshot.transform = Self.scaling(scale, around: s.pivot, in: host)
+		cv.transform = Self.scaling(scale / s.ratio, around: s.pivot, in: host)
+		// Quicker than linear in the middle, like Photos: mostly one level or the other.
+		let fade = t * t * (3 - 2 * t)
+		s.snapshot.alpha = 1 - fade
+	}
+
+	/// A scale around a point of the host, for a view centered in it.
+	private static func scaling(_ k: CGFloat, around p: CGPoint, in host: UIView) -> CGAffineTransform {
+		let dx = p.x - host.bounds.midX, dy = p.y - host.bounds.midY
+		return CGAffineTransform(translationX: dx, y: dy).scaledBy(x: k, y: k).translatedBy(x: -dx, y: -dy)
+	}
+
+	/// The fingers lifted (or the menu asked): the rest of the way, or back, on a spring.
+	private func finish(_ s: Step, complete: Bool) {
+		settling = true
+		UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+			self.apply(s, t: complete ? 1 : 0)
+		} completion: { _ in
+			if complete { self.commit(s) } else { self.restore(s) }
+			self.settling = false
+		}
+	}
+
+	/// The new level stays: the snapshot goes.
+	private func commit(_ s: Step) {
+		guard let cv = collectionView else { return }
+		s.snapshot.removeFromSuperview()
+		cv.transform = .identity
+		cv.isScrollEnabled = true
+		step = nil
+		setLevel(s.to)
+		warm()
+	}
+
+	/// Back to the old level, where it was scrolled, under the snapshot (so nothing jumps), then the
+	/// snapshot goes.
+	private func restore(_ s: Step) {
+		guard let cv = collectionView else { return }
+		cv.transform = .identity
+		cv.setCollectionViewLayout(GridLayout(columns: s.from.rawValue), animated: false)
+		cv.layoutIfNeeded()
+		cv.contentOffset = s.oldOffset
+		cv.reconfigureItems(at: cv.indexPathsForVisibleItems.filter { $0.section == 1 })
+		s.snapshot.removeFromSuperview()
+		cv.isScrollEnabled = true
+		step = nil
+	}
+
+	/// The header's last row (the title and the size menu) never lands under the status bar: it shows
+	/// whole below it, or not at all.
+	private func clearOfStatusBar(_ cv: UICollectionView, _ y: CGFloat) -> CGFloat {
+		guard let header = cv.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame else { return y }
+		let maxY = max(cv.contentSize.height - cv.bounds.height, 0)
+		let clear = cv.safeAreaInsets.top + 56
+		let bottomOnScreen = header.maxY - y
+		guard bottomOnScreen > 0 && bottomOnScreen < clear else { return y }
+		let below = max(header.maxY - clear, 0), gone = min(header.maxY, maxY)
+		return abs(below - y) < abs(gone - y) ? below : gone
 	}
 
 	// MARK: Drag to select
 
 	func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
 		guard g === dragGesture else { return true }
-		guard selection != nil, let pan = g as? UIPanGestureRecognizer, let cv = collectionView, transition == nil else { return false }
+		guard selection != nil, let pan = g as? UIPanGestureRecognizer, let cv = collectionView, idle else { return false }
 		let v = pan.velocity(in: cv)
 		return abs(v.x) > abs(v.y) * 1.2
 	}
@@ -561,7 +713,7 @@ final class PhotoCell: UICollectionViewCell {
 	/// One photo per row: the cell is as wide as the grid (whatever the layout says mid-pinch).
 	private var oneUp: Bool { bounds.width >= (superview?.bounds.width ?? .greatestFiniteMagnitude) * 0.6 }
 
-	func show(_ m: Media, columns: Int, size: CGFloat, palette: Palette, selected: Bool? = nil) {
+	func show(_ m: Media, columns: Int, size: CGFloat, palette: Palette, selected: Bool? = nil, standIn: ImageRequest? = nil) {
 		check.isHidden = selected == nil
 		check.image = UIImage(systemName: selected == true ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))?
 			.withTintColor(selected == true ? UIColor(Ink.butter) : .white, renderingMode: .alwaysOriginal)
@@ -604,6 +756,9 @@ final class PhotoCell: UICollectionViewCell {
 			image.image = hit.image
 			return
 		}
+		// A near-square photo's smaller tile, already decoded, while the full width loads (a square crop
+		// of a wide photo would jump when the real one arrives: those keep the placeholder).
+		if let standIn, let a = m.aspect, (0.85...1.18).contains(a), let hit = ImagePipeline.shared.cache[standIn] { image.image = hit.image }
 		task = Task { [weak self] in
 			guard let img = try? await ImagePipeline.shared.image(for: req), !Task.isCancelled, let self else { return }
 			UIView.transition(with: self.image, duration: 0.15, options: .transitionCrossDissolve) { self.image.image = img }
