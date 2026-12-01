@@ -153,15 +153,19 @@ data class Media(
 
 	/** For the grid: the square thumbnail, else the phone's preview. */
 	val gridUrl get() = thumbUrl.ifEmpty { previewUrl }
-	/** For full screen, the best there is: the display version, else the original (photos only; decoded on the phone). */
-	val fullUrl get() = if (isVideo) posterUrl.ifEmpty { previewUrl.ifEmpty { thumbUrl } } else displayUrl.ifEmpty { url.ifEmpty { previewUrl } }
+	/**
+	 * For full screen: the optimized display version (photos, WebP) or the poster (videos). Never the original:
+	 * the apps show only the server's optimized versions, the original is only for saving. Until it's processed,
+	 * the phone's preview or the thumbnail.
+	 */
+	val fullUrl get() = if (isVideo) posterUrl.ifEmpty { previewUrl.ifEmpty { thumbUrl } } else displayUrl.ifEmpty { previewUrl.ifEmpty { thumbUrl } }
 	/**
 	 * A quick picture to show under [fullUrl] while it loads: the phone's preview, with the photo's own shape.
 	 * Never the square thumbnail, which would stick out around a wide or tall photo.
 	 */
 	val quickUrl get() = previewUrl
-	/** What a video player should open: the light MP4, else the original. */
-	val playUrl get() = videoUrl.ifEmpty { url }
+	/** What a video player opens: the optimized 720p MP4. Empty until the server has made it: never the original. */
+	val playUrl get() = videoUrl
 	/** For covers: a screen-sized version when there is one. */
 	val coverUrl get() = displayUrl.ifEmpty { posterUrl.ifEmpty { thumbUrl.ifEmpty { previewUrl } } }
 	/** Can be saved to the phone: the original is in (`url` only comes with ready media). */

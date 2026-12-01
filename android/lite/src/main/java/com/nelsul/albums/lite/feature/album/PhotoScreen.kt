@@ -147,8 +147,10 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 					// Lite plays videos in the phone's own player (no player library, a smaller app), from the
 					// light 720p version when it's ready.
 					Glass(Modifier.size(84.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Assistir") {
-						runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(m.playUrl), if (m.videoUrl.isNotEmpty()) "video/mp4" else m.contentType.ifEmpty { "video/*" })) }
+						runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(m.playUrl), "video/mp4")) }
 					}, CircleShape) { Icon(Icons.play, "Assistir", Modifier.align(Alignment.Center).size(34.dp), tint = Color.White) }
+				} else if (m.isVideo) {
+					PreparingVideo(m.processing == "failed")
 				}
 			}
 		}
@@ -281,4 +283,15 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 @Composable
 private fun LaunchedBack(onBack: () -> Unit) {
 	androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }
+}
+
+/** A video the server hasn't made the light version of yet: the app never plays the original. */
+@Composable
+private fun PreparingVideo(failed: Boolean) {
+	Glass(Modifier.clip(CircleShape), CircleShape) {
+		Text(
+			if (failed) "Não deu para preparar este vídeo" else "Preparando o vídeo…",
+			style = Type.label, color = Color.White, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+		)
+	}
 }
