@@ -238,8 +238,11 @@ struct Cover: View {
 
 	var body: some View {
 		kindGradient(kind)
-			.overlay { if let url, !url.isEmpty { RemoteImage(url: url, pixelSize: pixelSize) } }
+			.overlay { if let url, !url.isEmpty { RemoteImage(url: url, pixelSize: pixelSize).allowsHitTesting(false) } }
 			.clipped()
+			// A filled photo spills past the frame; clipping hides it but doesn't stop it taking touches
+			// (a tall cover took the taps meant for the filters and buttons above it).
+			.contentShape(Rectangle())
 	}
 }
 
@@ -252,7 +255,7 @@ struct Backdrop: View {
 	var body: some View {
 		kindGradient(kind)
 			// Enlarging a 24 px picture with smooth interpolation already looks blurred.
-			.overlay { if let url, !url.isEmpty { RemoteImage(url: url, pixelSize: 24) } }
+			.overlay { if let url, !url.isEmpty { RemoteImage(url: url, pixelSize: 24).allowsHitTesting(false) } }
 			.overlay(LinearGradient(colors: [Color(argb: 0x590B0B0F), Color(argb: 0xE60B0B0F)], startPoint: .top, endPoint: .bottom))
 			.clipped()
 			.ignoresSafeArea()
@@ -303,7 +306,9 @@ struct ProgressiveImage: View {
 				// 1600 px is the display version's own size: never decode an original at full size.
 				if full, !media.fullURL.isEmpty, media.fullURL != quick { RemoteImage(url: media.fullURL, pixelSize: 1600, contentMode: mode) }
 			}
+			.allowsHitTesting(false)
 			.clipped()
+			.contentShape(Rectangle())
 	}
 }
 
