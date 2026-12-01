@@ -30,13 +30,23 @@ func TestCover(t *testing.T) {
 	if got.CoverURL != "" || got.CoverMediaID != nil {
 		t.Fatalf("automatic at first: %+v", got)
 	}
+	// The automatic cover comes with the album (and the list), so the apps need no feed page for it.
+	if !strings.Contains(got.AutoCoverURL, "display.webp") {
+		t.Fatalf("auto cover: %+v", got)
+	}
+	var auto []Album
+	ta.as("bruno").do("GET", "/api/albums", nil, &auto)
+	if len(auto) != 1 || !strings.Contains(auto[0].AutoCoverURL, "display.webp") {
+		t.Fatalf("auto cover in the list: %+v", auto)
+	}
 	// Only the owner chooses.
 	if code := ta.as("bruno").do("PUT", al+"/cover", map[string]any{"media_id": md.ID}, nil); code != 403 {
 		t.Fatalf("member sets cover: %d", code)
 	}
-	// One of the album's photos: its display version.
+	// One of the album's photos: its display version, and no automatic one beside it.
+	got = Album{}
 	if code := ta.as("ana").do("PUT", al+"/cover", map[string]any{"media_id": md.ID}, &got); code != 200 ||
-		got.CoverMediaID == nil || *got.CoverMediaID != md.ID || !strings.Contains(got.CoverURL, "display.webp") {
+		got.CoverMediaID == nil || *got.CoverMediaID != md.ID || !strings.Contains(got.CoverURL, "display.webp") || got.AutoCoverURL != "" {
 		t.Fatalf("media cover: %d %+v", code, got)
 	}
 	var other Album

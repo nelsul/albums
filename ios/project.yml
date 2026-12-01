@@ -117,8 +117,9 @@ targets:
         UIUserInterfaceStyle: Dark
         NSPhotoLibraryAddUsageDescription: Para salvar na sua galeria as fotos e vídeos dos álbuns, no original.
         UIStatusBarStyle: UIStatusBarStyleLightContent
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        # On iPad every orientation (the full app runs there; iPhone stays portrait).
+        # On iPhone, sideways only where a screen allows it (full-screen photos: Albums/App/Orientation.swift).
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # On iPad every orientation (the full app runs there).
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

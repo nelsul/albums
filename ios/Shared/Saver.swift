@@ -47,7 +47,8 @@ final class Saver: ObservableObject {
 			failed += queue.count
 			queue = []
 			running = false
-			show("Sem acesso às Fotos. Em Ajustes › Albums Lite › Fotos, escolha Adicionar Apenas.")
+			let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Albums"
+			show("Sem acesso às Fotos. Em Ajustes › \(app) › Fotos, escolha Adicionar Apenas.")
 			return
 		}
 		while !queue.isEmpty {
@@ -76,7 +77,8 @@ final class Saver: ObservableObject {
 	}
 
 	/// Downloads to a file (a 4K video never sits in memory) under its own name, which Photos keeps.
-	nonisolated private static func saveOne(url: String, name: String, isVideo: Bool) async throws {
+	/// `@concurrent`: the move and the Photos change run off the main thread.
+	@concurrent nonisolated private static func saveOne(url: String, name: String, isVideo: Bool) async throws {
 		guard let u = URL(string: url) else { throw URLError(.badURL) }
 		let (tmp, response) = try await URLSession.shared.download(from: u)
 		guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }

@@ -32,9 +32,13 @@ type Album struct {
 	// the album's photos. Both empty: the apps show the newest photo.
 	CoverURL     string  `json:"cover_url,omitempty"`
 	CoverMediaID *string `json:"cover_media_id"`
+	// AutoCoverURL is the automatic cover (the newest ready photo, signed), so the apps don't ask for
+	// a feed page per album to show it. Omitted when the album has no picture yet.
+	AutoCoverURL string `json:"auto_cover_url,omitempty"`
 
-	coverObject string // the bucket key to sign for CoverURL
-	coverKey    string // a photo of its own, to delete when replaced
+	coverObject     string // the bucket key to sign for CoverURL
+	coverKey        string // a photo of its own, to delete when replaced
+	autoCoverObject string // the bucket key to sign for AutoCoverURL
 }
 
 // albumKinds are the kinds of event. Each has its own look and extras in the apps.
@@ -50,13 +54,17 @@ const albumCols = `a.id, a.kind, a.title, a.place, a.starts_on::text, a.ends_on:
 	(SELECT count(*) FROM album_members x WHERE x.album_id = a.id), a.created_by, a.created_at, a.updated_at,
 	a.cover_media_id::text, a.cover_key,
 	coalesce((SELECT coalesce(nullif(c.display_key, ''), nullif(c.poster_key, ''), nullif(c.thumb_key, ''), c.preview_key)
-		FROM media c WHERE c.id = a.cover_media_id), '')`
+		FROM media c WHERE c.id = a.cover_media_id), ''),
+	coalesce((SELECT coalesce(nullif(c.display_key, ''), nullif(c.poster_key, ''), nullif(c.thumb_key, ''), c.preview_key)
+		FROM media c WHERE c.album_id = a.id AND c.status = 'ready'
+			AND (c.display_key <> '' OR c.poster_key <> '' OR c.thumb_key <> '' OR c.preview_key <> '')
+		ORDER BY coalesce(c.taken_at, c.created_at) DESC, c.id DESC LIMIT 1), '')`
 
 func scanAlbum(row pgx.Row) (Album, error) {
 	var al Album
 	var mediaKey string
 	err := row.Scan(&al.ID, &al.Kind, &al.Title, &al.Place, &al.StartsOn, &al.EndsOn, &al.InviteCode, &al.Role,
-		&al.MemberCount, &al.CreatedBy, &al.CreatedAt, &al.UpdatedAt, &al.CoverMediaID, &al.coverKey, &mediaKey)
+		&al.MemberCount, &al.CreatedBy, &al.CreatedAt, &al.UpdatedAt, &al.CoverMediaID, &al.coverKey, &mediaKey, &al.autoCoverObject)
 	al.coverObject = al.coverKey
 	if al.coverObject == "" {
 		al.coverObject = mediaKey
@@ -82,10 +90,16 @@ func (a *App) loadAlbum(ctx context.Context, id, userID string) (*Album, error) 
 	return &al, nil
 }
 
-// signCover fills CoverURL from the chosen cover's bucket key.
+// signCover fills CoverURL from the chosen cover's bucket key, and AutoCoverURL from the newest
+// photo's when there's no chosen cover.
 func (a *App) signCover(ctx context.Context, al *Album) error {
 	if al.coverObject == "" {
-		return nil
+		if al.autoCoverObject == "" {
+			return nil
+		}
+		u, err := a.store.GetURL(ctx, al.autoCoverObject)
+		al.AutoCoverURL = u
+		return err
 	}
 	u, err := a.store.GetURL(ctx, al.coverObject)
 	al.CoverURL = u

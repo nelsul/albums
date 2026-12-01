@@ -9,30 +9,37 @@ struct HomeView: View {
 	@State private var error: String?
 	@State private var creating = false
 	@State private var joining = false
-
-	private var shown: [Album] { (repo.albums ?? []).filter { filter == nil || $0.albumKind == filter } }
-	private var featured: Album? { shown.first(where: repo.happeningNow) ?? shown.first }
-	private var others: [Album] { shown.filter { $0.id != featured?.id } }
+	@State private var loaded = false
+	@State private var allWaiting = false
 
 	var body: some View {
+		// Worked out once per redraw (they were computed again for every card: `others` asked for the
+		// featured album once per album).
+		let shown = (repo.albums ?? []).filter { filter == nil || $0.albumKind == filter }
+		let featured = shown.first(where: repo.happeningNow) ?? shown.first
+		let others = shown.filter { $0.id != featured?.id }
 		ScrollView {
 			VStack(alignment: .leading, spacing: 0) {
 				header
 				chips.padding(.top, 14)
-				if let error { Text(error).font(Type.label).foregroundStyle(Ink.error).padding(.horizontal, 20).padding(.top, 12) }
-				if !repo.waiting.isEmpty {
-					Text("Convites e pedidos").font(Type.heading).foregroundStyle(Ink.text).padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 10)
-					VStack(spacing: 12) { ForEach(repo.waiting, id: \.albumID) { WaitingCard(preview: $0) } }.padding(.horizontal, 20)
+				if let error, repo.albums != nil {
+					Text(error).font(Type.label).foregroundStyle(Ink.error).padding(.horizontal, 20).padding(.top, 12)
 				}
+				if !repo.waiting.isEmpty { waitingList }
 				if let a = featured {
 					NavigationLink(value: Route.album(a.id)) { FeaturedCard(album: a, cover: repo.coverOf(a)) }
 						.buttonStyle(.plain)
 						.padding(.horizontal, 20).padding(.top, 18)
-				} else if repo.albums != nil {
-					Text("Nenhum álbum ainda.").font(Type.body).foregroundStyle(Ink.muted).padding(20)
+				} else if repo.albums == nil {
+					status
+				} else if filter != nil {
+					Text("Nenhum álbum desse tipo ainda.").font(Type.body).foregroundStyle(Ink.muted).padding(20)
+				} else {
+					EmptyHome(create: { creating = true }, join: { joining = true }).padding(.horizontal, 20).padding(.top, 18)
 				}
 				if !others.isEmpty {
 					Text("Outros álbuns").font(Type.heading).foregroundStyle(Ink.text).padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 12)
+						.accessibilityAddTraits(.isHeader)
 					LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 260), spacing: 12)], spacing: 12) {
 						ForEach(others) { a in
 							NavigationLink(value: Route.album(a.id)) { SmallCard(album: a, cover: repo.coverOf(a)) }.buttonStyle(.plain)
@@ -41,27 +48,72 @@ struct HomeView: View {
 					.padding(.horizontal, 20)
 				}
 			}
-			.padding(.bottom, 24)
+			// Clear of the tab bar, even minimized.
+			.padding(.bottom, 100)
 			// On iPad a readable column, not the whole width.
 			.frame(maxWidth: 820)
 			.frame(maxWidth: .infinity)
 		}
-		.background(alignment: .top) { backdrop }
+		.background(alignment: .top) { backdrop(featured) }
 		.background(Ink.bg.ignoresSafeArea())
+		// Cards scrolling up fade under the clock instead of running into it.
+		.overlay(alignment: .top) {
+			LinearGradient(colors: [Ink.bg.opacity(0.92), Ink.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+				.frame(height: 14).ignoresSafeArea(edges: .top).allowsHitTesting(false).accessibilityHidden(true)
+		}
 		.toolbar(.hidden, for: .navigationBar)
 		.refreshable { await load() }
 		.sheet(isPresented: $creating) { NewAlbumView() }
 		.sheet(isPresented: $joining) { JoinSheet().presentationDetents([.medium]) }
-		.task { if repo.albums == nil { await load() } }
+		// Always once per launch: what the last launch saw shows meanwhile.
+		.task { if !loaded { loaded = true; await load() } }
+	}
+
+	/// Loading the first time, or why it didn't load, with a way to try again.
+	@ViewBuilder private var status: some View {
+		if let error {
+			VStack(spacing: 14) {
+				Image(systemName: "wifi.exclamationmark").font(.system(size: 34, weight: .semibold)).foregroundStyle(Ink.muted)
+				Text(error).font(Type.body).foregroundStyle(Ink.text).multilineTextAlignment(.center)
+				Button { Task { await load() } } label: {
+					Text("Tentar de novo").font(Type.text(16, .bold)).foregroundStyle(Ink.bg).padding(.horizontal, 22).frame(minHeight: 48).background(Ink.text, in: Capsule())
+				}
+				.buttonStyle(.plain)
+			}
+			.frame(maxWidth: .infinity).padding(.horizontal, 32).padding(.top, 60)
+		} else {
+			ProgressView().tint(Ink.text).controlSize(.large).frame(maxWidth: .infinity).padding(.top, 80)
+				.accessibilityLabel("Carregando os álbuns")
+		}
+	}
+
+	/// Invites and requests: two at most, then "Ver todos" (a long list pushed the albums off screen).
+	private var waitingList: some View {
+		let list = allWaiting ? repo.waiting : Array(repo.waiting.prefix(2))
+		return VStack(alignment: .leading, spacing: 0) {
+			HStack(alignment: .firstTextBaseline) {
+				Text("Convites e pedidos").font(Type.heading).foregroundStyle(Ink.text).accessibilityAddTraits(.isHeader)
+				Spacer()
+				if repo.waiting.count > 2 {
+					Button(allWaiting ? "Ver menos" : "Ver todos (\(repo.waiting.count))") { withAnimation(.snappy) { allWaiting.toggle() } }
+						.font(Type.text(14, .semibold)).foregroundStyle(Ink.text).frame(minHeight: 44)
+				}
+			}
+			.padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 6)
+			VStack(spacing: 12) { ForEach(list, id: \.albumID) { WaitingCard(preview: $0) } }.padding(.horizontal, 20)
+		}
 	}
 
 	private var header: some View {
 		HStack(spacing: 10) {
 			Text("Álbuns").font(Type.title).foregroundStyle(Ink.text)
+				// Never broken mid-word at the biggest text sizes: it shrinks instead.
+				.lineLimit(1).minimumScaleFactor(0.5)
+				.accessibilityAddTraits(.isHeader)
 			Spacer()
 			Menu {
 				Button { creating = true } label: { Label("Novo álbum", systemImage: "plus.rectangle.on.rectangle") }
-				Button { joining = true } label: { Label("Entrar com código", systemImage: "qrcode") }
+				Button { joining = true } label: { Label("Entrar com código", systemImage: "ticket") }
 			} label: {
 				Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(Ink.text).frame(width: 44, height: 44)
 			}
@@ -82,7 +134,7 @@ struct HomeView: View {
 		ScrollView(.horizontal, showsIndicators: false) {
 			GlassEffectContainer(spacing: 8) {
 				HStack(spacing: 8) {
-					chip("Todos", nil)
+					chip("Tudo", nil)
 					ForEach([AlbumKind.trip, .wedding, .birthday, .dayOut, .nightOut], id: \.self) { chip(plural($0), $0) }
 				}
 			}
@@ -90,42 +142,75 @@ struct HomeView: View {
 		}
 	}
 
+	/// A 36 pt chip in a 44 pt touch area.
 	private func chip(_ title: String, _ kind: AlbumKind?) -> some View {
 		let on = filter == kind
 		return Button { withAnimation(.snappy) { filter = kind } } label: {
-			Text(title).font(Type.text(14, on ? .bold : .semibold)).foregroundStyle(on ? Ink.bg : Ink.text)
-				.padding(.horizontal, 16).frame(height: 36)
+			Text(title).font(Type.text(14, on ? .bold : .semibold, maxScale: 1.4)).foregroundStyle(on ? Ink.bg : Ink.text).lineLimit(1)
+				.padding(.horizontal, 16).frame(minHeight: 36)
+				.background { if on { Capsule().fill(Ink.text) } }
+				.glassEffect(on ? .identity : .regular.interactive(), in: Capsule())
+				.frame(minHeight: 44)
+				.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
-		.background { if on { Capsule().fill(Ink.text) } }
-		.glassEffect(on ? .identity : .regular.interactive(), in: Capsule())
-		.frame(minHeight: 44)
 		.accessibilityAddTraits(on ? .isSelected : [])
 	}
 
+	/// The chips name the kinds the way the albums do ("Rolê de dia" → "Rolês de dia").
 	private func plural(_ k: AlbumKind) -> String {
 		switch k {
 		case .trip: "Viagens"
 		case .wedding: "Casamentos"
 		case .birthday: "Aniversários"
-		case .dayOut: "Passeios"
-		case .nightOut: "Baladas"
+		case .dayOut: "Rolês de dia"
+		case .nightOut: "Rolês de noite"
 		default: k.label
 		}
 	}
 
-	/// The featured cover, blurred live behind the page's top (real glass: no 24 px trick on iOS 26).
-	private var backdrop: some View {
-		Cover(kind: featured?.albumKind ?? .other, url: featured.flatMap(repo.coverOf), pixelSize: 300)
-			.blur(radius: 50, opaque: true)
+	/// The featured cover behind the page's top: a small version blurred once (and cached), not a live
+	/// blur recomposed on every frame. Darker at the top, so the white title reads over a light cover.
+	private func backdrop(_ featured: Album?) -> some View {
+		BlurredCover(kind: featured?.albumKind ?? .other, url: featured.flatMap(repo.coverOf))
 			.frame(height: 520)
-			.overlay(LinearGradient(colors: [Ink.bg.opacity(0.2), Ink.bg], startPoint: .top, endPoint: .bottom))
+			.overlay(LinearGradient(stops: [.init(color: Ink.bg.opacity(0.55), location: 0), .init(color: Ink.bg.opacity(0.3), location: 0.3), .init(color: Ink.bg, location: 1)],
+				startPoint: .top, endPoint: .bottom))
 			.ignoresSafeArea()
 			.allowsHitTesting(false)
+			.accessibilityHidden(true)
 	}
 
 	private func load() async {
-		do { try await repo.loadHome(); error = nil } catch { self.error = repo.handle(error) }
+		do { try await repo.loadHome(); error = nil } catch { if let msg = repo.handle(error) { self.error = msg } }
+	}
+}
+
+/// No albums yet: the two ways in, big (the first launch matters most).
+private struct EmptyHome: View {
+	let create: () -> Void
+	let join: () -> Void
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 14) {
+			Text("Seu primeiro álbum").font(Type.display(28)).foregroundStyle(Ink.text).accessibilityAddTraits(.isHeader)
+			Text("Crie um álbum para a próxima viagem, casamento ou rolê, ou entre no de alguém com o código que te mandaram.")
+				.font(Type.body).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+			Button(action: create) {
+				Label("Criar álbum", systemImage: "plus").font(Type.text(17, .bold)).foregroundStyle(Ink.bg)
+					.frame(maxWidth: .infinity, minHeight: 52).background(Ink.text, in: Capsule())
+			}
+			.buttonStyle(.plain)
+			Button(action: join) {
+				Label("Entrar com código", systemImage: "ticket").font(Type.text(17, .semibold)).foregroundStyle(Ink.text)
+					.frame(maxWidth: .infinity, minHeight: 52)
+			}
+			.buttonStyle(.plain)
+			.glassEffect(.regular.interactive(), in: Capsule())
+		}
+		.padding(22)
+		.background(kindGradient(.trip).opacity(0.35), in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+		.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
 	}
 }
 
@@ -133,6 +218,7 @@ struct HomeView: View {
 private struct FeaturedCard: View {
 	let album: Album
 	let cover: String?
+	@Environment(\.dynamicTypeSize) private var typeSize
 
 	var body: some View {
 		Cover(kind: album.albumKind, url: cover)
@@ -149,20 +235,28 @@ private struct FeaturedCard: View {
 			.overlay(alignment: .bottom) {
 				HStack(spacing: 12) {
 					VStack(alignment: .leading, spacing: 4) {
-						Text(album.title).font(Type.display(30)).foregroundStyle(Ink.text).lineLimit(2)
-						Text(subtitle).font(Type.text(14, .medium)).foregroundStyle(Ink.text.opacity(0.82)).lineLimit(1)
+						Text(album.title).font(Type.display(30)).foregroundStyle(Ink.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 2).minimumScaleFactor(0.75)
+						Text(subtitle).font(Type.text(14, .medium)).foregroundStyle(Ink.text.opacity(0.82)).lineLimit(2).minimumScaleFactor(0.85)
 					}
 					Spacer(minLength: 0)
-					Text("Abrir").font(Type.text(16, .bold)).foregroundStyle(Ink.bg)
-						.padding(.horizontal, 20).frame(height: 48).background(Ink.text, in: Capsule())
+					// The whole card opens the album: at the biggest text sizes the button gives its room to the title.
+					if !typeSize.isAccessibilitySize {
+						Text("Abrir").font(Type.text(16, .bold, maxScale: 1.3)).foregroundStyle(Ink.bg).fixedSize()
+							.padding(.horizontal, 20).frame(height: 48).background(Ink.text, in: Capsule())
+							.accessibilityHidden(true)
+					}
 				}
 				.padding(.leading, 18).padding(.trailing, 14).padding(.vertical, 16)
 				.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
 				.padding(12)
 			}
 			.clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-			.shadow(color: .black.opacity(0.45), radius: 30, y: 24)
-			.accessibilityElement(children: .combine)
+			// The shadow of a plain shape behind (a shadow on the clipped card is drawn off screen).
+			.background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(Ink.bg).shadow(color: .black.opacity(0.45), radius: 30, y: 24))
+			.accessibilityElement(children: .ignore)
+			.accessibilityLabel([album.title, subtitle, dayPill].compactMap { $0 }.joined(separator: ", "))
+			.accessibilityHint("Abre o álbum")
+			.accessibilityAddTraits(.isButton)
 	}
 
 	private var dayPill: String? {
@@ -172,8 +266,9 @@ private struct FeaturedCard: View {
 		return "Dia \(n) de \(e - s + 1)"
 	}
 
+	/// The dates and who's in (the kind shows in the look and the chips).
 	private var subtitle: String {
-		var parts = [album.albumKind.label]
+		var parts: [String] = []
 		let r = Trips.range(Day(album.startsOn), Day(album.endsOn))
 		if !r.isEmpty { parts.append(r) }
 		parts.append(album.memberCount == 1 ? "1 pessoa" : "\(album.memberCount) pessoas")
@@ -190,7 +285,7 @@ private struct SmallCard: View {
 			.frame(height: 190)
 			.overlay(alignment: .bottomLeading) {
 				VStack(alignment: .leading, spacing: 2) {
-					Text(album.title).font(Type.text(15, .heavy)).foregroundStyle(Ink.text).lineLimit(1)
+					Text(album.title).font(Type.text(15, .heavy)).foregroundStyle(Ink.text).lineLimit(2).minimumScaleFactor(0.85)
 					Text(album.albumKind.label).font(Type.text(12, .medium)).foregroundStyle(Ink.text.opacity(0.85)).lineLimit(1)
 				}
 				.frame(maxWidth: .infinity, alignment: .leading)

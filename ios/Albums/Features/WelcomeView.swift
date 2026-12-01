@@ -37,6 +37,7 @@ struct WelcomeView: View {
 	@State private var busy = false
 	@State private var error: String?
 	@FocusState private var emailFocused: Bool
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	private var current: Example { examples[((index % examples.count) + examples.count) % examples.count] }
 
@@ -65,11 +66,11 @@ struct WelcomeView: View {
 					Text("Um álbum para cada viagem, casamento, aniversário ou rolê. Todo mundo envia as fotos, em qualidade original.")
 						.font(Type.text(15)).foregroundStyle(Ink.text.opacity(0.75)).multilineTextAlignment(.center).padding(.top, 8)
 					Button { error = nil; signingIn = true } label: {
-						Text("Entrar com e-mail").font(Type.text(17, .bold)).foregroundStyle(Ink.bg)
-							.frame(width: 250, height: 56).background(Ink.text, in: Capsule())
+						Text("Entrar com e-mail").font(Type.text(17, .bold)).foregroundStyle(Ink.bg).multilineTextAlignment(.center)
+							.padding(.horizontal, 24).frame(minWidth: 250, maxWidth: 340, minHeight: 56).background(Ink.text, in: Capsule())
 					}
 					.buttonStyle(.plain).padding(.top, 26)
-					Text("Mesmo login da Cotinha e do Games Night").font(Type.small).foregroundStyle(Ink.muted).padding(.top, 8)
+					Text("Já usa a Cotinha ou o Games Night? É o mesmo login.").font(Type.small).foregroundStyle(Ink.muted).multilineTextAlignment(.center).padding(.top, 8)
 				}
 				.padding(.horizontal, 28).padding(.bottom, 16)
 				.transition(.opacity)
@@ -77,7 +78,8 @@ struct WelcomeView: View {
 		}
 		.animation(.spring(duration: 0.35), value: signingIn)
 		.task {
-			// Turn by themselves while nobody is touching them.
+			// Turn by themselves while nobody is touching them (not with Reduce Motion: a swipe turns them).
+			guard !reduceMotion else { return }
 			while !Task.isCancelled {
 				try? await Task.sleep(for: .seconds(3.5))
 				if drag == 0 && !signingIn { withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) { index += 1 } }

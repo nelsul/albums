@@ -199,3 +199,84 @@ import Testing
 		#expect(obj["place_id"] as? String == "p1" && obj["time"] as? String == "9h")
 	}
 }
+
+@Suite struct FastFeedTests {
+	func m(_ id: String, _ at: String) -> Media {
+		try! JSONDecoder().decode(Media.self, from: Data(#"{"id":"\#(id)","album_id":"a","kind":"photo","uploader":{"id":"u"},"taken_at":"\#(at)"}"#.utf8))
+	}
+
+	@Test func parsesEveryShapeTheAPISends() {
+		let utc = Moments.parse("2026-11-14T18:00:00Z")!
+		#expect(Moments.parse("2026-11-14T15:00:00-03:00") == utc)
+		#expect(Moments.parse("2026-11-14T15:00:00.000-03:00") == utc)
+		#expect(abs(Moments.parse("2026-11-14T15:00:00.123456-03:00")!.timeIntervalSince(utc) - 0.123) < 0.001)
+		#expect(abs(Moments.parse("2026-11-14T18:00:00.5Z")!.timeIntervalSince(utc) - 0.5) < 0.001)
+		#expect(Moments.parse("") == nil)
+		#expect(Moments.parse("nope") == nil)
+	}
+
+	@Test func sortsLikeTheComparator() {
+		let items = [m("a", "2026-11-11T10:00:00Z"), m("c", "2026-11-16T10:00:00Z"), m("b", "2026-11-16T10:00:00Z"), m("d", "2026-11-12T10:00:00.250Z")]
+		#expect(Feeds.sorted(items).map(\.id) == items.sorted(by: Feeds.before).map(\.id))
+		#expect(Feeds.sorted(items).map(\.id) == ["c", "b", "d", "a"])
+	}
+
+	@Test func insertsInItsPlace() {
+		let feed = [m("c", "2026-11-16T10:00:00Z"), m("a", "2026-11-11T10:00:00Z")]
+		#expect(Feeds.inserting(m("b", "2026-11-12T10:00:00Z"), into: feed).map(\.id) == ["c", "b", "a"])
+		#expect(Feeds.inserting(m("z", "2026-12-01T10:00:00Z"), into: feed).map(\.id) == ["z", "c", "a"])
+		#expect(Feeds.inserting(m("c", "2026-11-10T10:00:00Z"), into: feed).map(\.id) == ["a", "c"])
+	}
+
+	@Test func daysAreStretchesOfTheFeed() {
+		let sp = TimeZone(identifier: "America/Sao_Paulo")!
+		let feed = Feeds.sorted([
+			m("x", "2026-11-20T12:00:00Z"), // after the trip
+			m("c", "2026-11-13T12:00:00Z"), m("b2", "2026-11-12T13:00:00Z"), m("b1", "2026-11-12T12:00:00Z"),
+			m("a", "2026-11-12T01:30:00Z"), // still the 11th in Brazil
+		])
+		let r = Feeds.dayRanges(feed, start: Day("2026-11-11"), end: Day("2026-11-18"), zone: sp)
+		#expect(r[3].map { Array(feed[$0]).map(\.id) } == ["c"])
+		#expect(r[2].map { Array(feed[$0]).map(\.id) } == ["b2", "b1"])
+		#expect(r[1].map { Array(feed[$0]).map(\.id) } == ["a"])
+		#expect(r[10] == nil)
+		#expect(Feeds.dayRanges(feed, start: nil, end: nil).isEmpty)
+	}
+
+	@Test func dayNamesForVoiceOver() {
+		let d = Day("2026-12-01")!
+		#expect(d.weekdayName == "terça-feira")
+		#expect(d.spoken == "1 de dezembro")
+		#expect(d.weekdayShort == "TER")
+	}
+
+	@Test func aCancelledRequestIsNotALostConnection() {
+		#expect(HTTP.cancelled(CancellationError()))
+		#expect(HTTP.cancelled(URLError(.cancelled)))
+		#expect(!HTTP.cancelled(URLError(.notConnectedToInternet)))
+		#expect(!HTTP.cancelled(APIError(status: 0, message: "x")))
+	}
+}
+
+@Suite struct RoteiroTextTests {
+	@Test func hoursInPortuguese() {
+		#expect(Hours.portuguese("8 AM–8 PM") == "8h–20h")
+		#expect(Hours.portuguese("11:30 AM–3 PM, 7–11 PM") == "11h30–15h, 7–23h")
+		#expect(Hours.portuguese("12 AM–12 PM") == "0h–12h")
+		#expect(Hours.portuguese("Closed") == "Fechado")
+		#expect(Hours.portuguese("Mo-Fr 08:00-18:00") == "Mo-Fr 08:00-18:00")
+	}
+
+	@Test func transportsAndTimes() {
+		#expect(Stops.transportLabel("uber") == "Uber")
+		#expect(Stops.transportLabel("a pé") == "A pé")
+		#expect(Stops.transportLabel("barco") == "Barco")
+		#expect(Stops.minutes("9h") == 540)
+		#expect(Stops.minutes("14h30") == 870)
+		#expect(Stops.minutes("9:05") == 545)
+		#expect(Stops.minutes("") == nil)
+		#expect(Stops.minutes("tarde") == nil)
+		#expect(Stops.label(minutes: 870) == "14h30")
+		#expect(Stops.label(minutes: 545) == "9h05")
+	}
+}

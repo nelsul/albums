@@ -13,19 +13,22 @@ struct PhotoMapView: View {
 	@State private var day: Int?
 	@State private var region: MKCoordinateRegion?
 	@State private var camera: MapCameraPosition = .automatic
+	@State private var framed = false
+	@State private var failed = false
 	@Namespace private var zoom
 
 	private var album: Album? { repo.album(albumID) }
 	private var start: Day? { Day(album?.startsOn) }
 	private var end: Day? { Day(album?.endsOn ?? album?.startsOn) }
-	private var placed: [Media] {
-		(repo.feeds[albumID] ?? []).filter { $0.lat != nil && $0.lng != nil && (day == nil || dayOf($0) == day) }
+	private func placed(_ feed: [Media]) -> [Media] {
+		feed.filter { $0.lat != nil && $0.lng != nil && (day == nil || dayOf($0) == day) }
 	}
-	private var clusters: [PhotoCluster] { PhotoCluster.make(placed, region: region) }
 
 	var body: some View {
+		let feed = repo.feeds[albumID]
+		let placed = placed(feed ?? [])
 		Map(position: $camera) {
-			ForEach(clusters) { c in
+			ForEach(PhotoCluster.make(placed, region: region)) { c in
 				Annotation("", coordinate: c.center, anchor: .bottom) {
 					Button { tap(c) } label: { pin(c) }
 						.buttonStyle(.plain)
@@ -36,46 +39,81 @@ struct PhotoMapView: View {
 		}
 		.mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll))
 		.onMapCameraChange(frequency: .onEnd) { region = $0.region }
-		.overlay(alignment: .bottom) { days }
+		// The days sit in the map's bottom inset, so Maps keeps its logo and "Legal" visible above them.
+		.safeAreaInset(edge: .bottom) { if Trips.days(start, end).count > 1 { days } }
 		.overlay {
-			if repo.feeds[albumID] != nil && placed.isEmpty {
+			if feed == nil {
+				if failed {
+					Text("Não deu para carregar as fotos.").font(Type.text(15, .semibold)).padding(16).glassEffect(.regular, in: Capsule())
+				} else {
+					ProgressView().controlSize(.large).padding(20).glassEffect(.regular, in: Circle()).accessibilityLabel("Carregando o mapa")
+				}
+			} else if placed.isEmpty {
 				Text(day == nil ? "Nenhuma foto com localização ainda." : "Nenhuma foto com localização neste dia.")
-					.font(Type.text(15, .semibold)).padding(16).glassEffect(.regular, in: Capsule())
+					.font(Type.text(15, .semibold)).multilineTextAlignment(.center).padding(16).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+					.padding(.horizontal, 24)
 			}
 		}
-		.navigationTitle(album?.title ?? "Mapa")
+		.navigationTitle("Mapa")
+		.navigationSubtitle(album?.title ?? "")
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar(.hidden, for: .tabBar)
 		.navigationDestination(item: $opened) { m in
 			PhotoView(albumID: albumID, items: openList, start: m.id).navigationTransition(.zoom(sourceID: m.id, in: zoom))
 		}
-		.task { if repo.feeds[albumID] == nil { try? await repo.loadFeed(albumID) } }
-		.onChange(of: day) { _, _ in withAnimation { camera = .automatic } }
+		.task {
+			if repo.feeds[albumID] == nil {
+				do { try await repo.loadFeed(albumID) } catch { failed = repo.handle(error) != nil }
+			}
+			await frame()
+		}
+		.onChange(of: day) { _, _ in Task { await frame(animated: true) } }
+	}
+
+	/// Where the photos are: the main group (a photo far away, a stop on the way, doesn't pull the map
+	/// out to the whole country), else where the album is, else around here.
+	private func frame(animated: Bool = false) async {
+		let spots = placed(repo.feeds[albumID] ?? [])
+		var target: MKCoordinateRegion?
+		if let r = PhotoCluster.focus(spots) {
+			target = r
+		} else if let place = album?.place, !place.isEmpty, !framed {
+			let search = MKLocalSearch.Request()
+			search.naturalLanguageQuery = place
+			if let hit = try? await MKLocalSearch(request: search).start().mapItems.first {
+				target = MKCoordinateRegion(center: hit.location.coordinate, latitudinalMeters: 20_000, longitudinalMeters: 20_000)
+			}
+		}
+		framed = true
+		guard let target else { return }
+		if animated { withAnimation { camera = .region(target) } } else { camera = .region(target) }
 	}
 
 	private func pin(_ c: PhotoCluster) -> some View {
 		// The grid's small thumbnail (already on disk if the album was opened), shrunk to the pin.
-		ZStack {
+		let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+		return ZStack {
 			if c.items.count > 1 {
-				RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.85))
+				shape.fill(.white.opacity(0.85))
 					.frame(width: 50, height: 50).rotationEffect(.degrees(8)).offset(x: 3, y: -2)
 			}
 			Color.gray.opacity(0.3)
 				.overlay { if !c.cover.placeholder.isEmpty { Placeholder(dataURI: c.cover.placeholder) } }
 				.overlay { RemoteImage(url: c.cover.gridURL, pixelSize: 150) }
 				.frame(width: 50, height: 50)
-				.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-				.overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white, lineWidth: 3))
+				.clipShape(shape)
+				.overlay(shape.stroke(.white, lineWidth: 3))
+				// The shadow of the frame's shape, not of the whole picture (drawn off screen).
+				.background(shape.fill(.white).shadow(radius: 4, y: 3))
 		}
 		.overlay(alignment: .topTrailing) {
 			if c.items.count > 1 {
-				Text(c.items.count > 999 ? "999+" : "\(c.items.count)").font(Type.text(12, .heavy)).foregroundStyle(Ink.butterInk)
+				Text(c.items.count > 999 ? "999+" : "\(c.items.count)").font(Type.text(12, .heavy, maxScale: 1.3)).foregroundStyle(Ink.butterInk)
 					.padding(.horizontal, 6).frame(minWidth: 24, minHeight: 22)
 					.background(Ink.butter, in: Capsule())
 					.offset(x: 10, y: -10)
 			}
 		}
-		.shadow(radius: 4, y: 3)
 		.frame(width: 56, height: 56)
 	}
 
@@ -104,28 +142,32 @@ struct PhotoMapView: View {
 			}
 			.padding(.horizontal, 16)
 		}
-		.padding(.bottom, 12)
+		.padding(.bottom, 8)
 	}
 
 	private func chip(_ t: String, _ d: Int?) -> some View {
 		Button { withAnimation { day = d } } label: {
-			Text(t).font(Type.text(14, day == d ? .bold : .semibold)).foregroundStyle(day == d ? Ink.butterInk : Ink.text)
-				.padding(.horizontal, 14).frame(height: 40)
+			Text(t).font(Type.text(14, day == d ? .bold : .semibold, maxScale: 1.4)).foregroundStyle(day == d ? Ink.butterInk : Ink.text)
+				.padding(.horizontal, 14).frame(minHeight: 40)
+				.background { if day == d { Capsule().fill(Ink.butter) } }
+				.glassEffect(day == d ? .identity : .regular.interactive(), in: Capsule())
+				.frame(minHeight: 44)
+				.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
-		.background { if day == d { Capsule().fill(Ink.butter) } }
-		.glassEffect(day == d ? .identity : .regular.interactive(), in: Capsule())
 		.accessibilityAddTraits(day == d ? .isSelected : [])
 	}
 }
 
 /// Photos close together on screen, as one pin. The map is cut into cells about 80 points wide at the
 /// current zoom; each cell with photos is a group, shown at its photos' middle with the newest on top.
+/// Only photos on screen (and a screen around it) are grouped: thousands of pins far away aren't made.
 struct PhotoCluster: Identifiable {
-	let id: String
 	let items: [Media]
 	let center: CLLocationCoordinate2D
 	var cover: Media { items[0] }
+	/// The newest photo of the group: stays the same while zooming, so pins move instead of being remade.
+	var id: String { items[0].id }
 
 	static func make(_ media: [Media], region: MKCoordinateRegion?) -> [PhotoCluster] {
 		guard !media.isEmpty else { return [] }
@@ -134,10 +176,14 @@ struct PhotoCluster: Identifiable {
 			let lats = media.compactMap(\.lat), lngs = media.compactMap(\.lng)
 			return MKCoordinateSpan(latitudeDelta: max(lats.max()! - lats.min()!, 0.01) * 1.3, longitudeDelta: max(lngs.max()! - lngs.min()!, 0.01) * 1.3)
 		}()
+		let visible = media.filter { m in
+			guard let region, let lat = m.lat, let lng = m.lng else { return true }
+			return abs(lat - region.center.latitude) <= region.span.latitudeDelta * 1.5 && abs(lng - region.center.longitude) <= region.span.longitudeDelta * 1.5
+		}
 		let cellLat = max(span.latitudeDelta / 9, 0.00005), cellLng = max(span.longitudeDelta / 5, 0.00005)
 		var cells: [String: [Media]] = [:]
 		var order: [String] = []
-		for m in media { // newest first already
+		for m in visible { // newest first already
 			guard let lat = m.lat, let lng = m.lng else { continue }
 			let key = "\(Int((lat / cellLat).rounded(.down)))|\(Int((lng / cellLng).rounded(.down)))"
 			if cells[key] == nil { order.append(key) }
@@ -147,7 +193,20 @@ struct PhotoCluster: Identifiable {
 			let items = cells[key]!
 			let lat = items.compactMap(\.lat).reduce(0, +) / Double(items.count)
 			let lng = items.compactMap(\.lng).reduce(0, +) / Double(items.count)
-			return PhotoCluster(id: key + "|" + items[0].id, items: items, center: .init(latitude: lat, longitude: lng))
+			return PhotoCluster(items: items, center: .init(latitude: lat, longitude: lng))
 		}
+	}
+
+	/// The region of the main group of photos: those within ~60 km of the middle one (the median), if
+	/// that's most of them; else all of them.
+	static func focus(_ media: [Media]) -> MKCoordinateRegion? {
+		let points = media.compactMap { m in m.lat.flatMap { lat in m.lng.map { (lat, $0) } } }
+		guard !points.isEmpty else { return nil }
+		let mLat = points.map(\.0).sorted()[points.count / 2], mLng = points.map(\.1).sorted()[points.count / 2]
+		let near = points.filter { abs($0.0 - mLat) < 0.55 && abs($0.1 - mLng) < 0.55 }
+		let use = near.count * 2 >= points.count ? near : points
+		let lats = use.map(\.0), lngs = use.map(\.1)
+		let center = CLLocationCoordinate2D(latitude: (lats.max()! + lats.min()!) / 2, longitude: (lngs.max()! + lngs.min()!) / 2)
+		return MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: max((lats.max()! - lats.min()!) * 1.4, 0.01), longitudeDelta: max((lngs.max()! - lngs.min()!) * 1.4, 0.01)))
 	}
 }

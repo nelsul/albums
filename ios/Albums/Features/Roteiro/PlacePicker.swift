@@ -38,13 +38,19 @@ struct PlacePicker: View {
 				}
 			}
 			Section("Não achou?") {
-				Button(action: paste) {
-					Label {
-						VStack(alignment: .leading) {
-							Text("Colar link do Google Maps").foregroundStyle(Ink.text)
-							Text("Ou no Google Maps: Compartilhar › Copiar").font(Type.small).foregroundStyle(Ink.muted)
-						}
-					} icon: { if reading { ProgressView() } else { Image(systemName: "link").foregroundStyle(Ink.peach) } }
+				// The system's paste button: what was copied comes in without the "allow paste" alert.
+				HStack(spacing: 12) {
+					if reading { ProgressView() } else { Image(systemName: "link").foregroundStyle(Ink.peach) }
+					VStack(alignment: .leading) {
+						Text("Link do Google Maps").foregroundStyle(Ink.text)
+						Text("No Google Maps: Compartilhar › Copiar, e cole aqui").font(Type.small).foregroundStyle(Ink.muted)
+					}
+					Spacer(minLength: 0)
+					PasteButton(payloadType: String.self) { strings in
+						if let text = strings.first { Task { @MainActor in paste(text) } }
+					}
+					.labelStyle(.titleOnly)
+					.disabled(reading)
 				}
 				Button { pinning = true } label: {
 					Label { Text("Marcar no mapa").foregroundStyle(Ink.text) } icon: { Image(systemName: "mappin.and.ellipse").foregroundStyle(Ink.mint) }
@@ -76,8 +82,8 @@ struct PlacePicker: View {
 		}
 	}
 
-	private func paste() {
-		guard let text = UIPasteboard.general.string, !text.isEmpty else { error = "Copie o link do lugar no Google Maps primeiro."; return }
+	private func paste(_ text: String) {
+		guard !text.isEmpty else { error = "Copie o link do lugar no Google Maps primeiro."; return }
 		reading = true; error = nil
 		Task {
 			defer { reading = false }
@@ -131,7 +137,8 @@ struct AddStopSheet: View {
 	@Environment(\.dismiss) private var dismiss
 	@State private var found: PlaceResult?
 	@State private var existing: TripPlace?
-	@State private var time = ""
+	@State private var hasTime = false
+	@State private var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
 	@State private var category = "passeio"
 	@State private var transport = ""
 	@State private var note = ""
@@ -151,14 +158,16 @@ struct AddStopSheet: View {
 							Button("Trocar lugar") { found = nil; existing = nil }
 						}
 						Section {
-							TextField("Horário (ex.: 9h, 14h30)", text: $time)
+							Toggle("Horário", isOn: $hasTime.animation())
+							if hasTime { DatePicker("Hora", selection: $time, displayedComponents: .hourAndMinute) }
 							if existing == nil {
 								Picker("Tipo", selection: $category) {
 									Text("Passeio").tag("passeio"); Text("Comer").tag("comer"); Text("Outro").tag("outro")
 								}
 							}
 							Picker("Como ir", selection: $transport) {
-								Text("—").tag(""); Text("A pé").tag("a pé"); Text("Carro").tag("carro"); Text("Uber").tag("uber"); Text("Ônibus").tag("ônibus")
+								Text("—").tag("")
+								ForEach(Stops.transports, id: \.id) { Text($0.label).tag($0.id) }
 							}
 							TextField("Anotação", text: $note, axis: .vertical)
 						}
@@ -167,6 +176,7 @@ struct AddStopSheet: View {
 				}
 			}
 			.scrollContentBackground(.hidden)
+			.environment(\.locale, Locale(identifier: "pt_BR"))
 			.navigationTitle("Parada no dia \(day - (Day(repo.album(albumID)?.startsOn) ?? day) + 1)")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
@@ -187,7 +197,12 @@ struct AddStopSheet: View {
 				if placeID == nil, let f = found {
 					placeID = try await API.addPlace(albumID, PlaceInput(name: f.name, category: category, address: f.detail, lat: f.lat, lng: f.lng, hours: f.hours, link: f.link)).id
 				}
-				let stops = roteiro.stops(on: day).map(StopInput.init) + [StopInput(time: time, placeID: placeID, transport: transport, note: note)]
+				// "9h", "14h30", and in its place among the day's stops by time.
+				let c = Calendar.current.dateComponents([.hour, .minute], from: time)
+				let when = hasTime ? Stops.label(minutes: (c.hour ?? 0) * 60 + (c.minute ?? 0)) : ""
+				let current = roteiro.stops(on: day)
+				var stops = current.map(StopInput.init)
+				stops.insert(StopInput(time: when, placeID: placeID, transport: transport, note: note), at: Stops.insertionIndex(when, in: current))
 				saved(try await API.putDay(albumID, day, stops))
 				dismiss()
 			} catch { self.error = repo.handle(error) }

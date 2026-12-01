@@ -21,14 +21,19 @@ struct PlaceView: View {
 	@State private var picked: [PhotosPickerItem] = []
 	@State private var uploading = 0
 	@State private var removing: PlaceImage?
+	@State private var deleting = false
+	@State private var feedIndex = ItemIndex()
 
 	private var place: TripPlace? { roteiro.place(placeID) }
 	private var photos: [Media] {
 		let feed = repo.feeds[albumID] ?? []
-		return (place?.photos ?? []).compactMap { id in feed.first { $0.id == id } }
+		return (place?.photos ?? []).compactMap { id in feedIndex.find(id, in: feed) }
 	}
+	/// The stops at this place (any day): "Fomos!" is marked here too, not only by swiping a stop.
+	private var stops: [TripStop] { roteiro.stops.filter { $0.placeID == placeID } }
 
 	var body: some View {
+		let photos = photos
 		ScrollView {
 			if let place {
 				VStack(alignment: .leading, spacing: 14) {
@@ -47,7 +52,16 @@ struct PlaceView: View {
 						}
 						.accessibilityLabel("Como chegar")
 					}
-					if !place.hours.isEmpty { Label(place.hours, systemImage: "clock").font(Type.text(14)).foregroundStyle(Ink.text) }
+					if !place.hours.isEmpty { Label(Hours.portuguese(place.hours), systemImage: "clock").font(Type.text(14)).foregroundStyle(Ink.text) }
+					if isOwner, let stop = stops.first {
+						Button { visit(stop) } label: {
+							Label(stop.visitedAt == nil ? "Fomos!" : "Fomos! · Desmarcar", systemImage: stop.visitedAt == nil ? "checkmark.circle" : "checkmark.circle.fill")
+								.font(Type.text(15, .bold)).foregroundStyle(stop.visitedAt == nil ? Ink.text : Ink.mintInk)
+								.frame(maxWidth: .infinity, minHeight: 48)
+								.background(stop.visitedAt == nil ? Color.white.opacity(0.1) : Ink.mint, in: Capsule())
+						}
+						.buttonStyle(.plain)
+					}
 					if !place.note.isEmpty || isOwner {
 						Button { if isOwner { note = place.note; editingNote = true } } label: {
 							Label(place.note.isEmpty ? "Adicionar anotação" : place.note, systemImage: "text.bubble").font(Type.text(14)).foregroundStyle(Ink.text).multilineTextAlignment(.leading)
@@ -70,9 +84,9 @@ struct PlaceView: View {
 							.font(Type.small).foregroundStyle(Ink.muted)
 					}
 					HStack {
-						Text("Fotos do lugar").font(Type.heading)
+						Text("Fotos do lugar").font(Type.heading).accessibilityAddTraits(.isHeader)
 						Spacer()
-						Button { choosing = true } label: { Label("Adicionar", systemImage: "plus").font(Type.text(14, .bold)) }
+						Button { choosing = true } label: { Label("Adicionar", systemImage: "plus").font(Type.text(14, .bold)).padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle()) }
 					}
 					.padding(.top, 8)
 					LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
@@ -97,11 +111,15 @@ struct PlaceView: View {
 			if isOwner {
 				ToolbarItem(placement: .topBarTrailing) {
 					Menu {
-						Button(role: .destructive) { deletePlace() } label: { Label("Apagar lugar", systemImage: "trash") }
+						Button(role: .destructive) { deleting = true } label: { Label("Apagar lugar", systemImage: "trash") }
 					} label: { Image(systemName: "ellipsis") }
+					.accessibilityLabel("Mais opções")
 				}
 			}
 		}
+		.confirmationDialog("Apagar este lugar?", isPresented: $deleting, titleVisibility: .visible) {
+			Button("Apagar lugar", role: .destructive) { deletePlace() }
+		} message: { Text("Sai do roteiro de todos os dias, com as imagens que foram adicionadas a ele.") }
 		.onChange(of: picked) { _, items in if !items.isEmpty { upload(items); picked = [] } }
 		.confirmationDialog("Apagar esta imagem?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
 			Button("Apagar", role: .destructive) { if let img = removing { removeImage(img) } }
@@ -151,7 +169,7 @@ struct PlaceView: View {
 			defer { uploading = 0 }
 			for item in items {
 				do {
-					guard let data = try await item.loadTransferable(type: Data.self), let jpeg = Self.jpeg(data, max: 1600) else { error = "Não deu para ler uma das imagens."; continue }
+					guard let data = try await item.loadTransferable(type: Data.self), let jpeg = await Self.jpeg(data, max: 1600) else { error = "Não deu para ler uma das imagens."; continue }
 					let p = try await API.addPlaceImage(albumID, placeID, jpeg: jpeg)
 					if let i = roteiro.places.firstIndex(where: { $0.id == p.id }) { roteiro.places[i] = p }
 				} catch { self.error = repo.handle(error) }
@@ -169,7 +187,8 @@ struct PlaceView: View {
 		}
 	}
 
-	nonisolated static func jpeg(_ data: Data, max: CGFloat) -> Data? {
+	/// `@concurrent`: decoding a HEIC on the main thread froze the screen for each picture.
+	@concurrent nonisolated static func jpeg(_ data: Data, max: CGFloat) async -> Data? {
 		guard let src = CGImageSourceCreateWithData(data as CFData, nil),
 			  let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: max] as CFDictionary)
 		else { return nil }
@@ -207,6 +226,13 @@ struct PlaceView: View {
 		}
 	}
 
+	private func visit(_ s: TripStop) {
+		let on = s.visitedAt == nil
+		Task {
+			do { try await API.setVisited(albumID, s.id, on); roteiro = try await API.roteiro(albumID) } catch { if let msg = repo.handle(error) { self.error = msg } }
+		}
+	}
+
 	private func deletePlace() {
 		Task {
 			do { try await API.deletePlace(albumID, placeID); roteiro = try await API.roteiro(albumID); dismiss() } catch { self.error = repo.handle(error) }
@@ -226,8 +252,9 @@ private struct AlbumPhotoChooser: View {
 	var body: some View {
 		NavigationStack {
 			ScrollView {
+				let choices = (repo.feeds[albumID] ?? []).filter { !already.contains($0.id) && !$0.isPending }
 				LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 4), spacing: 2) {
-					ForEach((repo.feeds[albumID] ?? []).filter { !already.contains($0.id) && !$0.isPending }) { m in
+					ForEach(choices) { m in
 						let on = picked.contains(m.id)
 						Button { if on { picked.remove(m.id) } else { picked.insert(m.id) } } label: {
 							ProgressiveImage(media: m, full: false).aspectRatio(1, contentMode: .fit)
@@ -267,16 +294,21 @@ struct StaysSheet: View {
 			List {
 				if roteiro.stays.isEmpty { Text("Nenhuma hospedagem ainda.").foregroundStyle(Ink.muted) }
 				ForEach(roteiro.stays) { s in
-					Button { if isOwner { editing = s } } label: {
-						HStack(spacing: 12) {
-							Image(systemName: "house.fill").foregroundStyle(Ink.mint)
-							VStack(alignment: .leading, spacing: 2) {
-								Text(s.name).font(Type.text(16, .bold)).foregroundStyle(Ink.text)
-								Text([s.kindLabel, nights(s)].filter { !$0.isEmpty }.joined(separator: " · ")).font(Type.small).foregroundStyle(Ink.muted)
-							}
+					let row = HStack(spacing: 12) {
+						Image(systemName: "house.fill").foregroundStyle(Ink.mint)
+						VStack(alignment: .leading, spacing: 2) {
+							Text(s.name).font(Type.text(16, .bold)).foregroundStyle(Ink.text)
+							Text([s.kindLabel, nights(s)].filter { !$0.isEmpty }.joined(separator: " · ")).font(Type.small).foregroundStyle(Ink.muted)
 						}
 					}
-					.disabled(!isOwner)
+					// The others read it in full colors (a disabled row looked broken); the owner taps to change it.
+					if isOwner {
+						Button { editing = s } label: { row }
+					} else if let url = URL(string: s.link), !s.link.isEmpty {
+						Link(destination: url) { row }
+					} else {
+						row
+					}
 				}
 			}
 			.navigationTitle("Onde vamos dormir")
@@ -321,6 +353,7 @@ private struct StayEditor: View {
 	@State private var finding = false
 	@State private var busy = false
 	@State private var error: String?
+	@State private var confirmingDelete = false
 
 	var body: some View {
 		NavigationStack {
@@ -355,11 +388,15 @@ private struct StayEditor: View {
 					}
 				} header: { Text("Quem fica aqui") } footer: { Text("O roteiro de cada um começa e termina onde ele dorme. Ninguém marcado: vale para todos.") }
 				if let error { Text(error).foregroundStyle(Ink.error) }
-				if stay != nil { Button("Apagar hospedagem", role: .destructive, action: delete) }
+				if stay != nil { Button("Apagar hospedagem", role: .destructive) { confirmingDelete = true } }
 			}
 			.environment(\.locale, Locale(identifier: "pt_BR"))
 			.tint(Ink.mint)
-			.navigationTitle(stay == nil ? "Nova hospedagem" : "Hospedagem")
+			// Short: between Cancelar and Salvar on a 4.7" iPhone "Nova hospedagem" was cut.
+			.navigationTitle("Hospedagem")
+			.confirmationDialog("Apagar esta hospedagem?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+				Button("Apagar hospedagem", role: .destructive, action: delete)
+			} message: { Text("Sai do roteiro de todo mundo.") }
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }

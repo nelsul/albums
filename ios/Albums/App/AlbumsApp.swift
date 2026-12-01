@@ -14,6 +14,9 @@ struct AlbumsApp: App {
 		// Keep on disk the small versions as shown (a 5-column tile, a map pin), not only the downloaded
 		// file: scrolling back or pinching to a level already seen doesn't download or shrink again.
 		images.dataCachePolicy = .storeAll
+		// Decoded pictures in memory: a clear ceiling (Nuke's default is 15% of the RAM, up to 768 MB),
+		// so a long scroll of full-width photos doesn't get the app closed in the background.
+		images.imageCache = ImageCache(costLimit: 320 * 1024 * 1024)
 		ImagePipeline.shared = ImagePipeline(configuration: images)
 		Push.shared.start()
 		#if DEBUG
@@ -53,7 +56,7 @@ struct RootView: View {
 			if repo.signedIn {
 				Push.shared.open = { route in repo.path = [route] }
 				LiveUpload.shared.start(uploader: Uploader.shared, repo: repo)
-				await Push.shared.ask()
+				await Push.shared.registerIfAllowed()
 			}
 		}
 	}
@@ -90,6 +93,7 @@ struct MainView: View {
 	@EnvironmentObject private var repo: Repo
 	@Environment(\.scenePhase) private var phase
 	@State private var inbox: [InboxItem] = []
+	@State private var offeringPush = false
 
 	var body: some View {
 		TabView {
@@ -118,6 +122,13 @@ struct MainView: View {
 		.onAppear { IntentRouter.changed = { takeIntent() } }
 		.sheet(isPresented: Binding(get: { !inbox.isEmpty }, set: { if !$0 { inbox = [] } })) {
 			InboxSheet(items: inbox) { inbox = [] }
+		}
+		.sheet(isPresented: $offeringPush) { NotificationOffer { offeringPush = false } }
+		// Notifications are offered once the person is in an album (they'd be about it), not cold.
+		.task(id: repo.albums?.isEmpty == false) {
+			guard repo.albums?.isEmpty == false, inbox.isEmpty, await Push.shared.canOffer() else { return }
+			try? await Task.sleep(for: .seconds(2))
+			if !Task.isCancelled { offeringPush = true }
 		}
 	}
 }

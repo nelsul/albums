@@ -98,7 +98,8 @@ const (
 	maxVideoBytes = 4 << 30
 	// maxPartsPerCall keeps the answer to /parts small; the app asks again for more.
 	maxPartsPerCall = 100
-	maxFeedPage     = 100
+	// maxFeedPage was 100: the apps load a whole album, and 5,000 photos were 50 requests in a row.
+	maxFeedPage = 500
 )
 
 func partCount(size int64) int { return int((size + partSize - 1) / partSize) }

@@ -17,6 +17,12 @@ struct RoteiroView: View {
 	@State private var openPlace: TripPlace?
 	@State private var error: String?
 	@State private var camera: MapCameraPosition = .automatic
+	/// Routes already asked for, by their points: going back to a day doesn't ask Apple again.
+	@State private var routeCache: [String: [MKRoute]] = [:]
+	/// Thumbnails of places whose photo isn't in the loaded album (fetched one by one, not the whole feed).
+	@State private var thumbs: [String: String] = [:]
+	@State private var feedIndex = ItemIndex()
+	@State private var removing: TripStop?
 
 	private var album: Album? { repo.album(albumID) }
 	private var isOwner: Bool { album?.isOwner == true }
@@ -41,7 +47,8 @@ struct RoteiroView: View {
 
 	var body: some View {
 		VStack(spacing: 0) {
-			map.frame(height: 340)
+			// A share of the screen, not a fixed 340 pt: on a 4.7" iPhone the day's list keeps room.
+			map.containerRelativeFrame(.vertical) { h, _ in min(max(h * 0.38, 200), 340) }
 			list
 		}
 		.background(p.bg.ignoresSafeArea())
@@ -86,6 +93,9 @@ struct RoteiroView: View {
 		}
 		.task(id: routeKey) { await route() }
 		.refreshable { await load() }
+		.confirmationDialog("Tirar esta parada do dia?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+			Button("Tirar do dia", role: .destructive) { if let s = removing { remove(s) } }
+		} message: { Text("O lugar continua salvo na viagem.") }
 	}
 
 	// MARK: Map
@@ -118,7 +128,7 @@ struct RoteiroView: View {
 		}
 		.mapStyle(.standard(pointsOfInterest: .excludingAll))
 		.overlay(alignment: .bottomTrailing) {
-			Text("Lugares © OpenStreetMap").font(Type.text(10, .medium)).foregroundStyle(.secondary).padding(6)
+			Text("Lugares © OpenStreetMap").font(Type.text(11, .medium)).foregroundStyle(.secondary).padding(6)
 		}
 	}
 
@@ -132,33 +142,47 @@ struct RoteiroView: View {
 	}
 
 	private func pin(_ n: Int, visited: Bool) -> some View {
-		Text("\(n)").font(Type.text(14, .heavy)).foregroundStyle(visited ? Ink.mintInk : p.accentInk)
+		Text("\(n)").font(Type.text(14, .heavy, maxScale: 1.2)).foregroundStyle(visited ? Ink.mintInk : p.accentInk)
 			.frame(width: 30, height: 30).background(visited ? Ink.mint : p.accent, in: Circle())
 			.overlay(Circle().stroke(p.bg, lineWidth: 3))
 	}
 
 	private var routeKey: String { points.map { "\($0.latitude),\($0.longitude)" }.joined(separator: "|") }
 
-	/// Street routes between consecutive points, from Apple's free directions. Straight dotted lines
-	/// stand in while they load or if they fail.
+	/// Street routes between consecutive points, from Apple's free directions, all asked at once and
+	/// kept per day. Straight dotted lines stand in while they load or if they fail.
 	private func route() async {
-		routes = []
 		let pts = points
+		let key = routeKey
 		guard pts.count > 1 else {
-			if let one = pts.first { camera = .region(MKCoordinateRegion(center: one, latitudinalMeters: 3000, longitudinalMeters: 3000)) } else { camera = .automatic }
+			routes = []
+			// One place: the neighborhood around it, not a street.
+			if let one = pts.first { camera = .region(MKCoordinateRegion(center: one, latitudinalMeters: 8000, longitudinalMeters: 8000)) } else { camera = .automatic }
 			return
 		}
 		camera = .automatic
-		var out: [MKRoute] = []
-		for i in 1..<pts.count {
-			let req = MKDirections.Request()
-			req.source = MKMapItem(location: CLLocation(latitude: pts[i - 1].latitude, longitude: pts[i - 1].longitude), address: nil)
-			req.destination = MKMapItem(location: CLLocation(latitude: pts[i].latitude, longitude: pts[i].longitude), address: nil)
-			req.transportType = .automobile
-			guard let r = try? await MKDirections(request: req).calculate().routes.first else { return }
-			out.append(r)
+		if let hit = routeCache[key] { routes = hit; return }
+		routes = []
+		let found = await withTaskGroup(of: (Int, RouteBox).self) { group in
+			for i in 1..<pts.count {
+				let from = pts[i - 1], to = pts[i]
+				group.addTask {
+					let req = MKDirections.Request()
+					req.source = MKMapItem(location: CLLocation(latitude: from.latitude, longitude: from.longitude), address: nil)
+					req.destination = MKMapItem(location: CLLocation(latitude: to.latitude, longitude: to.longitude), address: nil)
+					req.transportType = .automobile
+					return (i, RouteBox(route: try? await MKDirections(request: req).calculate().routes.first))
+				}
+			}
+			var out: [Int: MKRoute] = [:]
+			for await (i, r) in group { if let r = r.route { out[i] = r } }
+			return out
 		}
-		if !Task.isCancelled { routes = out }
+		// Every leg or none: a route with a hole would draw a jump.
+		guard !Task.isCancelled, found.count == pts.count - 1 else { return }
+		let out = (1..<pts.count).compactMap { found[$0] }
+		routeCache[key] = out
+		routes = out
 	}
 
 	/// The day in Google Maps: from the morning stay, through the stops, to the night stay.
@@ -187,10 +211,16 @@ struct RoteiroView: View {
 				tickets
 				if let error { Text(error).foregroundStyle(Ink.error).listRowBackground(Color.clear) }
 			}
-			daySection
+			if roteiro == nil && error == nil {
+				ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).accessibilityLabel("Carregando o roteiro")
+			} else {
+				daySection
+			}
 		}
 		.listStyle(.plain)
 		.scrollContentBackground(.hidden)
+		// The + floats over the list's end: the last stop scrolls clear of it.
+		.contentMargins(.bottom, isOwner ? 96 : 16, for: .scrollContent)
 	}
 
 	private var tickets: some View {
@@ -199,16 +229,20 @@ struct RoteiroView: View {
 					HStack(spacing: 8) {
 						ForEach(Array(days.enumerated()), id: \.offset) { i, d in
 							let on = d == day
+							let today = d == Day(Date(), in: .current)
 							Button { withAnimation(.snappy) { day = d } } label: {
 								VStack(spacing: 2) {
-									Text(d == Day(Date(), in: .current) ? "HOJE" : d.weekdayShort).font(Type.text(9, .heavy)).tracking(1)
-									Text(d.short).font(Type.text(15, .heavy)).monospacedDigit()
+									Text(today ? "HOJE" : d.weekdayShort).font(Type.text(11, .heavy, maxScale: 1.3)).tracking(0.8)
+									Text(d.short).font(Type.text(15, .heavy, maxScale: 1.3)).monospacedDigit()
 								}
+								.lineLimit(1).fixedSize()
 								.foregroundStyle(on ? p.pickInk : p.text)
-								.frame(width: 60, height: 52)
+								.padding(.horizontal, 6)
+								.frame(minWidth: 60, minHeight: 52)
 								.background(on ? p.pick : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 							}
 							.buttonStyle(.plain)
+							.accessibilityLabel("\(today ? "Hoje, dia" : "Dia") \(i + 1), \(d.weekdayName), \(d.spoken)")
 							.accessibilityAddTraits(on ? .isSelected : [])
 							.id(d)
 						}
@@ -223,7 +257,8 @@ struct RoteiroView: View {
 	private var daySection: some View {
 			Section {
 				if let s = dayStays.morning { stayRow(s, prefix: "Saída") }
-				ForEach(stops) { s in stopRow(s).moveDisabled(!isOwner).deleteDisabled(!isOwner) }
+				let numbered = numbered
+				ForEach(stops) { s in stopRow(s, n: numbered.first { $0.stop.id == s.id }?.n).moveDisabled(!isOwner).deleteDisabled(!isOwner) }
 					.onMove(perform: move)
 					.onDelete(perform: delete)
 				if stops.isEmpty && roteiro != nil {
@@ -251,9 +286,8 @@ struct RoteiroView: View {
 		.listRowBackground(Color.clear)
 	}
 
-	private func stopRow(_ s: TripStop) -> some View {
+	private func stopRow(_ s: TripStop, n: Int?) -> some View {
 		let place = roteiro?.place(s.placeID)
-		let n = numbered.first { $0.stop.id == s.id }?.n
 		return Button { if let place { openPlace = place } } label: {
 			HStack(spacing: 12) {
 				if let place {
@@ -276,39 +310,69 @@ struct RoteiroView: View {
 				Button(s.visitedAt == nil ? "Fomos!" : "Desmarcar") { visit(s) }.tint(Ink.mint)
 			}
 		}
+		// A full swipe no longer removes a stop by accident: the button asks first.
+		.swipeActions(edge: .trailing, allowsFullSwipe: false) {
+			if isOwner { Button("Tirar", role: .destructive) { removing = s } }
+		}
+		// The same actions without swiping (holding the row).
+		.contextMenu {
+			if isOwner {
+				Button { visit(s) } label: { Label(s.visitedAt == nil ? "Fomos!" : "Desmarcar “Fomos!”", systemImage: "checkmark.circle") }
+				Button(role: .destructive) { removing = s } label: { Label("Tirar do dia", systemImage: "minus.circle") }
+			}
+		}
 	}
 
 	private func subtitle(_ s: TripStop, _ place: TripPlace?) -> String {
 		var parts: [String] = []
 		if s.visitedAt != nil { parts.append("Fomos!") }
 		if let place { parts.append(place.categoryLabel) }
-		if !s.transport.isEmpty { parts.append(s.transport) }
+		if !s.transport.isEmpty { parts.append(s.transportLabel) }
 		if let place, !place.photos.isEmpty { parts.append(place.photos.count == 1 ? "1 foto" : "\(place.photos.count) fotos") }
 		return parts.joined(separator: " · ")
 	}
 
-	private func dayTitle(_ d: Day) -> String {
-		let date = Calendar.current.date(from: DateComponents(year: d.year, month: d.month, day: d.day, hour: 12)) ?? Date()
+	private static let dayFormat: DateFormatter = {
 		let f = DateFormatter()
 		f.locale = Locale(identifier: "pt_BR")
 		f.dateFormat = "EEEE, d 'de' MMMM"
-		let s = f.string(from: date)
+		return f
+	}()
+
+	private func dayTitle(_ d: Day) -> String {
+		let date = Calendar.current.date(from: DateComponents(year: d.year, month: d.month, day: d.day, hour: 12)) ?? Date()
+		let s = Self.dayFormat.string(from: date)
 		return s.prefix(1).uppercased() + s.dropFirst()
 	}
 
 	// MARK: Work
 
 	private func load() async {
-		do { roteiro = try await API.roteiro(albumID); error = nil } catch { self.error = repo.handle(error) }
-		// The album's photos give places without their own pictures a thumbnail.
-		if repo.feeds[albumID] == nil { try? await repo.loadFeed(albumID) }
+		do { roteiro = try await API.roteiro(albumID); error = nil } catch { if let msg = repo.handle(error) { self.error = msg } }
+		// Places without their own pictures show one of their photos: from the album if it's loaded,
+		// else just those photos (it used to load the whole album for a few thumbnails).
+		let feed = repo.feeds[albumID] ?? []
+		let missing = (roteiro?.places ?? []).compactMap { pl -> (String, String)? in
+			guard pl.images.isEmpty, thumbs[pl.id] == nil, let first = pl.photos.first, feedIndex.find(first, in: feed) == nil else { return nil }
+			return (pl.id, first)
+		}
+		guard !missing.isEmpty else { return }
+		let found = await withTaskGroup(of: (String, String)?.self) { group in
+			for (placeID, mediaID) in missing.prefix(30) {
+				group.addTask { (try? await API.media(mediaID)).map { (placeID, $0.gridURL) } }
+			}
+			var out: [String: String] = [:]
+			for await hit in group { if let (k, v) = hit { out[k] = v } }
+			return out
+		}
+		thumbs.merge(found) { _, new in new }
 	}
 
 	/// A place's picture: the first one the owner added, else the album's first photo taken there.
 	private func thumb(_ place: TripPlace) -> String? {
 		if let url = place.images.first?.url { return url }
 		let feed = repo.feeds[albumID] ?? []
-		return place.photos.lazy.compactMap { id in feed.first { $0.id == id }?.gridURL }.first
+		return place.photos.lazy.compactMap { id in feedIndex.find(id, in: feed)?.gridURL }.first ?? thumbs[place.id]
 	}
 
 	private func save(_ new: [TripStop]) {
@@ -325,6 +389,11 @@ struct RoteiroView: View {
 		save(s)
 	}
 
+	private func remove(_ stop: TripStop) {
+		guard let i = stops.firstIndex(where: { $0.id == stop.id }) else { return }
+		delete(IndexSet(integer: i))
+	}
+
 	private func delete(_ at: IndexSet) {
 		var s = stops
 		s.remove(atOffsets: at)
@@ -339,6 +408,10 @@ struct RoteiroView: View {
 		}
 	}
 }
+
+/// A route handed back from a directions request (MapKit's routes aren't marked Sendable; each is only
+/// read on the main thread once it's back).
+nonisolated private struct RouteBox: @unchecked Sendable { let route: MKRoute? }
 
 /// A place's small picture with its stop number in the corner; a pin icon when it has no picture.
 struct PlaceThumb<Badge: View>: View {

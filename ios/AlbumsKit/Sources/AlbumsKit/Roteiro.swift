@@ -95,6 +95,71 @@ public struct TripStop: Codable, Sendable, Identifiable, Hashable {
 	public var visitedAt: String?
 
 	enum CodingKeys: String, CodingKey { case id, day, time, label, transport, note, placeID = "place_id", visitedAt = "visited_at" }
+
+	/// How to get there, as people read it ("uber" → "Uber"); free text stays as typed, capitalized.
+	public var transportLabel: String { Stops.transportLabel(transport) }
+}
+
+/// A day's stops: times as people type them ("9h", "14h30", "9:30") and how to get there.
+public enum Stops {
+	public static let transports: [(id: String, label: String)] = [("a pé", "A pé"), ("carro", "Carro"), ("uber", "Uber"), ("ônibus", "Ônibus")]
+
+	public static func transportLabel(_ id: String) -> String {
+		if let hit = transports.first(where: { $0.id == id.lowercased() }) { return hit.label }
+		return id.prefix(1).uppercased() + id.dropFirst()
+	}
+
+	/// Minutes after midnight for "9h", "9h30", "14:30", "9", or nil.
+	public static func minutes(_ time: String) -> Int? {
+		let t = time.lowercased().trimmingCharacters(in: .whitespaces)
+		guard !t.isEmpty else { return nil }
+		let parts = t.split(whereSeparator: { $0 == "h" || $0 == ":" }).map(String.init)
+		guard let h = parts.first.flatMap({ Int($0) }), (0...23).contains(h) else { return nil }
+		let m = parts.count > 1 ? Int(parts[1].prefix(2)) ?? 0 : 0
+		guard (0...59).contains(m) else { return nil }
+		return h * 60 + m
+	}
+
+	/// "9h", "14h30": how the app writes a time.
+	public static func label(minutes: Int) -> String {
+		let h = minutes / 60, m = minutes % 60
+		return m == 0 ? "\(h)h" : "\(h)h\(m < 10 ? "0" : "")\(m)"
+	}
+
+	/// Where a stop at `time` goes among a day's stops: after the last one at or before its time, so
+	/// the day reads in order (stops without a time keep their place).
+	public static func insertionIndex(_ time: String, in stops: [TripStop]) -> Int {
+		guard let t = minutes(time) else { return stops.count }
+		if let i = stops.lastIndex(where: { minutes($0.time).map { $0 <= t } ?? false }) { return i + 1 }
+		return stops.firstIndex(where: { minutes($0.time) != nil }) ?? stops.count
+	}
+}
+
+/// Opening hours as the place's page wrote them, made Brazilian: "8 AM–8 PM" → "8h–20h",
+/// "Closed" → "Fechado".
+public enum Hours {
+	public static func portuguese(_ s: String) -> String {
+		var out = s
+		let words = [("Open 24 hours", "Aberto 24 horas"), ("Closed", "Fechado"), ("Monday", "Segunda"), ("Tuesday", "Terça"), ("Wednesday", "Quarta"),
+			("Thursday", "Quinta"), ("Friday", "Sexta"), ("Saturday", "Sábado"), ("Sunday", "Domingo")]
+		for (en, pt) in words { out = out.replacingOccurrences(of: en, with: pt) }
+		guard let re = try? NSRegularExpression(pattern: "(\\d{1,2})(?::(\\d{2}))?\\s?([AaPp])\\.?[Mm]\\.?") else { return out }
+		let ns = out as NSString
+		var result = ""
+		var last = 0
+		for m in re.matches(in: out, range: NSRange(location: 0, length: ns.length)) {
+			result += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+			var h = Int(ns.substring(with: m.range(at: 1))) ?? 0
+			let min = m.range(at: 2).location == NSNotFound ? 0 : Int(ns.substring(with: m.range(at: 2))) ?? 0
+			let pm = ns.substring(with: m.range(at: 3)).lowercased() == "p"
+			if pm && h < 12 { h += 12 }
+			if !pm && h == 12 { h = 0 }
+			result += Stops.label(minutes: h * 60 + min)
+			last = m.range.location + m.range.length
+		}
+		result += ns.substring(from: last)
+		return result
+	}
 }
 
 public struct TripStay: Codable, Sendable, Identifiable, Hashable {

@@ -1,5 +1,6 @@
 import ActivityKit
 import AlbumsKit
+import Nuke
 import Combine
 import Foundation
 import UIKit
@@ -81,16 +82,29 @@ enum WidgetSync {
 			return
 		}
 		let s = Day(a.startsOn), e = Day(a.endsOn ?? a.startsOn)
+		let cover = repo.coverOf(a)
+		// The albums list is published often (every album load): only a different trip, day or cover
+		// is worth the widget's work.
+		let key = [a.id, a.title, "\(Trips.today(s, e) ?? 0)", a.startsOn ?? "", a.endsOn ?? "", cover.map(mediaKey) ?? ""].joined(separator: "|")
+		guard key != last else { return }
+		last = key
 		let snap = TripSnapshot(albumID: a.id, title: a.title, day: Trips.today(s, e), days: Trips.days(s, e).count,
-			dates: Trips.range(s, Day(a.endsOn)), hasPhoto: repo.coverOf(a) != nil, updated: Date())
+			dates: Trips.range(s, Day(a.endsOn)), hasPhoto: cover != nil, updated: Date())
 		Task {
 			var photo: Data?
-			if let u = repo.coverOf(a).flatMap(URL.init(string:)), let (data, _) = try? await URLSession.shared.data(from: u),
-			   let img = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 600, height: 600 * (UIImage(data: data)!.size.height / max(UIImage(data: data)!.size.width, 1)))) {
-				photo = img.jpegData(compressionQuality: 0.8)
+			// Through Nuke (its cache, often already on disk), decoded at the widget's size.
+			if let u = cover.flatMap(URL.init(string:)) {
+				var req = ImageRequest(url: u)
+				req.thumbnail = ImageRequest.ThumbnailOptions(size: CGSize(width: 600, height: 600), unit: .pixels, contentMode: .aspectFill)
+				req.imageID = mediaKey(u.absoluteString)
+				if let img = try? await ImagePipeline.shared.image(for: req) { photo = await jpeg(img) }
 			}
 			WidgetStore.save(snap, photo: photo)
 			WidgetCenter.shared.reloadAllTimelines()
 		}
 	}
+
+	private static var last = ""
+
+	@concurrent nonisolated private static func jpeg(_ img: UIImage) async -> Data? { img.jpegData(compressionQuality: 0.8) }
 }

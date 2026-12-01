@@ -5,13 +5,17 @@ import SwiftUI
 /// An album in its kind's look. A trip: the cover with parallax, its dates and people as stickers, the
 /// days as tickets (today in butter), and the photos three by three. A photo opens by growing out of its
 /// tile (the zoom transition) and shrinks back into it.
+///
+/// The screen doesn't watch the uploader or the saver (they change several times a second): small views
+/// inside it do (`UploadPill`, `SaveNoteOverlay`, `Arrivals`).
 struct AlbumView: View {
 	let albumID: String
 	@EnvironmentObject private var repo: Repo
-	@EnvironmentObject private var uploader: Uploader
 	@State private var day: Int?
+	/// The app chose the day (today, on a trip that's on): if today has no photos, it shows them all.
+	@State private var dayAuto = true
 	@State private var showMembers = false
-	/// The grid's scroll position, observed only by the cover (for its parallax).
+	/// The grid's scroll position, observed only by the cover (for its parallax) and the top bar.
 	@State private var scroll = ScrollState()
 	@State private var dayPicked = false
 	@State private var opened: Media?
@@ -22,7 +26,8 @@ struct AlbumView: View {
 	/// The last zoom level used, kept between albums and launches.
 	@AppStorage("galleryLevel") private var level: GalleryLevel = .three
 	@Environment(\.dismiss) private var dismiss
-	@ObservedObject private var saver = Saver.shared
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@Environment(\.dynamicTypeSize) private var typeSize
 	@Namespace private var zoom
 	/// Where the tapped tile is on screen: the photo grows out of it and shrinks back into it.
 	@State private var sourceFrame: CGRect = .zero
@@ -31,6 +36,16 @@ struct AlbumView: View {
 	@State private var showUploads = false
 	@State private var editing = false
 	@State private var pickingCover = false
+	@State private var mapping: Media?
+	@State private var deleting: Media?
+	/// When the album was last loaded: coming back from a photo, the map or the Roteiro doesn't load it
+	/// again (it used to fetch every page each time).
+	@State private var loadedAt: Date?
+	/// The first load runs on its own, so opening a photo halfway doesn't cancel it.
+	@State private var loading: Task<Void, Never>?
+	@State private var handledArrivals = Uploader.shared.arrivals
+	/// The album split by trip day once per feed, so switching days is a lookup.
+	@State private var byDay = DayIndex()
 
 	private var album: Album? { repo.album(albumID) }
 	private var kind: AlbumKind { album?.albumKind ?? .other }
@@ -39,26 +54,21 @@ struct AlbumView: View {
 	private var end: Day? { Day(album?.endsOn ?? album?.startsOn) }
 	private var isTrip: Bool { kind == .trip && start != nil }
 	private var all: [Media] { repo.feeds[albumID] ?? [] }
-	/// The album split by trip day once per feed, so switching days is a lookup, not a pass over every
-	/// photo's date.
-	@State private var byDay = DayIndex()
-	private var shown: [Media] {
+
+	private func shown(_ all: [Media]) -> [Media] {
 		guard let day else { return all }
-		return byDay.items(all, start: start, end: end)[day] ?? []
-	}
-	private var sending: (done: Int, total: Int)? {
-		let jobs = uploader.jobs.filter { $0.albumID == albumID }
-		guard jobs.contains(where: { $0.state != .done }) else { return nil }
-		return (jobs.filter { $0.state == .done }.count, jobs.count)
+		return byDay.items(all, day: day, start: start, end: end)
 	}
 
 	var body: some View {
-		GalleryGrid(items: shown, level: $level, palette: p, headerKey: headerKey, header: { header },
+		let all = all
+		let items = shown(all)
+		GalleryGrid(items: items, level: $level, palette: p, headerKey: headerKey(items: items, all: all), header: { header(items: items, all: all) },
 			open: { m, frame in sourceFrame = frame; opened = m },
-			refresh: { await load() }, scroll: scroll,
+			refresh: { await load(full: true) }, scroll: scroll,
 			selection: selection, toggle: { m in
 				if selection?.contains(m.id) == true { selection?.remove(m.id) } else { selection?.insert(m.id) }
-			})
+			}, select: { selection = $0 }, menu: tileMenu)
 		.ignoresSafeArea(edges: [.top, .bottom])
 		// The zoom transition's source: an invisible view where the tapped tile is.
 		.overlay(alignment: .topLeading) {
@@ -71,15 +81,21 @@ struct AlbumView: View {
 		.background(p.bg.ignoresSafeArea())
 		.toolbar(.hidden, for: .navigationBar)
 		.toolbar(.hidden, for: .tabBar)
-		.overlay(alignment: .topLeading) { backButton }
-		.overlay(alignment: .topTrailing) { menu }
-		.overlay(alignment: .bottom) { if let message = saver.message { SaveNote(text: message).padding(.bottom, 90) } }
-		.overlay(alignment: .bottom) { bottomBar }
+		// Once the cover has scrolled away, a bar in the album's color keeps the photos and the header
+		// from running under the clock and the Dynamic Island.
+		.overlay(alignment: .top) { TopScrim(edge: scroll.edge, color: p.bg) }
+		.overlay(alignment: .top) { if let selection { selectionBar(selection, items: items) } }
+		.overlay(alignment: .topLeading) { if selection == nil { backButton } }
+		.overlay(alignment: .topTrailing) { if selection == nil { menu } }
+		.overlay(alignment: .bottom) { SaveNoteOverlay().padding(.bottom, 90) }
+		.overlay(alignment: .bottom) { bottomBar(items: items) }
+		.background { Arrivals(albumID: albumID, handled: $handledArrivals) }
 		.navigationDestination(item: $opened) { m in
-			PhotoView(albumID: albumID, items: shown, start: m.id).navigationTransition(.zoom(sourceID: m.id, in: zoom))
+			PhotoView(albumID: albumID, items: items, start: m.id).navigationTransition(.zoom(sourceID: m.id, in: zoom))
 		}
 		.sheet(isPresented: $showUploads) { UploadsView(albumID: albumID) }
 		.sheet(isPresented: $editing) { if let album { EditAlbumView(album: album) } }
+		.sheet(item: $mapping) { m in ItemMap(media: m).presentationDetents([.medium, .large]) }
 		.coverPicker(isPresented: $pickingCover) { jpeg in changeCover { try await API.setCoverPhoto(albumID, jpeg: jpeg) } }
 		.navigationDestination(isPresented: $showMembers) { MembersView(albumID: albumID) }
 		.photosPicker(isPresented: $picking, selection: $pickerItems, maxSelectionCount: 100, matching: .any(of: [.images, .videos]),
@@ -89,32 +105,56 @@ struct AlbumView: View {
 			pickerItems = []
 			add(items)
 		}
+		.confirmationDialog("Apagar para todo mundo?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+			Button("Apagar", role: .destructive) { deleteItem() }
+		} message: { Text("Some do álbum para todos, com curtidas e comentários.") }
 		.task(id: albumID) {
 			// "Adicionar fotos a … no Albums" (Siri, Shortcuts) opens the picker right away.
 			if IntentRouter.pickPhotosIn == albumID { IntentRouter.pickPhotosIn = nil; picking = true }
 			if !dayPicked { day = Trips.today(start, end); dayPicked = true }
-			await load()
-		}
-		.task(id: uploader.arrivals) {
-			if uploader.arrivals > 0 { try? await repo.refreshFeed(albumID, items: uploader.jobs.filter { $0.albumID == albumID }.compactMap(\.mediaID)) }
+			if let loadedAt {
+				// Back from a photo, the map or the Roteiro: a light look at what's new, at most once a minute.
+				if Date().timeIntervalSince(loadedAt) > 60 { await load(full: false) }
+			} else if loading == nil {
+				// Not tied to the screen: pushing a photo cancels this `.task`, not the load.
+				loading = Task {
+					await load(full: repo.feeds[albumID] == nil)
+					loading = nil
+				}
+			}
 		}
 	}
 
-	/// What sits above the photos in the grid. Its size changes with these.
-	private var headerKey: AnyHashable {
-		[album?.title ?? "", "\(day ?? 0)", "\(shown.count)", error ?? "", "\(repo.feeds[albumID] == nil)", "\(Trips.days(start, end).count)"]
+	/// Everything the header shows: it's hosted and measured again only when this changes.
+	private func headerKey(items: [Media], all: [Media]) -> AnyHashable {
+		let a = album
+		return [a?.title ?? "", a.flatMap(repo.coverOf) ?? "", "\(a?.memberCount ?? 0)", a?.startsOn ?? "", a?.endsOn ?? "",
+			"\(day ?? 0)", "\(items.count)", "\(all.count)", error ?? "", "\(repo.feeds[albumID] == nil)", "\(level.rawValue)",
+			"\(Trips.today(start, end) ?? 0)", "\(reduceMotion)", "\(typeSize)"] as [String]
 	}
 
-	private var header: some View {
+	private func header(items: [Media], all: [Media]) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
 			hero
-			if isTrip { tickets.padding(.top, 18) }
-			sectionHeader.padding(.top, 22).padding(.bottom, 10)
-			if let error { Text(error).font(Type.label).foregroundStyle(Ink.error).padding(.horizontal, 20).padding(.bottom, 8) }
-			if repo.feeds[albumID] != nil && shown.isEmpty {
-				Text(day == nil ? "Nenhuma foto ainda. Toque em + para enviar as suas." : "Nenhuma foto neste dia.")
-					.font(Type.text(15, .medium)).foregroundStyle(p.muted).multilineTextAlignment(.center)
-					.frame(maxWidth: .infinity).padding(.horizontal, 40).padding(.top, 20).padding(.bottom, 30)
+			if isTrip { tickets(all: all).padding(.top, 18) }
+			sectionHeader(count: items.count).padding(.top, 22).padding(.bottom, 10)
+			if let error {
+				Text(error).font(Type.label).foregroundStyle(repo.feeds[albumID] == nil ? Ink.error : p.muted).padding(.horizontal, 20).padding(.bottom, 8)
+			}
+			if repo.feeds[albumID] != nil && items.isEmpty {
+				VStack(spacing: 14) {
+					Text(day == nil ? "Nenhuma foto ainda. Toque em + para enviar as suas." : "Nenhuma foto neste dia.")
+						.font(Type.text(15, .medium)).foregroundStyle(p.muted).multilineTextAlignment(.center)
+					if day != nil, !all.isEmpty {
+						Button { withAnimation(.snappy) { day = nil; dayAuto = false } } label: {
+							Text("Ver todas (\(all.count))").font(Type.text(15, .bold)).foregroundStyle(p.text).padding(.horizontal, 18).frame(minHeight: 44)
+						}
+						.buttonStyle(.plain)
+						.glassEffect(.regular.interactive(), in: Capsule())
+					}
+				}
+				// Clear of the bar and the + at the bottom.
+				.frame(maxWidth: .infinity).padding(.horizontal, 40).padding(.top, 20).padding(.bottom, 130)
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
@@ -122,9 +162,10 @@ struct AlbumView: View {
 
 	// MARK: Pieces
 
-	/// The cover stretches when pulled down and moves at half speed when scrolled (parallax).
+	/// The cover stretches when pulled down and moves at half speed when scrolled (parallax), unless
+	/// the person asked for less motion.
 	private var hero: some View {
-		ParallaxCover(scroll: scroll, kind: kind, url: album.flatMap(repo.coverOf))
+		ParallaxCover(scroll: scroll, kind: kind, url: album.flatMap(repo.coverOf), still: reduceMotion)
 			.frame(height: 400)
 			.overlay { if p.confetti { Confetti() } }
 			.overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, p.bg], startPoint: .top, endPoint: .bottom))
@@ -138,46 +179,62 @@ struct AlbumView: View {
 								Sticker(text: album.memberCount == 1 ? "1 pessoa ›" : "\(album.memberCount) pessoas ›", fill: Ink.peach, edge: Ink.peachEdge, ink: Ink.peachInk, tilt: 2)
 							}
 							.buttonStyle(.plain)
+							// The sticker is ~29 pt tall: the touch area reaches 44 without moving it.
+							.contentShape(Rectangle().inset(by: -8))
+							.accessibilityLabel(album.memberCount == 1 ? "1 pessoa no álbum" : "\(album.memberCount) pessoas no álbum")
+							.accessibilityHint("Mostra quem está no álbum")
 						}
 					}
 					Text(album?.title ?? "").font(p.display(50)).foregroundStyle(p.text).lineLimit(2).minimumScaleFactor(0.6)
 						.shadow(color: p.glow ?? .clear, radius: p.glow == nil ? 0 : 14)
 						.shadow(color: p.glow ?? .clear, radius: p.glow == nil ? 0 : 4)
+						.accessibilityAddTraits(.isHeader)
 				}
 				.padding(.horizontal, 20).padding(.bottom, 4)
 			}
 			.clipped()
 	}
 
-	private var tickets: some View {
+	private func tickets(all: [Media]) -> some View {
 		let days = Trips.days(start, end)
 		let today = Trips.today(start, end)
+		// Tickets grow with the text size, up to a point: past it the dates no longer fit.
+		let height = min(UIFontMetrics.default.scaledValue(for: 72), 96)
 		return ScrollViewReader { proxy in
 			ScrollView(.horizontal, showsIndicators: false) {
 				HStack(spacing: 10) {
-					ticket(top: "TUDO", big: "\(all.count)", on: day == nil, future: false) { day = nil }.id(0)
+					ticket(top: "TUDO", big: "\(all.count)", on: day == nil, future: false, height: height - 8) { day = nil }
+						.accessibilityLabel("Todos os dias").accessibilityValue(all.count == 1 ? "1 foto" : "\(all.count) fotos")
+						.id(0)
 					ForEach(Array(days.enumerated()), id: \.offset) { i, d in
 						let n = i + 1
-						ticket(top: n == today ? "HOJE" : d.weekdayShort, big: d.short, on: day == n, future: today.map { n > $0 } ?? false) { day = n }.id(n)
+						let count = byDay.count(all, day: n, start: start, end: end)
+						ticket(top: n == today ? "HOJE" : d.weekdayShort, big: d.short, on: day == n, future: today.map { n > $0 } ?? false, height: height - 8) { day = n }
+							.accessibilityLabel("\(n == today ? "Hoje, dia" : "Dia") \(n), \(d.weekdayName), \(d.spoken)")
+							.accessibilityValue(count == 1 ? "1 foto" : "\(count) fotos")
+							.id(n)
 					}
 				}
 				.padding(.horizontal, 20).padding(.bottom, 6)
 			}
 			// A fixed height: a horizontal scroll view's height is flexible, and the grid measures the header.
-			.frame(height: 72)
+			.frame(height: height)
 			.task(id: day) { withAnimation { proxy.scrollTo(day ?? 0, anchor: UnitPoint(x: 0.3, y: 0.5)) } }
 		}
 	}
 
-	private func ticket(top: String, big: String, on: Bool, future: Bool, action: @escaping () -> Void) -> some View {
+	private func ticket(top: String, big: String, on: Bool, future: Bool, height: CGFloat, action: @escaping () -> Void) -> some View {
 		let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-		return Button { withAnimation(.snappy) { action() } } label: {
+		return Button { withAnimation(.snappy) { dayAuto = false; action() } } label: {
 			VStack(spacing: 3) {
-				Text(top).font(Type.text(10, .heavy)).tracking(1.2).opacity(0.8)
-				Text(big).font(Type.text(big.count > 3 ? 17 : 22, .heavy)).monospacedDigit()
+				Text(top).font(Type.text(11, .heavy, maxScale: 1.3)).tracking(1.1).opacity(0.8)
+				Text(big).font(Type.text(big.count > 3 ? 17 : 22, .heavy, maxScale: 1.3)).monospacedDigit()
 			}
+			.lineLimit(1)
+			.fixedSize()
 			.foregroundStyle(on ? p.pickInk : (future ? p.text.opacity(0.5) : p.text))
-			.frame(width: 68, height: 64)
+			.padding(.horizontal, 8)
+			.frame(minWidth: 68, minHeight: height)
 			.background { if on { shape.fill(p.pick) } else { shape.fill(.white.opacity(future ? 0.04 : 0.09)) } }
 			.background { if on { shape.fill(p.pickEdge).offset(y: 4) } }
 			.overlay { if !on { shape.strokeBorder(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: future ? [4, 3] : [])) } }
@@ -186,16 +243,13 @@ struct AlbumView: View {
 		.accessibilityAddTraits(on ? .isSelected : [])
 	}
 
-	private var sectionHeader: some View {
+	private func sectionHeader(count: Int) -> some View {
 		HStack(alignment: .firstTextBaseline) {
-			Text(sectionTitle).font(Type.heading).foregroundStyle(p.text)
+			Text(sectionTitle).font(Type.heading).foregroundStyle(p.text).lineLimit(1).minimumScaleFactor(0.7)
+				.accessibilityAddTraits(.isHeader)
 			Spacer()
-			Text(shown.count == 1 ? "1 item" : "\(shown.count) itens").font(Type.text(14)).foregroundStyle(p.muted)
-			Menu {
-				Picker("Tamanho", selection: $level) {
-					ForEach(GalleryLevel.allCases, id: \.self) { Text($0 == .one ? "1 por linha" : "\($0.rawValue) por linha").tag($0) }
-				}
-			} label: {
+			Text(count == 1 ? "1 item" : "\(count) itens").font(Type.text(14)).foregroundStyle(p.muted).lineLimit(1)
+			sizeMenu {
 				Image(systemName: "square.grid.3x3").font(.system(size: 15, weight: .semibold)).foregroundStyle(p.text).frame(width: 44, height: 44)
 			}
 			.accessibilityLabel("Tamanho das fotos")
@@ -203,14 +257,26 @@ struct AlbumView: View {
 		.padding(.horizontal, 20)
 	}
 
+	private func sizeMenu(@ViewBuilder label: () -> some View) -> some View {
+		Menu {
+			Picker("Tamanho", selection: $level) {
+				ForEach(GalleryLevel.allCases, id: \.self) { Text($0 == .one ? "1 por linha" : "\($0.rawValue) por linha").tag($0) }
+			}
+		} label: { label() }
+	}
+
+	private static let dayTitle: DateFormatter = {
+		let f = DateFormatter()
+		f.locale = Locale(identifier: "pt_BR")
+		f.dateFormat = "EEE, d MMM"
+		return f
+	}()
+
 	private var sectionTitle: String {
 		guard let day, let s = start else { return "Todas as fotos" }
 		let d = s.adding(days: day - 1)
 		let date = Calendar.current.date(from: DateComponents(year: d.year, month: d.month, day: d.day, hour: 12)) ?? Date()
-		let f = DateFormatter()
-		f.locale = Locale(identifier: "pt_BR")
-		f.dateFormat = "EEE, d MMM"
-		let label = f.string(from: date).replacingOccurrences(of: ".", with: "")
+		let label = Self.dayTitle.string(from: date).replacingOccurrences(of: ".", with: "")
 		return label.prefix(1).uppercased() + label.dropFirst()
 	}
 
@@ -223,11 +289,13 @@ struct AlbumView: View {
 		.padding(.leading, 16).padding(.top, 4)
 	}
 
-	/// What's being sent, on the left; the round add button on the right.
-	/// Choosing photos to save (from the menu), the owner's album settings, the uploads.
+	/// Choosing photos to save, the map, the photos' size, the people, the uploads; the owner's settings.
 	private var menu: some View {
 		Menu {
-			Button { selection = [] } label: { Label("Selecionar para salvar", systemImage: "checkmark.circle") }
+			Button { selection = [] } label: { Label("Selecionar", systemImage: "checkmark.circle") }
+			// Every album has its map, not only trips (their bar has it too).
+			NavigationLink(value: Route.photoMap(albumID)) { Label("Mapa das fotos", systemImage: "map") }
+			sizeMenu { Label("Tamanho das fotos", systemImage: "square.grid.3x3") }
 			Button { showUploads = true } label: { Label("Envios", systemImage: "arrow.up.circle") }
 			NavigationLink(value: Route.members(albumID)) { Label("Pessoas", systemImage: "person.2") }
 			if album?.isOwner == true {
@@ -246,31 +314,75 @@ struct AlbumView: View {
 		.padding(.trailing, 16).padding(.top, 4)
 	}
 
+	/// Holding a tile: save it, see where it was, start selecting, or delete it (who sent it, or the owner).
+	private func tileMenu(_ m: Media) -> UIMenu? {
+		var actions: [UIMenuElement] = []
+		if m.canSave { actions.append(UIAction(title: "Salvar na galeria", image: UIImage(systemName: "arrow.down.to.line")) { _ in Saver.shared.save([m]) }) }
+		if m.lat != nil, m.lng != nil { actions.append(UIAction(title: "Ver no mapa", image: UIImage(systemName: "mappin.and.ellipse")) { _ in mapping = m }) }
+		actions.append(UIAction(title: "Selecionar", image: UIImage(systemName: "checkmark.circle")) { _ in selection = [m.id] })
+		if m.uploader.id == repo.me?.id || album?.isOwner == true {
+			actions.append(UIMenu(options: .displayInline, children: [
+				UIAction(title: "Apagar", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in deleting = m },
+			]))
+		}
+		return UIMenu(children: actions)
+	}
+
 	private func changeCover(_ work: @escaping () async throws -> Album) {
 		Task {
-			do { repo.put(try await work()); repo.covers[albumID] = nil; error = nil } catch { self.error = repo.handle(error) }
+			do { repo.put(try await work()); repo.covers[albumID] = nil; error = nil } catch { if let msg = repo.handle(error) { self.error = msg } }
 		}
 	}
 
-	@ViewBuilder private var bottomBar: some View {
+	private func deleteItem() {
+		guard let m = deleting else { return }
+		Task {
+			do {
+				try await API.deleteMedia(m.id)
+				repo.forget(m.id, in: albumID)
+			} catch { if let msg = repo.handle(error) { self.error = msg } }
+		}
+	}
+
+	/// Selecting: how many, and all or none, at the top (where back and the menu were).
+	private func selectionBar(_ picked: Set<String>, items: [Media]) -> some View {
+		let allPicked = !items.isEmpty && items.allSatisfy { picked.contains($0.id) }
+		return HStack {
+			Button { selection = nil } label: {
+				Text("Cancelar").font(Type.text(16, .semibold)).foregroundStyle(p.text).padding(.horizontal, 16).frame(minHeight: 44)
+			}
+			.glassEffect(.regular.interactive(), in: Capsule())
+			Spacer()
+			Text(picked.isEmpty ? "Selecione" : (picked.count == 1 ? "1 selecionada" : "\(picked.count) selecionadas"))
+				.font(Type.text(16, .bold)).foregroundStyle(p.text).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+				.accessibilityAddTraits(.isHeader)
+			Spacer()
+			Button { selection = allPicked ? [] : Set(items.map(\.id)) } label: {
+				Text(allPicked ? "Nenhuma" : "Todas").font(Type.text(16, .semibold)).foregroundStyle(p.text).padding(.horizontal, 16).frame(minHeight: 44)
+			}
+			.glassEffect(.regular.interactive(), in: Capsule())
+			.accessibilityLabel(allPicked ? "Desmarcar todas" : "Selecionar todas")
+		}
+		.padding(.horizontal, 16).padding(.top, 4)
+	}
+
+	@ViewBuilder private func bottomBar(items: [Media]) -> some View {
 		if let selection {
 			HStack {
-				Button { self.selection = nil } label: {
-					Text("Cancelar").font(Type.text(16, .bold)).foregroundStyle(p.text).padding(.horizontal, 20).frame(height: 52)
-				}
-				.glassEffect(.regular.interactive(), in: Capsule())
 				Spacer()
 				Button {
-					let picked = shown.filter { selection.contains($0.id) }
+					let picked = items.filter { selection.contains($0.id) }
 					Saver.shared.save(picked)
 					self.selection = nil
 				} label: {
 					Label(selection.isEmpty ? "Escolha fotos" : "Salvar \(selection.count)", systemImage: "arrow.down.to.line")
-						.font(Type.text(16, .bold)).foregroundStyle(p.pickInk).padding(.horizontal, 20).frame(height: 52)
-						.tactile(p.pick, edge: p.pickEdge)
+						.font(Type.text(16, .bold)).foregroundStyle(selection.isEmpty ? p.text.opacity(0.6) : p.pickInk)
+						.padding(.horizontal, 20).frame(minHeight: 52)
+						.tactile(selection.isEmpty ? Color.white.opacity(0.14) : p.pick, edge: selection.isEmpty ? .clear : p.pickEdge)
 				}
 				.buttonStyle(.plain)
 				.disabled(selection.isEmpty)
+				Spacer()
 			}
 			.padding(.horizontal, 20).padding(.bottom, 12)
 		} else {
@@ -278,51 +390,67 @@ struct AlbumView: View {
 		}
 	}
 
+	/// What's being sent above, the trip's sections on the left, the round add button on the right.
 	private var normalBar: some View {
-		HStack(alignment: .bottom) {
-			if isTrip && copying == 0 && sending == nil {
-				GlassEffectContainer {
-					HStack(spacing: 0) {
-						Text("Fotos").font(Type.text(15, .bold)).foregroundStyle(p.text).padding(.horizontal, 18).frame(height: 48)
-							.background(.white.opacity(0.16), in: Capsule())
-						NavigationLink(value: Route.roteiro(albumID)) { Text("Roteiro").font(Type.text(15, .semibold)).foregroundStyle(p.text.opacity(0.85)).padding(.horizontal, 16).frame(height: 48) }
-						NavigationLink(value: Route.photoMap(albumID)) { Text("Mapa").font(Type.text(15, .semibold)).foregroundStyle(p.text.opacity(0.85)).padding(.horizontal, 16).frame(height: 48) }
-					}
-					.padding(4)
-					.glassEffect(.regular, in: Capsule())
-				}
-			}
-			if copying > 0 || sending != nil {
-				Button { showUploads = true } label: {
-				HStack(spacing: 8) {
-					ProgressView().tint(p.text).scaleEffect(0.8)
-					Text(copying > 0 ? "Preparando \(copying)…" : "Enviando \(sending!.done) de \(sending!.total)")
-						.font(Type.text(14, .semibold)).foregroundStyle(p.text).monospacedDigit()
-					Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(p.muted)
-				}
-				.padding(.horizontal, 16).frame(height: 48)
+		VStack(alignment: .leading, spacing: 10) {
+			UploadPill(albumID: albumID, copying: copying, palette: p) { showUploads = true }
+			HStack(alignment: .bottom) {
+				if isTrip { tripBar }
+				Spacer()
+				Button { picking = true } label: {
+					Image(systemName: "plus").font(.system(size: 26, weight: .bold)).foregroundStyle(p.accentInk)
+						.frame(width: 62, height: 62)
+						.tactile(p.accent, edge: p.accentEdge, in: Circle())
 				}
 				.buttonStyle(.plain)
-				.glassEffect(.regular.interactive(), in: Capsule())
-				.accessibilityHint("Mostra os envios")
+				// The glow from a plain circle behind (a shadow on the whole button is drawn off screen).
+				.background(Circle().fill(p.accentEdge).shadow(color: p.accent.opacity(0.35), radius: 15, y: 10))
+				.accessibilityLabel("Adicionar fotos")
 			}
-			Spacer()
-			Button { picking = true } label: {
-				Image(systemName: "plus").font(.system(size: 26, weight: .bold)).foregroundStyle(p.accentInk)
-					.frame(width: 62, height: 62)
-					.tactile(p.accent, edge: p.accentEdge, in: Circle())
-			}
-			.buttonStyle(.plain)
-			.shadow(color: p.accent.opacity(0.35), radius: 15, y: 10)
-			.accessibilityLabel("Adicionar fotos")
 		}
 		.padding(.horizontal, 20).padding(.bottom, 12)
 	}
 
+	/// Fotos · Roteiro · Mapa. At the biggest text sizes, icons with their names for VoiceOver.
+	private var tripBar: some View {
+		let icons = typeSize.isAccessibilitySize
+		func item(_ title: String, _ symbol: String) -> some View {
+			Group {
+				if icons { Image(systemName: symbol).font(.system(size: 18, weight: .semibold)) } else { Text(title).lineLimit(1).fixedSize() }
+			}
+			.padding(.horizontal, icons ? 14 : 16).frame(minHeight: 48)
+			.accessibilityLabel(title)
+		}
+		return GlassEffectContainer {
+			HStack(spacing: 0) {
+				item("Fotos", "photo.on.rectangle").font(Type.text(15, .bold, maxScale: 1.2)).foregroundStyle(p.text)
+					.background(.white.opacity(0.16), in: Capsule())
+					.accessibilityAddTraits([.isButton, .isSelected])
+				NavigationLink(value: Route.roteiro(albumID)) { item("Roteiro", "list.bullet").font(Type.text(15, .semibold, maxScale: 1.2)).foregroundStyle(p.text.opacity(0.85)) }
+				NavigationLink(value: Route.photoMap(albumID)) { item("Mapa", "map").font(Type.text(15, .semibold, maxScale: 1.2)).foregroundStyle(p.text.opacity(0.85)) }
+			}
+			.padding(4)
+			.glassEffect(.regular, in: Capsule())
+		}
+		.accessibilityElement(children: .contain)
+	}
+
 	// MARK: Work
 
-	private func load() async {
-		do { try await repo.loadAlbum(albumID); try await repo.loadFeed(albumID); error = nil } catch { self.error = repo.handle(error) }
+	/// The album and its photos: everything (first visit, pull to refresh), or the first page merged in.
+	private func load(full: Bool) async {
+		do {
+			try await repo.loadAlbum(albumID)
+			if full || repo.feeds[albumID] == nil { try await repo.loadFeed(albumID) } else { try await repo.refreshFeed(albumID) }
+			loadedAt = Date()
+			error = nil
+		} catch {
+			// Nothing for work cancelled because the screen went away; with photos already on screen, a
+			// quiet note instead of a red error.
+			if let msg = repo.handle(error) { self.error = repo.feeds[albumID] == nil ? msg : "Não deu para atualizar. Puxe para tentar de novo." }
+		}
+		// A trip that's on opens on today, unless today has nothing yet: then all of it.
+		if dayAuto, let d = day, !all.isEmpty, byDay.count(all, day: d, start: start, end: end) == 0 { day = nil }
 	}
 
 	/// Copies the picked originals (with their EXIF and GPS) to disk, one at a time, and queues them.
@@ -340,8 +468,86 @@ struct AlbumView: View {
 			copying = 0
 			Preparing.shared.end()
 			if files.count < items.count { error = "Alguns arquivos não puderam ser lidos." }
-			if !files.isEmpty { uploader.add(albumID, files: files) }
+			if !files.isEmpty { Uploader.shared.add(albumID, files: files) }
 		}
+	}
+}
+
+/// Photos that reached the server while the album is open: it takes the new first page (and this
+/// phone's uploads where their date puts them). Once a batch is all in, its finished rows go.
+private struct Arrivals: View {
+	let albumID: String
+	@Binding var handled: Int
+	@EnvironmentObject private var uploader: Uploader
+	@EnvironmentObject private var repo: Repo
+
+	var body: some View {
+		Color.clear.frame(width: 0, height: 0)
+			.task(id: uploader.arrivals) {
+				let n = uploader.arrivals
+				guard n > handled else { return }
+				handled = n
+				let mine = uploader.jobs.filter { $0.albumID == albumID }
+				try? await repo.refreshFeed(albumID, items: mine.compactMap(\.mediaID))
+				if !mine.contains(where: \.active), let feed = repo.feeds[albumID] {
+					uploader.forgetArrived(Set(feed.filter { !$0.isPending }.map(\.id)))
+				}
+			}
+			.accessibilityHidden(true)
+	}
+}
+
+/// "Enviando 3 de 40", over the album's bar: the only part of the screen that follows the uploads.
+private struct UploadPill: View {
+	let albumID: String
+	let copying: Int
+	let palette: Palette
+	let open: () -> Void
+	@EnvironmentObject private var uploader: Uploader
+
+	var body: some View {
+		let jobs = uploader.jobs.filter { $0.albumID == albumID }
+		let active = jobs.contains(where: \.active)
+		let failed = jobs.filter { $0.state == .failed }.count
+		if copying > 0 || active || failed > 0 {
+			Button(action: open) {
+				HStack(spacing: 8) {
+					if copying > 0 || active { ProgressView().tint(palette.text).scaleEffect(0.8) } else { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Ink.error) }
+					Text(copying > 0 ? "Preparando \(copying)…" : active ? "Enviando \(jobs.filter { $0.state == .done }.count) de \(jobs.count)" : (failed == 1 ? "1 envio com erro" : "\(failed) envios com erro"))
+						.font(Type.text(14, .semibold)).foregroundStyle(palette.text).monospacedDigit().lineLimit(1)
+					Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(palette.muted)
+				}
+				.padding(.horizontal, 16).frame(minHeight: 44)
+			}
+			.buttonStyle(.plain)
+			.glassEffect(.regular.interactive(), in: Capsule())
+			.accessibilityHint("Mostra os envios")
+		}
+	}
+}
+
+/// The saver's note over the album: only this view follows the saving.
+private struct SaveNoteOverlay: View {
+	@ObservedObject private var saver = Saver.shared
+	var body: some View {
+		if let message = saver.message { SaveNote(text: message) }
+	}
+}
+
+/// A bar in the album's color under the status bar, once the cover has scrolled away.
+private struct TopScrim: View {
+	@ObservedObject var edge: ScrollEdge
+	let color: Color
+
+	var body: some View {
+		LinearGradient(stops: [.init(color: color.opacity(0.96), location: 0), .init(color: color.opacity(0.8), location: 0.6), .init(color: color.opacity(0), location: 1)],
+			startPoint: .top, endPoint: .bottom)
+			.frame(height: 64)
+			.ignoresSafeArea(edges: .top)
+			.opacity(edge.past ? 1 : 0)
+			.animation(.easeOut(duration: 0.2), value: edge.past)
+			.allowsHitTesting(false)
+			.accessibilityHidden(true)
 	}
 }
 
@@ -351,27 +557,44 @@ private struct ParallaxCover: View {
 	@ObservedObject var scroll: ScrollState
 	let kind: AlbumKind
 	let url: String?
+	/// Reduce Motion: no stretch, no parallax.
+	var still = false
 
 	var body: some View {
-		let y = scroll.y
+		let y = still ? 0 : scroll.y
 		Cover(kind: kind, url: url, pixelSize: 1600)
 			.scaleEffect(y < 0 ? 1 - y / 400 : 1, anchor: .bottom)
 			.offset(y: y > 0 ? y * 0.5 : 0)
 	}
 }
 
-/// An album's photos grouped by trip day, kept until the feed changes.
+/// Where each trip day sits in the album's feed (in feed order every day is one stretch), kept until
+/// the list of photos changes. Likes and comments don't regroup anything.
 final class DayIndex {
-	private var key = ""
-	private var groups: [Int: [Media]] = [:]
+	private var key = 0
+	private var ranges: [Int: Range<Int>] = [:]
 
-	func items(_ all: [Media], start: Day?, end: Day?) -> [Int: [Media]] {
-		let k = "\(all.count)|\(all.first?.id ?? "")|\(all.last?.id ?? "")|\(start?.iso ?? "")|\(end?.iso ?? "")|\(all.reduce(0) { $0 &+ $1.likeCount &+ $1.commentCount })"
+	private func update(_ all: [Media], start: Day?, end: Day?) {
+		var h = Hasher()
+		h.combine(start?.iso)
+		h.combine(end?.iso)
+		h.combine(all.count)
+		for m in all { h.combine(m.id) }
+		let k = h.finalize()
 		if k != key {
 			key = k
-			groups = Dictionary(grouping: all) { Trips.dayNumber(start, end, moment: $0.moment) ?? 0 }
+			ranges = Feeds.dayRanges(all, start: start, end: end)
 		}
-		return groups
+	}
+
+	func items(_ all: [Media], day: Int, start: Day?, end: Day?) -> [Media] {
+		update(all, start: start, end: end)
+		return ranges[day].map { Array(all[$0]) } ?? []
+	}
+
+	func count(_ all: [Media], day: Int, start: Day?, end: Day?) -> Int {
+		update(all, start: start, end: end)
+		return ranges[day]?.count ?? 0
 	}
 }
 
@@ -398,6 +621,7 @@ struct EditAlbumView: View {
 	@State private var busy = false
 	@State private var error: String?
 	@State private var newCode: String?
+	@State private var confirmingCode = false
 
 	var body: some View {
 		NavigationStack {
@@ -414,7 +638,7 @@ struct EditAlbumView: View {
 					}
 				}
 				Section {
-					Button("Gerar novo código de convite") { newInviteCode() }.disabled(busy)
+					Button("Gerar novo código de convite") { confirmingCode = true }.disabled(busy)
 					if let newCode { Text("Novo código: \(newCode)").font(Type.text(15, .bold)) }
 				} footer: {
 					Text("O código e os links compartilhados antes param de funcionar. Quem já está no álbum continua.")
@@ -426,6 +650,9 @@ struct EditAlbumView: View {
 			.background(Ink.bg.ignoresSafeArea())
 			.navigationTitle("Editar álbum")
 			.navigationBarTitleDisplayMode(.inline)
+			.confirmationDialog("Gerar um novo código?", isPresented: $confirmingCode, titleVisibility: .visible) {
+				Button("Gerar novo código", role: .destructive) { newInviteCode() }
+			} message: { Text("O código e os links compartilhados antes param de funcionar.") }
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
 				ToolbarItem(placement: .confirmationAction) {
