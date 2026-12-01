@@ -91,6 +91,11 @@ struct PhotoView: View {
 				}
 				.buttonStyle(.plain)
 				.accessibilityLabel("Assistir")
+			} else if m.isVideo {
+				// Only the optimized MP4 plays, never the original.
+				Text(m.processing == "failed" ? "Não deu para preparar este vídeo" : "Preparando o vídeo…")
+					.font(Type.label).foregroundStyle(.white)
+					.padding(.horizontal, 16).frame(height: 44).glass(Capsule(), tint: AppColors.glass)
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)

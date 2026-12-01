@@ -279,11 +279,12 @@ public struct Media: Codable, Hashable, Sendable, Identifiable {
 	public var isPending: Bool { status != "ready" || processing == "pending" }
 	/// For the grid: the square thumbnail, else the phone's preview.
 	public var gridURL: String { thumbURL.isEmpty ? previewURL : thumbURL }
-	/// For full screen, the best there is: the display version (photos) or the poster (videos).
+	/// For full screen: the optimized display version (photos, WebP) or the poster (videos). Never the
+	/// original: the apps show only the server's optimized versions, and the original is only for
+	/// saving to the phone. Until it's processed, the phone's preview or the thumbnail.
 	public var fullURL: String {
 		if isVideo { return firstNonEmpty(posterURL, previewURL, thumbURL) }
-		// The original is decoded on the phone only as a last resort (HEIC originals are big).
-		return firstNonEmpty(displayURL, previewURL, url)
+		return firstNonEmpty(displayURL, previewURL, thumbURL)
 	}
 	/// A quick picture to show under `fullURL` while it loads: the phone's preview, with the photo's own
 	/// shape. Never the square thumbnail, which would stick out around a wide or tall photo.
@@ -312,8 +313,9 @@ public struct Media: Codable, Hashable, Sendable, Identifiable {
 		guard let width, let height, width > 0, height > 0 else { return nil }
 		return Double(width) / Double(height)
 	}
-	/// What the video player should open: the light MP4, else the original.
-	public var playURL: String { firstNonEmpty(videoURL, url) }
+	/// What the video player opens: the optimized 720p MP4 (H.264, plays everywhere). Empty until the
+	/// server has made it: never the original.
+	public var playURL: String { videoURL }
 	/// For covers: a screen-sized version when there is one.
 	public var coverURL: String { firstNonEmpty(displayURL, posterURL, thumbURL, previewURL) }
 }

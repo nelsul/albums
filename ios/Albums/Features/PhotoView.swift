@@ -103,6 +103,15 @@ struct PhotoView: View {
 				.frame(maxWidth: .infinity, maxHeight: .infinity)
 				// HDR photos keep their brightness on iOS 26 once the server sends them (albums-full.md §3).
 				.allowedDynamicRange(.high)
+				.overlay {
+					// The app plays only the optimized MP4, never the original.
+					if m.isVideo {
+						Label(m.processing == "failed" ? "Não deu para preparar este vídeo" : "Preparando o vídeo…", systemImage: "hourglass")
+							.font(Type.label).foregroundStyle(.white)
+							.padding(.horizontal, 16).frame(height: 44)
+							.glassEffect(.regular, in: Capsule())
+					}
+				}
 		}
 	}
 
