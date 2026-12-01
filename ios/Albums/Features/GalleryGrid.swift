@@ -8,7 +8,7 @@ import UIKit
 /// between the zoom levels: every tile moves and resizes from one layout to the other at 120 Hz,
 /// nothing is rebuilt, and the photo under the fingers stays there when it lands. Tiles are plain
 /// image views fed by Nuke at their own pixel size (kept on disk), prefetched ahead of scrolling; the
-/// mosaic shows only the ~24 px placeholders, so it never downloads anything.
+/// placeholder shows first, so a fast scroll never shows an empty tile.
 struct GalleryGrid<Header: View>: UIViewRepresentable {
 	let items: [Media]
 	@Binding var level: GalleryLevel
@@ -87,7 +87,7 @@ final class GridLayout: UICollectionViewFlowLayout {
 	init(columns: Int) {
 		self.columns = columns
 		super.init()
-		let gap: CGFloat = columns >= 20 ? 1 : 2
+		let gap: CGFloat = columns >= 7 ? 1 : 2
 		minimumInteritemSpacing = gap
 		minimumLineSpacing = columns == 1 ? 18 : gap
 		sectionInset = .zero
@@ -132,21 +132,21 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		}
 		let cell = cv.dequeueReusableCell(withReuseIdentifier: "p", for: path) as! PhotoCell
 		let layout = cv.collectionViewLayout as? GridLayout
-		cell.show(items[path.item], columns: layout?.columns ?? 3, width: tileWidth(cv, layout?.columns ?? 3), palette: palette)
+		cell.show(items[path.item], columns: layout?.columns ?? 3, width: tileWidth(cv, layout?.columns ?? 3), scale: cv.traitCollection.displayScale, palette: palette)
 		return cell
 	}
 
 	func collectionView(_ cv: UICollectionView, prefetchItemsAt paths: [IndexPath]) {
 		let cols = level.rawValue
 		let reqs = paths.filter { $0.section == 1 && $0.item < items.count }
-			.compactMap { PhotoCell.request(items[$0.item], columns: cols, width: tileWidth(cv, cols)) }
+			.compactMap { PhotoCell.request(items[$0.item], columns: cols, width: tileWidth(cv, cols), scale: cv.traitCollection.displayScale) }
 		prefetcher.startPrefetching(with: reqs)
 	}
 
 	func collectionView(_ cv: UICollectionView, cancelPrefetchingForItemsAt paths: [IndexPath]) {
 		let cols = level.rawValue
 		let reqs = paths.filter { $0.section == 1 && $0.item < items.count }
-			.compactMap { PhotoCell.request(items[$0.item], columns: cols, width: tileWidth(cv, cols)) }
+			.compactMap { PhotoCell.request(items[$0.item], columns: cols, width: tileWidth(cv, cols), scale: cv.traitCollection.displayScale) }
 		prefetcher.stopPrefetching(with: reqs)
 	}
 
@@ -161,7 +161,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 	}
 
 	private func tileWidth(_ cv: UICollectionView, _ columns: Int) -> CGFloat {
-		let gap: CGFloat = columns >= 20 ? 1 : 2
+		let gap: CGFloat = columns >= 7 ? 1 : 2
 		return ((cv.bounds.width - gap * CGFloat(columns - 1)) / CGFloat(columns)).rounded(.down)
 	}
 
@@ -198,14 +198,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 
 	func collectionView(_ cv: UICollectionView, didSelectItemAt path: IndexPath) {
 		guard path.section == 1, path.item < items.count else { return }
-		if level == .mosaic {
-			// The mosaic is for finding a moment: a tap zooms back in to it.
-			anchor = (path, cv.convert(cv.layoutAttributesForItem(at: path)?.center ?? .zero, to: cv.superview).y)
-			move(to: .three, animated: true)
-			setLevel(.three)
-		} else {
-			open(items[path.item])
-		}
+		open(items[path.item])
 	}
 
 	func scrollViewDidScroll(_ sv: UIScrollView) {
@@ -219,7 +212,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		}
 	}
 
-	/// Changes the layout (from the menu or a tap in the mosaic), keeping the photo in the middle of
+	/// Changes the layout (from the menu), keeping the photo in the middle of
 	/// the screen (or the anchor) where it was.
 	func move(to level: GalleryLevel, animated: Bool) {
 		guard let cv = collectionView else { return }
@@ -356,12 +349,12 @@ final class PhotoCell: UICollectionViewCell {
 
 	required init?(coder: NSCoder) { fatalError("not used") }
 
-	/// The request for a tile's picture at its pixel size; nil for the mosaic (placeholders only).
-	static func request(_ m: Media, columns: Int, width: CGFloat) -> ImageRequest? {
-		guard columns < 20 else { return nil }
+	/// The request for a tile's picture, decoded at exactly its size in pixels on this screen: sharp at
+	/// every level without decoding more than shows. One per row uses the 1600 px display version; the
+	/// others the 480 px thumbnail (more than a 3-per-row tile needs on a 3x screen).
+	static func request(_ m: Media, columns: Int, width: CGFloat, scale: CGFloat) -> ImageRequest? {
 		let url = columns == 1 ? m.fullURL : m.gridURL
 		guard let u = URL(string: url), !url.isEmpty else { return nil }
-		let scale = UITraitCollection.current.displayScale
 		let px = (columns == 1 ? min(width * scale, 1400) : width * scale).rounded()
 		let h = columns == 1 ? (px / max(m.aspect ?? 1, 0.2)).rounded() : px
 		var r = ImageRequest(url: u, processors: [.resize(size: CGSize(width: px, height: h), unit: .pixels, contentMode: .aspectFill)])
@@ -369,7 +362,7 @@ final class PhotoCell: UICollectionViewCell {
 		return r
 	}
 
-	func show(_ m: Media, columns: Int, width: CGFloat, palette: Palette) {
+	func show(_ m: Media, columns: Int, width: CGFloat, scale: CGFloat, palette: Palette) {
 		task?.cancel()
 		self.columns = columns
 		aspect = CGFloat(m.aspect ?? 1)
@@ -377,7 +370,7 @@ final class PhotoCell: UICollectionViewCell {
 		let pending = m.isPending
 		dim.isHidden = !pending
 		if pending { spinner.startAnimating() } else { spinner.stopAnimating() }
-		spinner.isHidden = !pending || columns >= 20
+		spinner.isHidden = !pending || columns >= 9
 
 		if m.isVideo, let d = m.durationS, columns <= 3 {
 			duration.text = String(format: "%d:%02d", Int(d) / 60, Int(d) % 60)
@@ -397,7 +390,7 @@ final class PhotoCell: UICollectionViewCell {
 		}
 		accessibilityLabel = (m.isVideo ? "Vídeo de " : "Foto de ") + m.uploader.name + ", \(m.likeCount) curtidas, \(m.commentCount) comentários"
 
-		guard let req = Self.request(m, columns: columns, width: width) else { return }
+		guard let req = Self.request(m, columns: columns, width: width, scale: scale) else { return }
 		if let hit = ImagePipeline.shared.cache[req] {
 			image.image = hit.image
 			return
