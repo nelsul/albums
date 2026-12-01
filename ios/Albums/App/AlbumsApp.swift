@@ -10,7 +10,11 @@ struct AlbumsApp: App {
 
 	init() {
 		// Photos on disk by their path (signed URLs change daily). Newer iPhones get a bigger cache than Lite.
-		ImagePipeline.shared = ImagePipeline(configuration: .withDataCache(name: "com.nelsul.albums.images", sizeLimit: 600 * 1024 * 1024))
+		var images = ImagePipeline.Configuration.withDataCache(name: "com.nelsul.albums.images", sizeLimit: 600 * 1024 * 1024)
+		// Keep on disk the small versions as shown (a 5-column tile, a map pin), not only the downloaded
+		// file: scrolling back or pinching to a level already seen doesn't download or shrink again.
+		images.dataCachePolicy = .storeAll
+		ImagePipeline.shared = ImagePipeline(configuration: images)
 		#if DEBUG
 		// Simulator testing against the local stack: `-devToken tok-ana` signs in as a test person.
 		if let token = UserDefaults.standard.string(forKey: "devToken"), !token.isEmpty { TokenStore.shared.save(token) }

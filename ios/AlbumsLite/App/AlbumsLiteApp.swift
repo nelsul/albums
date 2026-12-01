@@ -11,7 +11,11 @@ struct AlbumsLiteApp: App {
 	init() {
 		// Photos on disk by their path (signed URLs change daily), up to 300 MB; in memory, Nuke's
 		// default share of the device's RAM (small on an iPhone 8's 2 GB).
-		ImagePipeline.shared = ImagePipeline(configuration: .withDataCache(name: "com.nelsul.albums.images", sizeLimit: 300 * 1024 * 1024))
+		var images = ImagePipeline.Configuration.withDataCache(name: "com.nelsul.albums.images", sizeLimit: 300 * 1024 * 1024)
+		// Also keep the shrunk versions as shown: an iPhone 8 doesn't decode a 480 px thumbnail again
+		// for each tile it has already shown.
+		images.dataCachePolicy = .storeAll
+		ImagePipeline.shared = ImagePipeline(configuration: images)
 		#if DEBUG
 		// Simulator testing against the local stack: `-devToken tok-ana` signs in as a test person.
 		if let token = UserDefaults.standard.string(forKey: "devToken"), !token.isEmpty { TokenStore.shared.save(token) }

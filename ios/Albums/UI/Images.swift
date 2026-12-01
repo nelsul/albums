@@ -52,6 +52,8 @@ struct ProgressiveImage: View {
 	let media: Media
 	let full: Bool
 	var contentMode: ContentMode = .fill
+	/// How sharp the full version is decoded: the screen's size full screen, less in a list of photos.
+	var fullPixels: CGFloat = 2000
 
 	var body: some View {
 		if full, let aspect = media.aspect {
@@ -68,9 +70,11 @@ struct ProgressiveImage: View {
 			.overlay { if !quick.isEmpty { RemoteImage(url: quick, pixelSize: full ? 480 : 360, contentMode: mode) } }
 			.overlay {
 				// The full app decodes near the screen's size (the display version is up to 1600 px).
-				if full, !media.fullURL.isEmpty, media.fullURL != quick { RemoteImage(url: media.fullURL, pixelSize: 2000, contentMode: mode) }
+				if full, !media.fullURL.isEmpty, media.fullURL != quick { RemoteImage(url: media.fullURL, pixelSize: fullPixels, contentMode: mode) }
 			}
+			.allowsHitTesting(false)
 			.clipped()
+			.contentShape(Rectangle())
 	}
 }
 
@@ -83,8 +87,10 @@ struct Cover: View {
 
 	var body: some View {
 		kindGradient(kind)
-			.overlay { if let url, !url.isEmpty { RemoteImage(url: url, pixelSize: pixelSize) } }
+			.overlay { if let url, !url.isEmpty { RemoteImage(url: url, pixelSize: pixelSize).allowsHitTesting(false) } }
 			.clipped()
+			// A filled photo spills past the frame; clipping hides it but doesn't stop it taking touches.
+			.contentShape(Rectangle())
 	}
 }
 

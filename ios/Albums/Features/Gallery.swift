@@ -13,6 +13,14 @@ enum GalleryLevel: Int, CaseIterable {
 	var farther: GalleryLevel { Self(rawValue: [3, 5, 20, 20][Self.allCases.firstIndex(of: self)!])! }
 }
 
+/// The ids on screen, kept in a box: updating it while scrolling must not redraw the grid.
+final class VisibleIDs {
+	var ids: [String] = []
+}
+
+/// The pinch around the grid. Only this view's state changes while the fingers move: the grid itself
+/// (`GalleryContent`, equatable) isn't evaluated again until the level changes, so the pinch is just
+/// a scale of what's already drawn.
 struct Gallery: View {
 	let items: [Media]
 	@Binding var level: GalleryLevel
@@ -26,12 +34,15 @@ struct Gallery: View {
 
 	@State private var pinch: CGFloat = 1
 	@State private var pinchAnchor: UnitPoint = .center
-	@State private var visible: [String] = []
-
+	@State private var visible = VisibleIDs()
 	@State private var size: CGSize = .zero
 
 	var body: some View {
-		content
+		GalleryContent(items: items, level: $level, zoom: zoom, palette: palette, dayOf: dayOf, open: open, anchor: anchor, visible: visible)
+			.equatable()
+			// A new level swaps the grid with a quick fade instead of moving every tile.
+			.id(level)
+			.transition(.opacity)
 			.scaleEffect(pinch, anchor: pinchAnchor)
 			.onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
 			// UIKit's pinch, recognized together with the scroll view's pan (a SwiftUI MagnifyGesture
@@ -43,11 +54,28 @@ struct Gallery: View {
 				changed: { pinch = min(max($0, 0.5), 2) },
 				ended: { scale in
 					let next = scale > 1.15 ? level.closer : scale < 0.87 ? level.farther : level
-					let keep = visible.first
-					withAnimation(.spring(duration: 0.35)) { pinch = 1; level = next }
+					let keep = visible.ids.first
+					withAnimation(.easeOut(duration: 0.2)) { pinch = 1; level = next }
 					if let keep { DispatchQueue.main.async { anchor(keep) } }
 				}))
 	}
+}
+
+struct GalleryContent: View, Equatable {
+	let items: [Media]
+	@Binding var level: GalleryLevel
+	let zoom: Namespace.ID
+	let palette: Palette
+	let dayOf: (Media) -> Int?
+	let open: (Media) -> Void
+	let anchor: (String) -> Void
+	let visible: VisibleIDs
+
+	nonisolated static func == (a: GalleryContent, b: GalleryContent) -> Bool {
+		MainActor.assumeIsolated { a.level == b.level && a.items == b.items }
+	}
+
+	var body: some View { content }
 
 	@ViewBuilder private var content: some View {
 		switch level {
@@ -71,7 +99,7 @@ struct Gallery: View {
 			}
 		}
 		.scrollTargetLayout()
-		.onScrollTargetVisibilityChange(idType: String.self, threshold: 0.5) { visible = $0 }
+		.onScrollTargetVisibilityChange(idType: String.self, threshold: 0.5) { visible.ids = $0 }
 		.padding(.horizontal, 2)
 	}
 
@@ -91,7 +119,7 @@ struct Gallery: View {
 		LazyVStack(spacing: 18) {
 			ForEach(items) { m in
 				VStack(alignment: .leading, spacing: 8) {
-					ProgressiveImage(media: m, full: true, contentMode: .fit)
+					ProgressiveImage(media: m, full: true, contentMode: .fit, fullPixels: 1200)
 						.aspectRatio(m.aspect ?? 1, contentMode: .fit)
 						.frame(maxWidth: .infinity)
 						.contentShape(Rectangle())
@@ -112,7 +140,7 @@ struct Gallery: View {
 			}
 		}
 		.scrollTargetLayout()
-		.onScrollTargetVisibilityChange(idType: String.self, threshold: 0.3) { visible = $0 }
+		.onScrollTargetVisibilityChange(idType: String.self, threshold: 0.3) { visible.ids = $0 }
 	}
 
 	/// The whole album in one screen: a Canvas of placeholders per day (or one for other kinds). A tap
@@ -126,7 +154,7 @@ struct Gallery: View {
 				VStack(alignment: .leading, spacing: 6) {
 					if key > 0 { Text("Dia \(key)").font(Type.display(17)).foregroundStyle(palette.text).padding(.horizontal, 12) }
 					MosaicCanvas(items: idx.map { items[$0] }) { m in
-						withAnimation(.spring(duration: 0.35)) { level = .three }
+						withAnimation(.easeOut(duration: 0.2)) { level = .three }
 						DispatchQueue.main.async { anchor(m.id) }
 					}
 				}
