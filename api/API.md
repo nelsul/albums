@@ -193,6 +193,29 @@ Anyone in the album can like and comment on its photos and videos (ready, or upl
 | `POST /api/media/{id}/comments` `{body}` | 201 with the comment. 1 to 1000 characters, trimmed. 400 `Escreva alguma coisa.` when empty |
 | `DELETE /api/comments/{id}` | 204. Its author, whoever sent the photo, or the album's owner; 403 for anyone else in the album |
 
+## Roteiro (trips)
+
+A trip's itinerary: places, each day's stops, and where people sleep. Everyone in the album reads it; **only the owner** changes it and marks "Fomos!" (403 otherwise). Anyone in the album can add their photos to a place.
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/albums/{id}/roteiro` | → `{places, stops, stays}`. Place: `{id, name, category: comer\|passeio\|outro, address, lat, lng, hours, note, link, photos}`; `photos` are media ids, those added by hand (newest first) then the album's photos taken within 150 m. Stop: `{id, day, time, place_id, label, transport, note, visited_at}`, ordered by day and position. Stay: `{id, kind: casa\|hotel\|airbnb, name, address, lat, lng, link, check_in, check_out, guests}` (`guests`: user ids) |
+| `POST` | `/api/albums/{id}/roteiro/places` | `{name, lat, lng, category?, address?, hours?, note?, link?}` → the place (201). `link` must be `https://` |
+| `PATCH` / `DELETE` | `/api/albums/{id}/roteiro/places/{placeId}` | Any of the fields / 204. Stops that used a deleted place keep its name as `label` |
+| `POST` | `/api/albums/{id}/roteiro/places/{placeId}/photos` | `{media_id}` (a photo of this album) → 204. Anyone in the album |
+| `DELETE` | `/api/albums/{id}/roteiro/places/{placeId}/photos/{mediaId}` | Whoever added it, or the owner. 204 |
+| `PUT` | `/api/albums/{id}/roteiro/days/{YYYY-MM-DD}` | `{stops: [{id?, time, place_id \| label, transport, note}]}` replaces the day, in the order sent (max 40). Send each existing stop's `id` to keep its "Fomos!". → the whole roteiro |
+| `POST` | `/api/albums/{id}/roteiro/stops/{stopId}/visited` | `{visited}` → `{visited_at}`. One tick for the whole group |
+| `POST` | `/api/albums/{id}/roteiro/stays` | `{kind, name, lat, lng, address?, link?, check_in?, check_out?, guests?}` → the stay (201). Guests not in the album are left out |
+| `PATCH` / `DELETE` | `/api/albums/{id}/roteiro/stays/{stayId}` | Any of the fields (`""` clears a date; `guests` replaces the list) / 204 |
+
+### Finding places (free)
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/places?q=&lat=&lng=` | OpenStreetMap places through Photon, ranked near `lat`/`lng` → `[{name, detail, lat, lng, hours?}]` (max 8). `q` is 2–100 characters. Cached for a day. 502 when Photon doesn't answer |
+| `POST` | `/api/places/from-link` | `{url}`: a Google Maps link, or the text Google Maps shares (the link is taken out of it) → `{name, detail, lat, lng, link}`. Short links are followed only through Google's hosts, and the page is never read: name and position come from the URL, the address from Photon. 400 for other links, 422 when the link holds no place |
+
 ## Notifications
 
 What happened that I should know, in albums I'm in (and invites to albums I'm not in yet). Nobody is told about their own actions.

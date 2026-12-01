@@ -163,3 +163,31 @@ import Testing
 		#expect(stableHash("") == 5381)
 	}
 }
+
+@Suite struct RoteiroTests {
+	let json = #"""
+	{"places":[{"id":"p1","name":"Joaquina","category":"passeio","address":"","lat":-27.6,"lng":-48.4,"hours":"","note":"","link":"","photos":["m1"]}],
+	 "stops":[{"id":"s1","day":"2026-11-16","time":"9h","place_id":"p1","label":"","transport":"carro","note":"","visited_at":null}],
+	 "stays":[{"id":"a","kind":"airbnb","name":"Lagoa","address":"","lat":0,"lng":0,"link":"","check_in":"2026-11-11","check_out":"2026-11-14","guests":["u1"]},
+	          {"id":"h","kind":"hotel","name":"Centro","address":"","lat":0,"lng":0,"link":"","check_in":"2026-11-14","check_out":null,"guests":[]}]}
+	"""#
+
+	@Test func decodesAndFindsTheDaysStays() throws {
+		let r = try JSONDecoder().decode(Roteiro.self, from: Data(json.utf8))
+		#expect(r.place(r.stops[0].placeID)?.name == "Joaquina" && r.stops(on: Day("2026-11-16")!).count == 1)
+		// The 12th: Lagoa all day. The 14th (moving day): wakes at Lagoa, sleeps at the hotel.
+		let d12 = r.stays(of: "u1", on: Day("2026-11-12")!)
+		#expect(d12.morning?.id == "a" && d12.night?.id == "a")
+		let d14 = r.stays(of: "u1", on: Day("2026-11-14")!)
+		#expect(d14.morning?.id == "a" && d14.night?.id == "h")
+		// Someone not in Lagoa's guests only has the hotel (no guests = everyone).
+		#expect(r.stays(of: "u2", on: Day("2026-11-12")!).night?.id == nil)
+		#expect(r.stays(of: "u2", on: Day("2026-11-15")!).night?.id == "h")
+	}
+
+	@Test func encodesStopsInTheAPIsShape() throws {
+		let data = try JSONEncoder().encode(StopInput(time: "9h", placeID: "p1"))
+		let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+		#expect(obj["place_id"] as? String == "p1" && obj["time"] as? String == "9h")
+	}
+}

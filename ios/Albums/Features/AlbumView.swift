@@ -17,6 +17,8 @@ struct AlbumView: View {
 	@State private var pickerItems: [PhotosPickerItem] = []
 	@State private var copying = 0
 	@State private var error: String?
+	/// The last zoom level used, kept between albums and launches.
+	@AppStorage("galleryLevel") private var level: GalleryLevel = .three
 	@Environment(\.dismiss) private var dismiss
 
 	private var album: Album? { repo.album(albumID) }
@@ -37,15 +39,17 @@ struct AlbumView: View {
 	}
 
 	var body: some View {
+		ScrollViewReader { proxy in
 		ScrollView {
 			VStack(alignment: .leading, spacing: 0) {
 				hero
 				if isTrip { tickets.padding(.top, 18) }
 				sectionHeader.padding(.top, 22).padding(.bottom, 10)
 				if let error { Text(error).font(Type.label).foregroundStyle(Ink.error).padding(.horizontal, 20).padding(.bottom, 8) }
-				grid
+				grid(proxy)
 			}
 			.padding(.bottom, 120)
+		}
 		}
 		.ignoresSafeArea(edges: .top)
 		.background(p.bg.ignoresSafeArea())
@@ -92,7 +96,12 @@ struct AlbumView: View {
 					HStack(spacing: 8) {
 						let range = Trips.range(start, end)
 						if !range.isEmpty { Sticker(text: range) }
-						if let album { Sticker(text: album.memberCount == 1 ? "1 pessoa" : "\(album.memberCount) pessoas", fill: Ink.peach, edge: Ink.peachEdge, ink: Ink.peachInk, tilt: 2) }
+						if let album {
+							NavigationLink(value: Route.members(albumID)) {
+								Sticker(text: album.memberCount == 1 ? "1 pessoa ›" : "\(album.memberCount) pessoas ›", fill: Ink.peach, edge: Ink.peachEdge, ink: Ink.peachInk, tilt: 2)
+							}
+							.buttonStyle(.plain)
+						}
 					}
 					Text(album?.title ?? "").font(Type.display(50)).foregroundStyle(p.text).lineLimit(2).minimumScaleFactor(0.6)
 				}
@@ -115,7 +124,7 @@ struct AlbumView: View {
 				}
 				.padding(.horizontal, 20).padding(.bottom, 6)
 			}
-			.onAppear { if let day { proxy.scrollTo(day, anchor: UnitPoint(x: 0.3, y: 0.5)) } }
+			.task(id: day) { withAnimation { proxy.scrollTo(day ?? 0, anchor: UnitPoint(x: 0.3, y: 0.5)) } }
 		}
 	}
 
@@ -141,6 +150,14 @@ struct AlbumView: View {
 			Text(sectionTitle).font(Type.heading).foregroundStyle(p.text)
 			Spacer()
 			Text(shown.count == 1 ? "1 item" : "\(shown.count) itens").font(Type.text(14)).foregroundStyle(p.muted)
+			Menu {
+				Picker("Tamanho", selection: $level) {
+					ForEach(GalleryLevel.allCases, id: \.self) { Text($0 == .mosaic ? "Tudo" : "\($0.rawValue) por linha").tag($0) }
+				}
+			} label: {
+				Image(systemName: "square.grid.3x3").font(.system(size: 15, weight: .semibold)).foregroundStyle(p.text).frame(width: 44, height: 44)
+			}
+			.accessibilityLabel("Tamanho das fotos")
 		}
 		.padding(.horizontal, 20)
 	}
@@ -155,26 +172,11 @@ struct AlbumView: View {
 		return "Dia \(day) · \(f.string(from: date).replacingOccurrences(of: ".", with: ""))"
 	}
 
-	@ViewBuilder private var grid: some View {
-		LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
-			ForEach(shown) { m in
-				Button { opened = m } label: {
-					ProgressiveImage(media: m, full: false)
-						.aspectRatio(1, contentMode: .fit)
-						.overlay(alignment: .bottomTrailing) {
-							if m.isVideo, let d = m.durationS {
-								Text(String(format: "%d:%02d", Int(d) / 60, Int(d) % 60)).font(Type.text(11, .bold)).foregroundStyle(.white)
-									.shadow(radius: 3).padding(6)
-							}
-						}
-						.overlay { if m.isPending { Color.black.opacity(0.35); ProgressView().tint(.white) } }
-				}
-				.buttonStyle(.plain)
-				.matchedTransitionSource(id: m.id, in: zoom)
-				.accessibilityLabel(m.isVideo ? "Vídeo de \(m.uploader.name)" : "Foto de \(m.uploader.name)")
-			}
-		}
-		.padding(.horizontal, 2)
+	@ViewBuilder private func grid(_ proxy: ScrollViewProxy) -> some View {
+		Gallery(items: shown, level: $level, zoom: zoom, palette: p,
+			dayOf: { isTrip ? Trips.dayNumber(start, end, moment: $0.moment) : nil },
+			open: { opened = $0 },
+			anchor: { id in proxy.scrollTo(id, anchor: .center) })
 		if repo.feeds[albumID] != nil && shown.isEmpty {
 			Text(day == nil ? "Nenhuma foto ainda. Toque em + para enviar as suas." : "Nenhuma foto neste dia.")
 				.font(Type.text(15, .medium)).foregroundStyle(p.muted).multilineTextAlignment(.center)
@@ -194,6 +196,18 @@ struct AlbumView: View {
 	/// What's being sent, on the left; the round add button on the right.
 	private var bottomBar: some View {
 		HStack(alignment: .bottom) {
+			if isTrip && copying == 0 && sending == nil {
+				GlassEffectContainer {
+					HStack(spacing: 0) {
+						Text("Fotos").font(Type.text(15, .bold)).foregroundStyle(p.text).padding(.horizontal, 18).frame(height: 48)
+							.background(.white.opacity(0.16), in: Capsule())
+						NavigationLink(value: Route.roteiro(albumID)) { Text("Roteiro").font(Type.text(15, .semibold)).foregroundStyle(p.text.opacity(0.85)).padding(.horizontal, 16).frame(height: 48) }
+						NavigationLink(value: Route.photoMap(albumID)) { Text("Mapa").font(Type.text(15, .semibold)).foregroundStyle(p.text.opacity(0.85)).padding(.horizontal, 16).frame(height: 48) }
+					}
+					.padding(4)
+					.glassEffect(.regular, in: Capsule())
+				}
+			}
 			if copying > 0 || sending != nil {
 				HStack(spacing: 8) {
 					ProgressView().tint(p.text).scaleEffect(0.8)

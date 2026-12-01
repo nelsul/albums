@@ -1,0 +1,187 @@
+package main
+
+import (
+	"context"
+	"testing"
+)
+
+// fakePlaces stands in for Photon and Google's redirects.
+type fakePlaces struct{}
+
+func (fakePlaces) Search(_ context.Context, q string, _, _ float64) ([]PlaceResult, error) {
+	return []PlaceResult{{Name: "Mercado Público", Detail: "Centro · Florianópolis", Lat: -27.5969, Lng: -48.5536}}, nil
+}
+
+func (fakePlaces) Reverse(context.Context, float64, float64) (string, error) {
+	return "Rua das Rendeiras · Lagoa da Conceição", nil
+}
+
+func (fakePlaces) Follow(_ context.Context, link string) (string, error) {
+	if link == "https://maps.app.goo.gl/abc" {
+		return "https://www.google.com/maps/place/Mercado+P%C3%BAblico/@-27.59,-48.55,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d-27.5969!4d-48.5536", nil
+	}
+	return "https://www.google.com/maps?cid=123", nil
+}
+
+func TestParseMapsURL(t *testing.T) {
+	cases := []struct {
+		url      string
+		name     string
+		lat, lng float64
+		ok       bool
+	}{
+		{"https://www.google.com/maps/place/Praia+da+Joaquina/@-27.62,-48.45,15z/data=!4m6!3m5!8m2!3d-27.6290!4d-48.4490", "Praia da Joaquina", -27.629, -48.449, true},
+		{"https://www.google.com/maps/@-27.6,-48.5,14z", "", -27.6, -48.5, true},
+		{"https://maps.google.com/?q=-27.5,-48.6", "", -27.5, -48.6, true},
+		{"https://www.google.com/maps/search/?api=1&query=Ostradamus", "Ostradamus", 0, 0, false},
+		{"https://www.google.com/maps?cid=123", "", 0, 0, false},
+	}
+	for _, c := range cases {
+		name, lat, lng, ok := parseMapsURL(c.url)
+		if name != c.name || ok != c.ok || (ok && (lat != c.lat || lng != c.lng)) {
+			t.Errorf("%s → %q %v %v %v", c.url, name, lat, lng, ok)
+		}
+	}
+	for _, bad := range []string{"http://maps.app.goo.gl/x", "https://evil.example/maps", "https://maps.app.goo.gl:8443/x", "https://localhost/x"} {
+		if isGoogleMapsURL(bad) {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func TestPlaceSearchAndLinks(t *testing.T) {
+	ta := newTestApp(t, "ana")
+	ana := ta.as("ana")
+	var found []PlaceResult
+	if code := ana.do("GET", "/api/places?q=mercado&lat=-27.6&lng=-48.5", nil, &found); code != 200 || len(found) != 1 {
+		t.Fatalf("search: %d %+v", code, found)
+	}
+	if code := ana.do("GET", "/api/places?q=m", nil, nil); code != 400 {
+		t.Fatalf("short query: %d", code)
+	}
+
+	var p PlaceResult
+	if code := ana.do("POST", "/api/places/from-link", map[string]any{"url": "Mercado Público\nhttps://maps.app.goo.gl/abc"}, &p); code != 200 ||
+		p.Name != "Mercado Público" || p.Lat != -27.5969 || p.Detail == "" || p.Link != "https://maps.app.goo.gl/abc" {
+		t.Fatalf("short link: %d %+v", code, p)
+	}
+	if code := ana.do("POST", "/api/places/from-link", map[string]any{"url": "https://maps.app.goo.gl/nothing"}, nil); code != 422 {
+		t.Fatalf("link without a place: %d", code)
+	}
+	if code := ana.do("POST", "/api/places/from-link", map[string]any{"url": "https://evil.example/maps/place/x"}, nil); code != 400 {
+		t.Fatalf("other host: %d", code)
+	}
+}
+
+func TestRoteiro(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno", "carla")
+	al := newSharedAlbum(t, ta) // ana owns it, bruno is in
+	ana, bruno, carla := ta.as("ana"), ta.as("bruno"), ta.as("carla")
+	rt := al + "/roteiro"
+
+	var empty Roteiro
+	if code := bruno.do("GET", rt, nil, &empty); code != 200 || len(empty.Places) != 0 || empty.Stops == nil {
+		t.Fatalf("empty roteiro: %d %+v", code, empty)
+	}
+	if code := carla.do("GET", rt, nil, nil); code != 404 {
+		t.Fatalf("outsider reads: %d", code)
+	}
+
+	// Only the owner adds places.
+	place := map[string]any{"name": " Praia da Joaquina ", "category": "passeio", "lat": -27.629, "lng": -48.449, "link": "https://maps.app.goo.gl/abc"}
+	if code := bruno.do("POST", rt+"/places", place, nil); code != 403 {
+		t.Fatalf("member adds place: %d", code)
+	}
+	var joaquina TripPlace
+	if code := ana.do("POST", rt+"/places", place, &joaquina); code != 201 || joaquina.Name != "Praia da Joaquina" {
+		t.Fatalf("owner adds place: %d %+v", code, joaquina)
+	}
+	if code := ana.do("POST", rt+"/places", map[string]any{"name": "X", "lat": 99, "lng": 0}, nil); code != 400 {
+		t.Fatalf("bad position: %d", code)
+	}
+	var edited TripPlace
+	if code := ana.do("PATCH", rt+"/places/"+joaquina.ID, map[string]any{"note": "Levar protetor"}, &edited); code != 200 || edited.Note != "Levar protetor" || edited.Name != "Praia da Joaquina" {
+		t.Fatalf("edit place: %d %+v", code, edited)
+	}
+
+	// A photo taken there shows up by itself; another is added by hand by bruno.
+	md := upload(t, ta, "bruno", al, 1000, nil)
+	ta.db.Exec(context.Background(), `UPDATE media SET lat = -27.6291, lng = -48.4491 WHERE id = $1`, md.ID)
+	far := upload(t, ta, "bruno", al, 1000, nil)
+	if code := bruno.do("POST", rt+"/places/"+joaquina.ID+"/photos", map[string]any{"media_id": far.ID}, nil); code != 204 {
+		t.Fatalf("bruno adds a photo: %d", code)
+	}
+	var got Roteiro
+	ana.do("GET", rt, nil, &got)
+	if len(got.Places) != 1 || len(got.Places[0].Photos) != 2 || got.Places[0].Photos[0] != far.ID || got.Places[0].Photos[1] != md.ID {
+		t.Fatalf("place photos: %+v", got.Places)
+	}
+
+	// A day: two stops, then the same day again keeps "Fomos!".
+	day := rt + "/days/2026-11-16"
+	stops := map[string]any{"stops": []map[string]any{
+		{"time": "9h", "place_id": joaquina.ID, "transport": "carro"},
+		{"time": "20h", "label": "Jantar em casa"},
+	}}
+	if code := bruno.do("PUT", day, stops, nil); code != 403 {
+		t.Fatalf("member edits day: %d", code)
+	}
+	if code := ana.do("PUT", day, stops, &got); code != 200 || len(got.Stops) != 2 || got.Stops[0].Day != "2026-11-16" || *got.Stops[0].PlaceID != joaquina.ID {
+		t.Fatalf("put day: %d %+v", code, got.Stops)
+	}
+	first := got.Stops[0].ID
+	if code := bruno.do("POST", rt+"/stops/"+first+"/visited", map[string]any{"visited": true}, nil); code != 403 {
+		t.Fatalf("member ticks: %d", code)
+	}
+	if code := ana.do("POST", rt+"/stops/"+first+"/visited", map[string]any{"visited": true}, nil); code != 200 {
+		t.Fatalf("owner ticks: %d", code)
+	}
+	again := map[string]any{"stops": []map[string]any{
+		{"time": "8h", "label": "Café"},
+		{"id": first, "time": "9h30", "place_id": joaquina.ID},
+	}}
+	ana.do("PUT", day, again, &got)
+	if len(got.Stops) != 2 || got.Stops[0].VisitedAt != nil || got.Stops[1].VisitedAt == nil || got.Stops[1].Time != "9h30" {
+		t.Fatalf("visited kept: %+v", got.Stops)
+	}
+	if code := ana.do("PUT", day, map[string]any{"stops": []map[string]any{{"time": "9h"}}}, nil); code != 400 {
+		t.Fatalf("stop without place or label: %d", code)
+	}
+
+	// Deleting a place keeps its stops, named.
+	if code := ana.do("DELETE", rt+"/places/"+joaquina.ID, nil, nil); code != 204 {
+		t.Fatalf("delete place: %d", code)
+	}
+	ana.do("GET", rt, nil, &got)
+	if got.Stops[1].PlaceID != nil || got.Stops[1].Label != "Praia da Joaquina" {
+		t.Fatalf("stop after place deleted: %+v", got.Stops[1])
+	}
+
+	// Stays: an Airbnb for ana and bruno; carla isn't in the album, so she's left out.
+	var members []Member
+	ana.do("GET", al+"/members", nil, &members)
+	ids := []string{}
+	for _, m := range members {
+		ids = append(ids, m.ID)
+	}
+	var me Person
+	carla.do("GET", "/api/me", nil, &me)
+	ids = append(ids, me.ID)
+	stay := map[string]any{"kind": "airbnb", "name": "Airbnb da Lagoa", "lat": -27.6, "lng": -48.47, "check_in": "2026-11-11", "check_out": "2026-11-18", "guests": ids}
+	if code := bruno.do("POST", rt+"/stays", stay, nil); code != 403 {
+		t.Fatalf("member adds stay: %d", code)
+	}
+	var s TripStay
+	if code := ana.do("POST", rt+"/stays", stay, &s); code != 201 || len(s.Guests) != 2 || *s.CheckIn != "2026-11-11" {
+		t.Fatalf("add stay: %d %+v", code, s)
+	}
+	if code := ana.do("PATCH", rt+"/stays/"+s.ID, map[string]any{"check_out": "", "guests": ids[:1]}, &s); code != 200 || s.CheckOut != nil || len(s.Guests) != 1 {
+		t.Fatalf("edit stay: %d %+v", code, s)
+	}
+	if code := ana.do("POST", rt+"/stays", map[string]any{"kind": "tenda", "name": "x", "lat": 0, "lng": 0}, nil); code != 400 {
+		t.Fatalf("bad kind: %d", code)
+	}
+	if code := ana.do("DELETE", rt+"/stays/"+s.ID, nil, nil); code != 204 {
+		t.Fatalf("delete stay: %d", code)
+	}
+}

@@ -45,6 +45,25 @@ struct RootView: View {
 /// Screens pushed on the albums tab. `Repo.path` holds them (shared with Lite, each app has its own Route).
 enum Route: Hashable {
 	case album(String)
+	case members(String)
+	case profile
+	case roteiro(String)
+	case photoMap(String)
+}
+
+extension View {
+	/// The screens any navigation stack of the app can push.
+	func appDestinations() -> some View {
+		navigationDestination(for: Route.self) { route in
+			switch route {
+			case .album(let id): AlbumView(albumID: id)
+			case .members(let id): MembersView(albumID: id)
+			case .profile: ProfileView()
+			case .roteiro(let id): RoteiroView(albumID: id)
+			case .photoMap(let id): PhotoMapView(albumID: id)
+			}
+		}
+	}
 }
 
 /// The system tab bar, in Liquid Glass, that shrinks while scrolling down.
@@ -55,18 +74,17 @@ struct MainView: View {
 		TabView {
 			Tab("Álbuns", systemImage: "rectangle.stack.fill") {
 				NavigationStack(path: $repo.path) {
-					HomeView()
-						.navigationDestination(for: Route.self) { route in
-							switch route {
-							case .album(let id): AlbumView(albumID: id)
-							}
-						}
+					HomeView().appDestinations()
 				}
 			}
 			Tab("Atividade", systemImage: "bell.fill") {
 				NavigationStack { ActivityView() }
 			}
 			.badge(repo.unread)
+			Tab("Amigos", systemImage: "person.2.fill") {
+				NavigationStack { FriendsView().appDestinations() }
+			}
+			.badge(repo.requests.incoming.count)
 		}
 		.tabBarMinimizeBehavior(.onScrollDown)
 	}

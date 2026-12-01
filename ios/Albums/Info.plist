@@ -35,6 +35,11 @@
 	</dict>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Para salvar na sua galeria as fotos e vídeos dos álbuns, no original.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Inter.ttf</string>
+		<string>BricolageGrotesque.ttf</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

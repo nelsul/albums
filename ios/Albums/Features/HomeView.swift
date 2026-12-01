@@ -7,6 +7,8 @@ struct HomeView: View {
 	@EnvironmentObject private var repo: Repo
 	@State private var filter: AlbumKind?
 	@State private var error: String?
+	@State private var creating = false
+	@State private var joining = false
 
 	private var shown: [Album] { (repo.albums ?? []).filter { filter == nil || $0.albumKind == filter } }
 	private var featured: Album? { shown.first(where: repo.happeningNow) ?? shown.first }
@@ -18,6 +20,10 @@ struct HomeView: View {
 				header
 				chips.padding(.top, 14)
 				if let error { Text(error).font(Type.label).foregroundStyle(Ink.error).padding(.horizontal, 20).padding(.top, 12) }
+				if !repo.waiting.isEmpty {
+					Text("Convites e pedidos").font(Type.heading).foregroundStyle(Ink.text).padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 10)
+					VStack(spacing: 12) { ForEach(repo.waiting, id: \.albumID) { WaitingCard(preview: $0) } }.padding(.horizontal, 20)
+				}
 				if let a = featured {
 					NavigationLink(value: Route.album(a.id)) { FeaturedCard(album: a, cover: repo.coverOf(a)) }
 						.buttonStyle(.plain)
@@ -41,6 +47,8 @@ struct HomeView: View {
 		.background(Ink.bg.ignoresSafeArea())
 		.toolbar(.hidden, for: .navigationBar)
 		.refreshable { await load() }
+		.sheet(isPresented: $creating) { NewAlbumView() }
+		.sheet(isPresented: $joining) { JoinSheet().presentationDetents([.medium]) }
 		.task { if repo.albums == nil { await load() } }
 	}
 
@@ -48,7 +56,21 @@ struct HomeView: View {
 		HStack(spacing: 10) {
 			Text("Álbuns").font(Type.title).foregroundStyle(Ink.text)
 			Spacer()
-			if let me = repo.me { Avatar(person: me, size: 44).overlay(Circle().stroke(.white.opacity(0.5), lineWidth: 2)) }
+			Menu {
+				Button { creating = true } label: { Label("Novo álbum", systemImage: "plus.rectangle.on.rectangle") }
+				Button { joining = true } label: { Label("Entrar com código", systemImage: "qrcode") }
+			} label: {
+				Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(Ink.text).frame(width: 44, height: 44)
+			}
+			.glassEffect(.regular.interactive(), in: Circle())
+			.accessibilityLabel("Novo álbum ou entrar com código")
+			if let me = repo.me {
+				NavigationLink(value: Route.profile) {
+					Avatar(person: Person(id: me.id, name: me.name, handle: me.handle, avatarURL: repo.account?.avatarURL ?? me.avatarURL), size: 44)
+						.overlay(Circle().stroke(.white.opacity(0.5), lineWidth: 2))
+				}
+				.accessibilityLabel("Perfil")
+			}
 		}
 		.padding(.horizontal, 20).padding(.top, 8)
 	}

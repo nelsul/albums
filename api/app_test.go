@@ -118,7 +118,7 @@ func newTestApp(t *testing.T, handles ...string) *testApp {
 	t.Helper()
 	f := newFakeAccounts(handles...)
 	st := newFakeStore()
-	a := &App{cfg: Config{AllowedOrigins: []string{"https://albums.nelsul.com"}}, db: testDB(t), store: st, proc: &fakeProcessor{}, accounts: f, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	a := &App{cfg: Config{AllowedOrigins: []string{"https://albums.nelsul.com"}}, db: testDB(t), store: st, proc: &fakeProcessor{}, accounts: f, places: &fakePlaces{}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	return &testApp{App: a, t: t, fake: f, store: st, h: a.routes()}
 }
 
