@@ -111,6 +111,10 @@ struct GalleryContent: View, Equatable {
 					Text(String(format: "%d:%02d", Int(d) / 60, Int(d) % 60)).font(Type.text(11, .bold)).foregroundStyle(.white).shadow(radius: 3).padding(6)
 				}
 			}
+			.overlay(alignment: .bottomLeading) {
+				// Likes and comments, at 3 per row (5 and the mosaic are too small to read them).
+				if !small, m.likeCount > 0 || m.commentCount > 0 { ReactionCounts(media: m, compact: true).padding(5) }
+			}
 			.overlay { if m.isPending { Color.black.opacity(0.35); ProgressView().tint(.white) } }
 	}
 
@@ -131,7 +135,7 @@ struct GalleryContent: View, Equatable {
 						Text(m.uploader.name).font(Type.text(14, .bold))
 						Text(Labels.moment(m.moment)).font(Type.small).foregroundStyle(palette.muted)
 						Spacer()
-						if m.likeCount > 0 { Label("\(m.likeCount)", systemImage: "heart.fill").font(Type.text(13, .bold)).foregroundStyle(Color(hex: 0xFF8A9A)) }
+						ReactionCounts(media: m, compact: false)
 					}
 					.foregroundStyle(palette.text)
 					.padding(.horizontal, 16)
@@ -234,5 +238,35 @@ private struct PinchRecognizer: UIGestureRecognizerRepresentable {
 
 	final class Coordinator: NSObject, UIGestureRecognizerDelegate {
 		func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+	}
+}
+
+/// A photo's likes and comments: a small dark pill on a tile, or plain on a row.
+struct ReactionCounts: View {
+	let media: Media
+	let compact: Bool
+
+	var body: some View {
+		HStack(spacing: compact ? 6 : 12) {
+			if media.likeCount > 0 || !compact {
+				Label("\(media.likeCount)", systemImage: media.liked || compact ? "heart.fill" : "heart")
+					.foregroundStyle(media.liked || compact ? Color(hex: 0xFF8A9A) : Ink.text.opacity(0.8))
+			}
+			if media.commentCount > 0 || !compact {
+				Label("\(media.commentCount)", systemImage: "bubble.left.fill").foregroundStyle(compact ? .white : Ink.text.opacity(0.8))
+			}
+		}
+		.labelStyle(Tight())
+		.font(Type.text(compact ? 11 : 13, .bold)).monospacedDigit()
+		.padding(.horizontal, compact ? 6 : 0).frame(height: compact ? 20 : nil)
+		.background { if compact { Capsule().fill(.black.opacity(0.5)) } }
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel("\(media.likeCount) curtidas, \(media.commentCount) comentários")
+	}
+
+	private struct Tight: LabelStyle {
+		func makeBody(configuration: Configuration) -> some View {
+			HStack(spacing: 3) { configuration.icon; configuration.title }
+		}
 	}
 }
