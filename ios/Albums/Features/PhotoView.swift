@@ -1,10 +1,12 @@
 import AlbumsKit
 import AVKit
+import MapKit
 import Nuke
 import SwiftUI
 
 /// Full screen, like Instagram Reels: one photo or video per screen, swiped up and down. Videos play
-/// by themselves and loop (a tap pauses); a double tap likes. Likes, comments, saving and the menu sit
+/// by themselves and loop, with sound even on silent, and controls to pause and seek; a double tap
+/// likes. Likes, comments, the map, saving and the menu sit
 /// on the right, who sent it and the caption at the bottom left.
 ///
 /// Fast to swipe: pages are built only near the screen, only the video on screen has a player, photos
@@ -24,6 +26,8 @@ struct PhotoView: View {
 	@State private var deleting: Media?
 	@State private var error: String?
 	@State private var heart = false
+	@StateObject private var video = VideoModel()
+	@State private var mapping: Media?
 	private let prefetcher = ImagePrefetcher(destination: .memoryCache)
 
 	init(albumID: String, items: [Media], start: String) {
@@ -65,7 +69,13 @@ struct PhotoView: View {
 		.toolbar(.hidden, for: .navigationBar)
 		.toolbar(.hidden, for: .tabBar)
 		.statusBarHidden(!chrome)
-		.task(id: current) { prefetchAround() }
+		.task(id: current) {
+			prefetchAround()
+			// One player for the screen: the video on screen plays, anything else stops it.
+			if let m = media, m.isVideo, let url = URL(string: m.playURL), !m.playURL.isEmpty { video.load(url) } else { video.stop() }
+		}
+		.onDisappear { video.stop() }
+		.sheet(item: $mapping) { m in ItemMap(media: m).presentationDetents([.medium, .large]) }
 		.sheet(item: $commenting) { m in CommentsSheet(albumID: albumID, media: m).presentationDetents([.medium, .large]) }
 		.sheet(item: $liking) { m in LikesSheet(media: m).presentationDetents([.medium]) }
 		.alert("Legenda", isPresented: Binding(get: { captioning != nil }, set: { if !$0 { captioning = nil } })) {
@@ -142,7 +152,7 @@ struct PhotoView: View {
 			if m.isVideo, active, let url = URL(string: m.playURL), !m.playURL.isEmpty {
 				// Only the video on screen has a player; the poster stays under it until it plays.
 				ProgressiveImage(media: m, full: true, contentMode: .fit, fullPixels: pixels)
-				LoopingVideo(url: url)
+				if video.url == url { PlayerLayer(player: video.player) }
 			} else {
 				ProgressiveImage(media: m, full: true, contentMode: .fit, fullPixels: pixels)
 					// HDR photos keep their brightness on iOS 26 once the server sends them (albums-full.md §3).
@@ -160,7 +170,7 @@ struct PhotoView: View {
 		}
 		.contentShape(Rectangle())
 		.onTapGesture(count: 2) { likeOnly(m) }
-		.onTapGesture { if !m.isVideo { withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() } } }
+		.onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() } }
 	}
 
 	private var top: some View {
@@ -184,6 +194,7 @@ struct PhotoView: View {
 
 	/// Who sent it and the caption at the bottom left; likes, comments, saving on the right, like Reels.
 	private func bottom(_ m: Media) -> some View {
+		VStack(spacing: 14) {
 		HStack(alignment: .bottom, spacing: 12) {
 			HStack(alignment: .top, spacing: 10) {
 				Avatar(person: m.uploader, size: 36)
@@ -199,8 +210,11 @@ struct PhotoView: View {
 				action(m.liked ? "heart.fill" : "heart", "\(m.likeCount)", tint: m.liked ? Color(hex: 0xFF8A9A) : Ink.text,
 					label: m.liked ? "Descurtir, \(m.likeCount) curtidas" : "Curtir, \(m.likeCount) curtidas") { toggleLike(m) }
 				action("bubble.right", "\(m.commentCount)", label: "Comentários, \(m.commentCount)") { commenting = m }
+				if m.lat != nil, m.lng != nil { action("mappin.and.ellipse", nil, label: "Ver no mapa") { mapping = m } }
 				if m.canSave { action("arrow.down.to.line", nil, label: "Salvar original na galeria") { _ = Saver.shared.save([m]) } }
 			}
+		}
+		if m.isVideo && video.url != nil { VideoControls(video: video) }
 		}
 		.padding(.horizontal, 16).padding(.bottom, 24)
 		.background(alignment: .bottom) {
@@ -245,39 +259,164 @@ struct PhotoView: View {
 	}
 }
 
-/// A video that plays by itself and loops, like Reels; a tap pauses and plays. One AVPlayerLayer, no
-/// system controls.
-private struct LoopingVideo: UIViewRepresentable {
-	let url: URL
+/// The one player of the screen: loops like Reels, with sound even when the phone is on silent (the
+/// playback audio category), and publishes where it is for the controls.
+@MainActor
+final class VideoModel: ObservableObject {
+	let player = AVQueuePlayer()
+	@Published private(set) var url: URL?
+	@Published private(set) var playing = false
+	@Published var time: Double = 0
+	@Published private(set) var duration: Double = 0
+	/// While the slider is held, its position wins over the player's.
+	var scrubbing = false
+	private var looper: AVPlayerLooper?
+	private var observer: Any?
+
+	init() {
+		observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { [weak self] t in
+			MainActor.assumeIsolated {
+				guard let self else { return }
+				if !self.scrubbing { self.time = t.seconds }
+				if let d = self.player.currentItem?.duration.seconds, d.isFinite { self.duration = d }
+				self.playing = self.player.rate != 0
+			}
+		}
+	}
+
+	func load(_ url: URL) {
+		guard url != self.url else { return }
+		// Sound like a video app, not like a game: the silent switch doesn't mute it.
+		try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+		try? AVAudioSession.sharedInstance().setActive(true)
+		player.removeAllItems()
+		looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+		self.url = url
+		time = 0
+		duration = 0
+		player.play()
+		playing = true
+	}
+
+	func stop() {
+		player.pause()
+		looper = nil
+		player.removeAllItems()
+		url = nil
+		playing = false
+	}
+
+	func toggle() {
+		if player.rate == 0 { player.play() } else { player.pause() }
+		playing = player.rate != 0
+	}
+
+	func seek(to seconds: Double) {
+		let s = min(max(seconds, 0), max(duration - 0.05, 0))
+		time = s
+		player.seek(to: CMTime(seconds: s, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+	}
+
+	func skip(_ by: Double) { seek(to: time + by) }
+}
+
+/// The video's picture: one AVPlayerLayer, no system controls.
+private struct PlayerLayer: UIViewRepresentable {
+	let player: AVPlayer
 
 	func makeUIView(context: Context) -> PlayerView {
 		let v = PlayerView()
-		let item = AVPlayerItem(url: url)
-		let player = AVQueuePlayer()
-		v.looper = AVPlayerLooper(player: player, templateItem: item)
 		v.layer.player = player
 		v.layer.videoGravity = .resizeAspect
-		player.play()
-		v.addGestureRecognizer(UITapGestureRecognizer(target: v, action: #selector(PlayerView.toggle)))
 		return v
 	}
 
-	func updateUIView(_ v: PlayerView, context: Context) {}
-
-	static func dismantleUIView(_ v: PlayerView, coordinator: ()) {
-		v.layer.player?.pause()
-		v.looper = nil
-		v.layer.player = nil
-	}
+	func updateUIView(_ v: PlayerView, context: Context) { v.layer.player = player }
 
 	final class PlayerView: UIView {
-		var looper: AVPlayerLooper?
 		override static var layerClass: AnyClass { AVPlayerLayer.self }
 		override var layer: AVPlayerLayer { super.layer as! AVPlayerLayer }
+	}
+}
 
-		@objc func toggle() {
-			guard let p = layer.player else { return }
-			if p.rate == 0 { p.play() } else { p.pause() }
+/// Pause and play, back and forward 10 seconds, and a bar to drag to any moment.
+private struct VideoControls: View {
+	@ObservedObject var video: VideoModel
+
+	var body: some View {
+		VStack(spacing: 6) {
+			Slider(value: Binding(get: { video.time }, set: { video.time = $0 }), in: 0...max(video.duration, 0.1)) { editing in
+				video.scrubbing = editing
+				if !editing { video.seek(to: video.time) }
+			}
+			.tint(.white)
+			.accessibilityLabel("Posição do vídeo")
+			HStack {
+				Text(clock(video.time)).monospacedDigit()
+				Spacer()
+				HStack(spacing: 18) {
+					button("gobackward.10", "Voltar 10 segundos") { video.skip(-10) }
+					button(video.playing ? "pause.fill" : "play.fill", video.playing ? "Pausar" : "Tocar") { video.toggle() }
+					button("goforward.10", "Avançar 10 segundos") { video.skip(10) }
+				}
+				Spacer()
+				Text(clock(video.duration)).monospacedDigit()
+			}
+			.font(Type.text(12, .semibold)).foregroundStyle(.white)
+		}
+		.padding(.horizontal, 14).padding(.vertical, 10)
+		.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+	}
+
+	private func button(_ symbol: String, _ label: String, _ run: @escaping () -> Void) -> some View {
+		Button(action: run) {
+			Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44)
+		}
+		.buttonStyle(.plain)
+		.accessibilityLabel(label)
+	}
+
+	private func clock(_ s: Double) -> String {
+		guard s.isFinite, s >= 0 else { return "0:00" }
+		return String(format: "%d:%02d", Int(s) / 60, Int(s) % 60)
+	}
+}
+
+/// Where a photo or video was taken, on the map, with links to open it in Maps or Google Maps.
+private struct ItemMap: View {
+	let media: Media
+	@Environment(\.dismiss) private var dismiss
+
+	private var spot: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: media.lat ?? 0, longitude: media.lng ?? 0) }
+
+	var body: some View {
+		NavigationStack {
+			Map(initialPosition: .region(MKCoordinateRegion(center: spot, latitudinalMeters: 800, longitudinalMeters: 800))) {
+				Annotation("", coordinate: spot, anchor: .bottom) {
+					ProgressiveImage(media: media, full: false)
+						.frame(width: 56, height: 56)
+						.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+						.overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white, lineWidth: 3))
+						.shadow(radius: 4, y: 3)
+				}
+			}
+			.mapStyle(.standard(pointsOfInterest: .including([.restaurant, .park, .museum, .beach, .nationalPark, .theater, .cafe])))
+			.navigationTitle("Onde foi")
+			.navigationBarTitleDisplayMode(.inline)
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } }
+				ToolbarItem(placement: .primaryAction) {
+					Menu {
+						Link(destination: URL(string: "https://maps.apple.com/?ll=\(spot.latitude),\(spot.longitude)&q=\(Labels.moment(media.moment).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")!) {
+							Label("Abrir no Mapas", systemImage: "map")
+						}
+						Link(destination: URL(string: "https://www.google.com/maps/search/?api=1&query=\(spot.latitude),\(spot.longitude)")!) {
+							Label("Abrir no Google Maps", systemImage: "arrow.up.right")
+						}
+					} label: { Image(systemName: "arrow.up.forward.app") }
+					.accessibilityLabel("Abrir em outro app")
+				}
+			}
 		}
 	}
 }
