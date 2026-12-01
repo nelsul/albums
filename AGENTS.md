@@ -70,6 +70,7 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 - Edit `ios/project.yml`, never the generated `.xcodeproj`; run `xcodegen generate` after.
 - Verify with `swift test` in `ios/AlbumsKit`, `xcodebuild build` for `generic/platform=iOS Simulator`, then the app on the iPhone SE (3rd generation) simulator with a screenshot, against the local stack.
 - The same design rules as Android: 375×667 pt first, touch targets ≥ 44 pt, Apple Invites outside albums and the album's own look inside.
+- **No warnings.** A clean build of `AlbumsLite` and `Albums` (Debug for the simulator, Release for `generic/platform=iOS`) and `build-for-testing` show zero warnings outside third-party packages. Fix a warning, don't silence it.
 - Never edit signing, entitlements or the team ID (`ios/Config/Local.xcconfig` is Nelson's).
 
 ## Agent skills

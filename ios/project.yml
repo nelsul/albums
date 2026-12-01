@@ -41,6 +41,9 @@ targets:
         product: Nuke
       - package: Nuke
         product: NukeUI
+      # Linked so Xcode's App Intents metadata step finds it instead of warning on every build
+      # (Shortcuts and Siri come later: albums-full.md §6).
+      - sdk: AppIntents.framework
     info:
       path: AlbumsLite/Info.plist
       properties:
@@ -57,6 +60,9 @@ targets:
         NSPhotoLibraryAddUsageDescription: Para salvar na sua galeria as fotos e vídeos dos álbuns, no original.
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # iPhone only (TARGETED_DEVICE_FAMILY 1), but the validator asks for every orientation on
+        # iPad unless the app requires full screen.
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
@@ -82,6 +88,9 @@ targets:
         product: Nuke
       - package: Nuke
         product: NukeUI
+      # Linked so Xcode's App Intents metadata step finds it instead of warning on every build
+      # (Shortcuts and Siri come later: albums-full.md §6).
+      - sdk: AppIntents.framework
     info:
       path: Albums/Info.plist
       properties:
@@ -99,6 +108,9 @@ targets:
         NSPhotoLibraryAddUsageDescription: Para salvar na sua galeria as fotos e vídeos dos álbuns, no original.
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # iPhone only (TARGETED_DEVICE_FAMILY 1), but the validator asks for every orientation on
+        # iPad unless the app requires full screen.
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
@@ -112,12 +124,16 @@ targets:
   AlbumsLiteTests:
     type: bundle.unit-test
     platform: iOS
+    # Swift Testing needs iOS 17; the tests run on current simulators, the app keeps its iOS 16 floor.
+    deploymentTarget: "17.0"
     sources:
       - path: AlbumsLiteTests
     dependencies:
       - target: AlbumsLite
+      - package: AlbumsKit
       - package: SnapshotTesting
         product: SnapshotTesting
+      - sdk: AppIntents.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.lite.tests

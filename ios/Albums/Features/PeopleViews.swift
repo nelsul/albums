@@ -17,11 +17,14 @@ struct ProfileView: View {
 			Section {
 				HStack {
 					Spacer()
+					// Worked out here, on the main actor: the picker's label closure isn't.
+					let person = repo.me.map { me in Person(id: me.id, name: name.isEmpty ? me.name : name, handle: me.handle, avatarURL: repo.account?.avatarURL ?? me.avatarURL) }
+					let ink = Ink.bg, fill = Ink.text
 					PhotosPicker(selection: $photo, matching: .images) {
 						ZStack(alignment: .bottomTrailing) {
-							if let me = repo.me { Avatar(person: Person(id: me.id, name: name.isEmpty ? me.name : name, handle: me.handle, avatarURL: repo.account?.avatarURL ?? me.avatarURL), size: 110) }
-							Image(systemName: "camera.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.bg)
-								.frame(width: 34, height: 34).background(Ink.text, in: Circle())
+							if let person { Avatar(person: person, size: 110) }
+							Image(systemName: "camera.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(ink)
+								.frame(width: 34, height: 34).background(fill, in: Circle())
 						}
 					}
 					.accessibilityLabel("Trocar foto")
