@@ -44,7 +44,7 @@ import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.AlbumWaiting
 import com.nelsul.albums.core.Member
 import com.nelsul.albums.core.Waiting
-import com.nelsul.albums.lite.Repo
+import com.nelsul.albums.core.Repo
 import com.nelsul.albums.lite.feature.people.PersonRef
 import com.nelsul.albums.lite.feature.people.PersonSheet
 import com.nelsul.albums.lite.ui.AppColors

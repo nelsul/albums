@@ -1,0 +1,5 @@
+<resources>
+	<string name="app_name">Albums</string>
+	<string name="widget_description">A viagem de agora ou a próxima</string>
+	<string name="share_label">Albums</string>
+</resources>

@@ -17,7 +17,7 @@ This is a planning note, not research checked against sources. The API names com
   - push notifications, the upload Live Activity, `BGContinuedProcessingTask`, the share extension (Maps links into the Roteiro), the trip widget, Siri and Shortcuts, and iPad;
   - its own icon.
   Not yet: HDR (§3, the server's media pipeline), passkeys (the account service and an associated-domains entitlement), the privacy manifest, TestFlight, UI tests and an accessibility pass.
-- **Android:** not started.
+- **Android** (`android/full`, Android 16): the same as iOS, with Android's own pieces: MapLibre maps on OpenStreetMap tiles, Media3 for videos, the upload as a Live Update, a home screen widget, shortcuts on the app icon and sharing to the app. Not yet: real-time push (needs Firebase keys), HDR and passkeys.
 
 ## What stays the same
 

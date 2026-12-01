@@ -54,7 +54,7 @@ import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.Comment
 import com.nelsul.albums.core.Person
 import com.nelsul.albums.lite.feature.people.PersonRef
-import com.nelsul.albums.lite.formatAgo
+import com.nelsul.albums.core.formatAgo
 import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Avatar
 import com.nelsul.albums.lite.ui.Icons

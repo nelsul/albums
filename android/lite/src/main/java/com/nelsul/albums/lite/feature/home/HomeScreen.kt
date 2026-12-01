@@ -59,8 +59,8 @@ import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.InvitePreview
 import com.nelsul.albums.core.Trips
 import com.nelsul.albums.core.upload.Uploads
-import com.nelsul.albums.lite.Repo
-import com.nelsul.albums.lite.coverOf
+import com.nelsul.albums.core.Repo
+import com.nelsul.albums.core.coverOf
 import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Avatar
 import com.nelsul.albums.lite.ui.Backdrop

@@ -54,7 +54,7 @@ import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.NewAlbum
 import com.nelsul.albums.core.Trips
-import com.nelsul.albums.lite.Repo
+import com.nelsul.albums.core.Repo
 import com.nelsul.albums.lite.ui.Icons
 import com.nelsul.albums.lite.ui.TactileButton
 import com.nelsul.albums.lite.ui.TripColors

@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.ApiError
-import com.nelsul.albums.lite.Repo
+import com.nelsul.albums.core.Repo
 import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Avatar
 import com.nelsul.albums.lite.ui.GlassIconButton

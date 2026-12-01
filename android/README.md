@@ -1,13 +1,12 @@
 # Android
 
-One Gradle project, two modules:
+One Gradle project, three modules:
 
 | Module | What |
 |---|---|
-| `:core` | Shared by both apps: the API client (`Api`, `Accounts`), the session in the Android Keystore (`TokenStore`), the models of `api/API.md`, trip dates (`Trips`) and the uploader (`upload/`: WorkManager, multipart straight to the bucket, the original file with its GPS) |
+| `:core` | Shared by both apps: the API client (`Api`, `Accounts`, the Roteiro in `Roteiro.kt`), the session in the Android Keystore (`TokenStore`), the models of `api/API.md`, trip dates (`Trips`), the uploader (`upload/`: WorkManager, multipart straight to the bucket, the original file with its GPS), and the app layer both apps use (`Repo`, `Saver`, like iOS's `Shared/`) |
 | `:lite` | **Albums Lite**, Android 11+ (minSdk 30), designed for 4.7" 720p phones (360×640 dp). Jetpack Compose, Navigation Compose, Coil 3 |
-
-Albums (Android 16+) will be a third module on top of `:core`.
+| `:full` | **Albums**, Android 16+ (minSdk 36), `com.nelsul.albums`: the full app, 1:1 with the iOS full app. Its own screens; adds Media3 (videos in the app) and MapLibre (maps) |
 
 ## The look
 
@@ -21,8 +20,9 @@ Albums (Android 16+) will be a third module on top of `:core`.
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 cp local.properties.example local.properties   # then set sdk.dir
-./gradlew :core:testDebugUnitTest :lite:assembleDebug   # what CI runs
+./gradlew :core:testDebugUnitTest :lite:assembleDebug :full:assembleDebug   # what CI runs
 ./gradlew :lite:assembleRelease                         # minified, ~3.5 MB, points to production
+./gradlew :full:assembleRelease                         # the full app, arm64 and x86_64 only
 ```
 
 Release builds are signed with the real key when `android/keystore.properties` exists (git-ignored, only on Nelson's Mac: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`), else with this machine's debug key. A debug-key build installs fine for testing, but a phone has to uninstall it before installing one signed with the real key.
@@ -46,6 +46,7 @@ Debug builds allow plain HTTP to 127.0.0.1 only (`src/debug`). Log in with a tes
 
 ```bash
 adb shell am start -n com.nelsul.albums.lite.debug/com.nelsul.albums.lite.MainActivity --es devToken tok-ana
+adb shell am start -n com.nelsul.albums.debug/com.nelsul.albums.full.MainActivity --es devToken tok-ana   # the full app
 ```
 
 To see the app as on a 4.7" phone: `adb shell wm size 720x1280 && adb shell wm density 320` (`wm size reset` / `wm density reset` to undo).
@@ -67,3 +68,21 @@ To see the app as on a 4.7" phone: `adb shell wm size 720x1280 && adb shell wm d
 - **Album covers:** the owner picks one of the album's photos ("Usar como capa", or "Escolher uma foto do álbum"), sends a separate photo (the same framer at 4:3, up to 1600 px), or goes back to automatic (the newest photo). `coverOf` shows the chosen cover, else the newest photo.
 - Uploads survive the app being closed: the queue is saved in `files/uploads.json` and each file is one unique WorkManager job.
 - The session and the queue are excluded from backups (`data_extraction_rules.xml`).
+
+## The full app (`:full`)
+
+The same API and `:core`, its own screens (`full/src/main/java/com/nelsul/albums/full`), mirroring `ios/Albums/`:
+
+- **Look:** Inter and Bricolage Grotesque (`res/font`, SIL OFL, `full/licenses/`); the app outside albums is Apple Invites with the featured cover blurred live behind the home screen; inside an album, the kind's palette (`ui/Theme.kt` `paletteOf`): trips in blue, weddings in paper and gold with a serif title, birthdays with confetti, days out in green, nights out in neon with a glowing title.
+- **Tabs:** Álbuns, Atividade and Amigos in a floating glass bar (`AlbumsApp.kt`).
+- **The album** (`feature/album`): the cover with parallax, the trip's days as tickets with their dates (HOJE 01/12), and the gallery at 1, 3, 5, 7, 9, 11, 13 or 15 per row: pinch, or the grid button (`Gallery.kt`; the level is remembered). Each tile decodes at its own size. The menu: select to save, uploads, people, invite, and for the owner edit (title, place, dates, a new invite code), the cover from a photo, a new photo or automatic. Trips also have **Roteiro** and **Mapa** in a bar at the bottom.
+- **Photos and videos** (`PhotoScreen.kt`): full screen like Reels (swipe up), grown out of their tile with a shared-element transition. Videos play in the app (Media3) with sound and controls. "Ver no mapa" for items with GPS.
+- **Maps** (`feature/map/Maps.kt`): MapLibre with OpenFreeMap's tiles from OpenStreetMap (free, no key). The album's photos as round pins that group when close; the Roteiro's day with the stay, numbered stops with their pictures and the way between them dotted.
+- **Roteiro** (`feature/roteiro`): one day at a time, "Fomos!", reordering, places found in OpenStreetMap or from a Google Maps link on the clipboard, the place's pictures and the album's photos taken there, "Como chegar" in Google Maps, and where we sleep (stays, nights, who's in each). Only the owner changes it.
+- **System** (`system/`):
+  - uploads show as an Android 16 **Live Update** (`LiveUpload.kt`: a promoted ongoing notification with ProgressStyle, on the lock screen and as a status bar chip), the Android side of the iOS Live Activity;
+  - the **trip widget** (`TripWidget.kt`): "Dia 3 de 8", or "Faltam 12 dias", over the cover;
+  - **shortcuts** on the app icon (`Shortcuts.kt`): the newest albums and "Enviar fotos" to the trip happening now;
+  - **sharing to Albums** (`ShareActivity.kt`): photos and videos from any app go to the album picked (copied into the app first, since the share only lends them); a Google Maps link becomes a place in a trip's Roteiro;
+  - a tap on a notification opens its photo, or its album.
+- **Notifications** are still the 15-minute background check of `:core` (`NotificationCheck`): real-time push needs Firebase (FCM) keys from Nelson's Firebase project, and the API pushes only to iOS for now.

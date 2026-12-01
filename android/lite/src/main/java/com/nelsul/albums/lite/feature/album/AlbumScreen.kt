@@ -80,7 +80,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import com.nelsul.albums.core.upload.LocalThumbs
 import androidx.compose.ui.graphics.asImageBitmap
 import com.nelsul.albums.lite.ui.ProgressiveImage
-import com.nelsul.albums.lite.Repo
+import com.nelsul.albums.core.Repo
 import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Cover
 import com.nelsul.albums.lite.ui.Glass
@@ -226,7 +226,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			horizontalArrangement = Arrangement.spacedBy(6.dp),
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
-			item(span = { GridItemSpan(maxLineSpan) }) { Hero(album, com.nelsul.albums.lite.coverOf(album, covers), p, onBack, onInvite = { share(ctx, album) }, onPeople = onPeople,
+			item(span = { GridItemSpan(maxLineSpan) }) { Hero(album, com.nelsul.albums.core.coverOf(album, covers), p, onBack, onInvite = { share(ctx, album) }, onPeople = onPeople,
 				onCover = if (album.isOwner) ({ coverSheet = true }) else null, coverBusy = coverBusy) }
 			if (days.size > 1) item(span = { GridItemSpan(maxLineSpan) }) { DayTickets(days.size, selected, p) { selected = it } }
 			item(span = { GridItemSpan(maxLineSpan) }) {
@@ -293,7 +293,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 				{
 					if (chosen.isNotEmpty()) {
 						val picked = items.filter { it.id in chosen }
-						android.widget.Toast.makeText(ctx, com.nelsul.albums.lite.Saver.message(com.nelsul.albums.lite.Saver.save(ctx, picked), picked.size), android.widget.Toast.LENGTH_LONG).show()
+						android.widget.Toast.makeText(ctx, com.nelsul.albums.core.Saver.message(com.nelsul.albums.core.Saver.save(ctx, picked), picked.size), android.widget.Toast.LENGTH_LONG).show()
 						selecting = false; chosen = emptySet()
 					}
 				},

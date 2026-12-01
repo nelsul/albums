@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nelsul.albums.core.upload.UploadJob
 import com.nelsul.albums.core.upload.Uploads
-import com.nelsul.albums.lite.Repo
+import com.nelsul.albums.core.Repo
 import com.nelsul.albums.lite.ui.Icons
 import com.nelsul.albums.lite.ui.StickerColor
 import com.nelsul.albums.lite.ui.Stickers

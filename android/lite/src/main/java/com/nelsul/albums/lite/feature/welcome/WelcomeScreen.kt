@@ -56,7 +56,7 @@ import com.nelsul.albums.core.Accounts
 import com.nelsul.albums.core.AlbumKind
 import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.ApiError
-import com.nelsul.albums.lite.Repo
+import com.nelsul.albums.core.Repo
 import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Glass
 import com.nelsul.albums.lite.ui.GlassIconButton

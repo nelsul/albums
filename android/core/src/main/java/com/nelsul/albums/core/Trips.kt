@@ -47,3 +47,8 @@ object Trips {
 	// Java writes "fev." for short months in pt-BR; the design uses "fev".
 	private fun String.clean() = replace(".", "")
 }
+
+/** "11/11": how the apps name a trip's days. */
+val LocalDate.short: String get() = "%02d/%02d".format(dayOfMonth, monthValue)
+/** "SEX": the weekday, short, in Portuguese. */
+val LocalDate.weekdayShort: String get() = listOf("SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM")[dayOfWeek.value - 1]
