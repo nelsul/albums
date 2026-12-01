@@ -80,9 +80,10 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 			c.headerKey = headerKey
 			c.headerLevel = level
 			c.headerView = AnyView(header())
-			c.headerHeight = nil
+			// Not reconfigureItems: the photos may have changed in the same update, before the grid
+			// reloads them (UIKit would find the wrong count and abort).
 			if let cell = cv.cellForItem(at: IndexPath(item: 0, section: 0)) as? HeaderCell { cell.show(c.headerView, onHeight: c.measured) }
-			cv.collectionViewLayout.invalidateLayout()
+			c.headerChanged()
 		} else if c.headerLevel != level {
 			// Only the size menu's tick: hosted again, not measured (the header is as tall as it was).
 			c.headerLevel = level
@@ -310,6 +311,8 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 	private var placing: GalleryLevel?
 	/// The header's height changed during a level change: the layout catches up when it lands.
 	private var needsRelayout = false
+	/// What the header shows changed during a level change: it's measured when the change lands.
+	private var remeasure = false
 
 	override init() {
 		super.init()
@@ -323,7 +326,10 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 	deinit { network.cancel() }
 
 	private func networkChanged(cheap: Bool) {
+		let was = self.cheap
 		self.cheap = cheap
+		// Back on Wi-Fi: what's on screen now.
+		if cheap, !was { warm() }
 		guard !cheap, !warming.isEmpty else { return }
 		// On cellular now: what was being fetched ahead stops (a tile's own download goes on).
 		warmer.stopPrefetching()
@@ -386,11 +392,20 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 
 	// MARK: Layout
 
+	/// What the header shows changed: it's measured again, now or (under a level change, where everything
+	/// would shift) once the change lands.
+	func headerChanged() {
+		guard idle else { remeasure = true; return }
+		headerHeight = nil
+		collectionView?.collectionViewLayout.invalidateLayout()
+	}
+
 	/// The header's real height, reported once it's drawn: fixes the first guess.
 	func measured(_ height: CGFloat) {
 		let h = height.rounded(.up)
-		guard abs((headerHeight ?? 0) - h) > 0.5, collectionView != nil, idle else { return }
+		guard abs((headerHeight ?? 0) - h) > 0.5, collectionView != nil else { return }
 		headerHeight = h
+		guard idle else { needsRelayout = true; return }
 		DispatchQueue.main.async { [weak self] in
 			guard let self, let cv = self.collectionView else { return }
 			// Not under a level change that began meanwhile (everything would shift): when it lands.
@@ -551,7 +566,8 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 			guard var s = step else { return }
 			var t = progress(g.scale, s)
 			// Past the next level in one gesture: it stays and the one after begins, around the same photo.
-			while t >= 1, let next = neighbor(of: s.to, closer: s.ratio > 1) {
+			// One level per touch event: a snapshot of a grid switched in this same event would be blank.
+			if t >= 1, let next = neighbor(of: s.to, closer: s.ratio > 1) {
 				let base = s.base * s.ratio
 				pass(s)
 				begin(to: next, at: point, base: base, anchor: s.anchor)
@@ -628,9 +644,10 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		if motion == .still {
 			layout.landing = GridLayout.kept(offset.y, height: cv.bounds.height)
 		} else if let anchor, let old {
-			// Where the photo lands: as far from the fingers as it was, times the zoom.
-			let at = point.y + ratio * (old.y - point.y)
+			// Where the photo lands: as far from the fingers as it was, times the zoom (the layers' zoom:
+			// less from the menu), and on screen (a long pinch could carry it ever further).
 			let height = cv.bounds.height, clear = cv.safeAreaInsets.top + 56
+			let at = min(max(point.y + zoom * (old.y - point.y), 0), height)
 			layout.landing = { GridLayout.landing($0, anchor: anchor, at: at, height: height, clear: clear) }
 		}
 		configured = []
@@ -725,6 +742,11 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		let landed = complete ? s.to : s.from
 		let menuPicked = asked.map { $0 != wanted } ?? false
 		asked = nil
+		if remeasure {
+			remeasure = false
+			headerHeight = nil
+			needsRelayout = true
+		}
 		if needsRelayout {
 			needsRelayout = false
 			cv.collectionViewLayout.invalidateLayout()
@@ -733,7 +755,11 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 			move(to: wanted, animated: true)
 			return
 		}
-		if landed != wanted { setLevel(landed) }
+		if landed != wanted {
+			// The binding learns it on the next update: a pinch beginning before that starts from here.
+			wanted = landed
+			setLevel(landed)
+		}
 		warm()
 	}
 
