@@ -131,6 +131,14 @@ object Uploads {
 		if (job.mediaId != null && job.state != UploadJob.State.Done) UploadWorker.cancelOnServer(job.mediaId)
 	}
 
+	/** The album was deleted: stop and forget its uploads (the server already dropped them). */
+	fun dropAlbum(albumId: String) {
+		val gone = _jobs.value.filter { it.albumId == albumId }
+		if (gone.isEmpty()) return
+		gone.forEach { work.cancelUniqueWork(it.id); setSent(it.id, null) }
+		synchronized(this) { _jobs.update { it.filterNot { j -> j.albumId == albumId } }; save() }
+	}
+
 	fun clearFinished() = synchronized(this) { _jobs.update { it.filterNot { j -> j.state == UploadJob.State.Done } }; save() }
 
 	/** One unique work per file; WorkManager keeps it across restarts and retries when the network returns. */

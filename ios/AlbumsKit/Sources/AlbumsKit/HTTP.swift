@@ -97,6 +97,8 @@ public enum API {
 	public static func albums() async throws -> [Album] { try await get("/api/albums") }
 	public static func album(_ id: String) async throws -> Album { try await get("/api/albums/\(id)") }
 	public static func createAlbum(_ a: NewAlbum) async throws -> Album { try await send("POST", "/api/albums", a) }
+	/// Owner only: the album, its photos and videos, gone for everyone.
+	public static func deleteAlbum(_ id: String) async throws { try await call("DELETE", "/api/albums/\(id)") }
 	public static func members(_ albumID: String) async throws -> [Member] { try await get("/api/albums/\(albumID)/members") }
 	/// The owner removes someone, or I leave (my own id).
 	public static func removeMember(_ albumID: String, _ userID: String) async throws { try await call("DELETE", "/api/albums/\(albumID)/members/\(userID)") }
