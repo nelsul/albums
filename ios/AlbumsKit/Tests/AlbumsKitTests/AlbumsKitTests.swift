@@ -73,6 +73,14 @@ import Testing
 		#expect(m.isPending && m.gridURL == "https://p" && m.fullURL == "https://p" && m.playURL == "")
 	}
 
+	@Test func neverTheOriginal() throws {
+		// Ready but not optimized (processing failed): the thumbnail, not the HEIC or MOV original.
+		let photo = try JSONDecoder().decode(Media.self, from: Data(#"{"id":"m","album_id":"a","kind":"photo","uploader":{"id":"u"},"status":"ready","processing":"failed","thumb_url":"https://t","url":"https://o"}"#.utf8))
+		#expect(photo.fullURL == "https://t" && photo.canSave)
+		let video = try JSONDecoder().decode(Media.self, from: Data(#"{"id":"v","album_id":"a","kind":"video","uploader":{"id":"u"},"status":"ready","processing":"pending","url":"https://o"}"#.utf8))
+		#expect(video.playURL == "")
+	}
+
 	@Test func albumKinds() throws {
 		let a = try JSONDecoder().decode(Album.self, from: Data(#"{"id":"a","kind":"night_out","title":"Sexta","role":"owner"}"#.utf8))
 		#expect(a.albumKind == .nightOut && a.isOwner && a.memberCount == 1)
