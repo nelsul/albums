@@ -84,6 +84,8 @@ object Api {
 	suspend fun albums(): List<Album> = get("/api/albums")
 	suspend fun album(id: String): Album = get("/api/albums/$id")
 	suspend fun createAlbum(a: NewAlbum): Album = post("/api/albums", a)
+	/** Owner only: the album, its photos and videos, gone for everyone. */
+	suspend fun deleteAlbum(id: String) = delete("/api/albums/$id")
 	suspend fun members(albumId: String): List<Member> = get("/api/albums/$albumId/members")
 	/** The owner removes someone, or I leave (my own id). */
 	suspend fun removeMember(albumId: String, userId: String) = delete("/api/albums/$albumId/members/$userId")

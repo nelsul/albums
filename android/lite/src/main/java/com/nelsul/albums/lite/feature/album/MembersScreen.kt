@@ -56,11 +56,12 @@ import com.nelsul.albums.lite.ui.Stickers
 import com.nelsul.albums.lite.ui.TactileButton
 import com.nelsul.albums.lite.ui.TripColors
 import com.nelsul.albums.lite.ui.Type
+import com.nelsul.albums.core.upload.Uploads
 import kotlinx.coroutines.launch
 
 /**
  * Who's in the album, in the album's own look. The owner approves who asks to join (with the code),
- * invites friends and removes people; anyone else can leave. Anyone can share the code.
+ * invites friends, removes people and can delete the album; anyone else can leave. Anyone can share the code.
  */
 @Composable
 fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onProfile: () -> Unit, onExpired: () -> Unit) {
@@ -71,6 +72,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 	var error by remember { mutableStateOf<String?>(null) }
 	var removing by remember { mutableStateOf<Member?>(null) }
 	var leaving by remember { mutableStateOf(false) }
+	var deleting by remember { mutableStateOf(false) }
 	var open by remember { mutableStateOf<PersonRef?>(null) }
 	var waiting by remember { mutableStateOf(AlbumWaiting()) }
 	var inviting by remember { mutableStateOf(false) }
@@ -169,6 +171,10 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 						"Quem entrar com o código espera ${members?.firstOrNull { it.role == "owner" }?.name?.ifEmpty { null } ?: "o dono"} aprovar.",
 						style = Type.small, color = p.muted, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp),
 					)
+					if (a.isOwner) Text(
+						"Excluir álbum", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = AppColors.error,
+						modifier = Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable(role = Role.Button) { deleting = true }.padding(horizontal = 16.dp, vertical = 13.dp),
+					)
 					if (!a.isOwner) {
 						Spacer(Modifier.height(4.dp))
 						Text(
@@ -218,6 +224,20 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 			}) { Text("Sair", color = AppColors.error) }
 		},
 		dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancelar") } },
+	)
+	if (deleting) AlertDialog(
+		onDismissRequest = { deleting = false },
+		title = { Text("Excluir ${album?.title ?: "este álbum"}?") },
+		text = { Text("Todas as fotos e vídeos, curtidas e comentários são apagados para todo mundo que está no álbum. Não dá para desfazer.") },
+		confirmButton = {
+			TextButton(onClick = {
+				deleting = false
+				scope.launch {
+					try { Api.deleteAlbum(albumId); Uploads.dropAlbum(albumId); Repo.dropAlbum(albumId); onLeft() } catch (e: ApiError) { failed(e) }
+				}
+			}) { Text("Excluir", color = AppColors.error) }
+		},
+		dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancelar") } },
 	)
 }
 

@@ -2,7 +2,7 @@ import AlbumsKit
 import SwiftUI
 
 /// Who's in the album, in the album's own look. The owner approves who asks to join (with the code),
-/// invites friends and removes people; anyone else can leave. Anyone can share the code. As Android.
+/// invites friends, removes people and can delete the album; anyone else can leave. Anyone can share the code. As Android.
 struct MembersView: View {
 	@EnvironmentObject private var repo: Repo
 	@Environment(\.dismiss) private var dismiss
@@ -11,6 +11,7 @@ struct MembersView: View {
 	@State private var error: String?
 	@State private var removing: Member?
 	@State private var leaving = false
+	@State private var deleting = false
 	@State private var open: Person?
 	@State private var waiting = AlbumWaiting()
 	@State private var inviting = false
@@ -71,7 +72,9 @@ struct MembersView: View {
 						let owner = members?.first { $0.role == "owner" }?.name ?? ""
 						Text("Quem entrar com o código espera \(owner.isEmpty ? "o dono" : owner) aprovar.").font(Type.small).foregroundStyle(p.muted)
 					}
-					if !album.isOwner {
+					if album.isOwner {
+						Button("Excluir álbum") { deleting = true }.font(.app(size: 13, weight: .heavy)).foregroundStyle(AppColors.error).touchTarget()
+					} else {
 						Button("Sair do álbum") { leaving = true }.font(.app(size: 13, weight: .heavy)).foregroundStyle(AppColors.error).touchTarget()
 					}
 				}
@@ -100,6 +103,11 @@ struct MembersView: View {
 			Button("Sair", role: .destructive, action: leave)
 		} message: {
 			Text("Você deixa de ver as fotos. As que enviou continuam no álbum. Para voltar, quem criou o álbum precisa aprovar.")
+		}
+		.confirmationDialog("Excluir \(album?.title ?? "este álbum")?", isPresented: $deleting, titleVisibility: .visible) {
+			Button("Excluir", role: .destructive, action: deleteAlbum)
+		} message: {
+			Text("Todas as fotos e vídeos, curtidas e comentários são apagados para todo mundo que está no álbum. Não dá para desfazer.")
 		}
 	}
 
@@ -193,6 +201,17 @@ struct MembersView: View {
 		.foregroundStyle(p.accentInk).frame(maxWidth: .infinity, minHeight: 52)
 		.background(p.accent, in: Capsule())
 		.background(p.accentEdge, in: Capsule().offset(y: 4))
+	}
+
+	private func deleteAlbum() {
+		Task {
+			do {
+				try await API.deleteAlbum(albumID)
+				Uploader.shared.dropAlbum(albumID)
+				repo.dropAlbum(albumID)
+				repo.path = []
+			} catch { self.error = repo.handle(error) }
+		}
 	}
 
 	private func leave() {

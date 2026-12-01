@@ -192,6 +192,20 @@ final class Uploader: ObservableObject {
 		pump()
 	}
 
+	/// The album was deleted: stop and forget its uploads (the server already dropped them).
+	func dropAlbum(_ albumID: String) {
+		let gone = jobs.filter { $0.albumID == albumID }
+		guard !gone.isEmpty else { return }
+		let ids = Set(gone.map(\.id.uuidString))
+		jobs.removeAll { $0.albumID == albumID }
+		for job in gone { inflight[job.id] = nil; try? FileManager.default.removeItem(at: folder(job)) }
+		save()
+		session.getAllTasks { tasks in
+			for t in tasks where ids.contains(where: { t.taskDescription?.hasPrefix($0) == true }) { t.cancel() }
+		}
+		pump()
+	}
+
 	func clearFinished() {
 		for job in jobs where job.state == .done { try? FileManager.default.removeItem(at: folder(job)) }
 		jobs.removeAll { $0.state == .done }
