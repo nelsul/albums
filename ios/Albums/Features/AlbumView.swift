@@ -30,9 +30,12 @@ struct AlbumView: View {
 	private var end: Day? { Day(album?.endsOn ?? album?.startsOn) }
 	private var isTrip: Bool { kind == .trip && start != nil }
 	private var all: [Media] { repo.feeds[albumID] ?? [] }
+	/// The album split by trip day once per feed, so switching days is a lookup, not a pass over every
+	/// photo's date.
+	@State private var byDay = DayIndex()
 	private var shown: [Media] {
 		guard let day else { return all }
-		return all.filter { Trips.dayNumber(start, end, moment: $0.moment) == day }
+		return byDay.items(all, start: start, end: end)[day] ?? []
 	}
 	private var sending: (done: Int, total: Int)? {
 		let jobs = uploader.jobs.filter { $0.albumID == albumID }
@@ -120,9 +123,9 @@ struct AlbumView: View {
 			ScrollView(.horizontal, showsIndicators: false) {
 				HStack(spacing: 10) {
 					ticket(top: "TUDO", big: "\(all.count)", on: day == nil, future: false) { day = nil }.id(0)
-					ForEach(Array(days.enumerated()), id: \.offset) { i, _ in
+					ForEach(Array(days.enumerated()), id: \.offset) { i, d in
 						let n = i + 1
-						ticket(top: n == today ? "HOJE" : "DIA", big: "\(n)", on: day == n, future: today.map { n > $0 } ?? false) { day = n }.id(n)
+						ticket(top: n == today ? "HOJE" : d.weekdayShort, big: d.short, on: day == n, future: today.map { n > $0 } ?? false) { day = n }.id(n)
 					}
 				}
 				.padding(.horizontal, 20).padding(.bottom, 6)
@@ -138,10 +141,10 @@ struct AlbumView: View {
 		return Button { withAnimation(.snappy) { action() } } label: {
 			VStack(spacing: 3) {
 				Text(top).font(Type.text(10, .heavy)).tracking(1.2).opacity(0.8)
-				Text(big).font(Type.text(22, .heavy)).monospacedDigit()
+				Text(big).font(Type.text(big.count > 3 ? 17 : 22, .heavy)).monospacedDigit()
 			}
 			.foregroundStyle(on ? p.pickInk : (future ? p.text.opacity(0.5) : p.text))
-			.frame(width: 64, height: 64)
+			.frame(width: 68, height: 64)
 			.background { if on { shape.fill(p.pick) } else { shape.fill(.white.opacity(future ? 0.04 : 0.09)) } }
 			.background { if on { shape.fill(p.pickEdge).offset(y: 4) } }
 			.overlay { if !on { shape.strokeBorder(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: future ? [4, 3] : [])) } }
@@ -174,7 +177,8 @@ struct AlbumView: View {
 		let f = DateFormatter()
 		f.locale = Locale(identifier: "pt_BR")
 		f.dateFormat = "EEE, d MMM"
-		return "Dia \(day) · \(f.string(from: date).replacingOccurrences(of: ".", with: ""))"
+		let label = f.string(from: date).replacingOccurrences(of: ".", with: "")
+		return label.prefix(1).uppercased() + label.dropFirst()
 	}
 
 	private var backButton: some View {
@@ -257,5 +261,20 @@ private struct ParallaxCover: View {
 		Cover(kind: kind, url: url, pixelSize: 1600)
 			.scaleEffect(y < 0 ? 1 - y / 400 : 1, anchor: .bottom)
 			.offset(y: y > 0 ? y * 0.5 : 0)
+	}
+}
+
+/// An album's photos grouped by trip day, kept until the feed changes.
+final class DayIndex {
+	private var key = ""
+	private var groups: [Int: [Media]] = [:]
+
+	func items(_ all: [Media], start: Day?, end: Day?) -> [Int: [Media]] {
+		let k = "\(all.count)|\(all.first?.id ?? "")|\(all.last?.id ?? "")|\(start?.iso ?? "")|\(end?.iso ?? "")|\(all.reduce(0) { $0 &+ $1.likeCount &+ $1.commentCount })"
+		if k != key {
+			key = k
+			groups = Dictionary(grouping: all) { Trips.dayNumber(start, end, moment: $0.moment) ?? 0 }
+		}
+		return groups
 	}
 }

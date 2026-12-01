@@ -46,9 +46,33 @@ public enum Moments {
 			let frac = s[s.index(after: dot)..<end]
 			if frac.count > 3 { s.replaceSubrange(s.index(after: dot)..<end, with: frac.prefix(3)) }
 		}
+		// Two shared formatters: making one per call costs more than the parse itself, and the apps parse
+		// every photo's moment when they group an album by day.
+		return (s.contains(".") ? fractional : whole).date(from: s)
+	}
+
+	nonisolated(unsafe) private static let whole: ISO8601DateFormatter = {
 		let f = ISO8601DateFormatter()
-		f.formatOptions = s.contains(".") ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
-		return f.date(from: s)
+		f.formatOptions = [.withInternetDateTime]
+		return f
+	}()
+
+	nonisolated(unsafe) private static let fractional: ISO8601DateFormatter = {
+		let f = ISO8601DateFormatter()
+		f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+		return f
+	}()
+}
+
+extension Day {
+	/// "11/11": the day and month, how the apps name a trip's days.
+	public var short: String { String(format: "%02d/%02d", day, month) }
+	/// "SEX": the weekday, short, in Portuguese.
+	public var weekdayShort: String {
+		var cal = Calendar(identifier: .gregorian)
+		cal.timeZone = TimeZone(identifier: "UTC")!
+		let w = cal.component(.weekday, from: date)
+		return ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"][w - 1]
 	}
 }
 

@@ -302,6 +302,8 @@ func (a *App) routes() http.Handler {
 			r.Delete("/albums/{id}/roteiro/places/{placeId}", a.handleDeletePlace)
 			r.Post("/albums/{id}/roteiro/places/{placeId}/photos", a.handleAddPlacePhoto)
 			r.Delete("/albums/{id}/roteiro/places/{placeId}/photos/{mediaId}", a.handleRemovePlacePhoto)
+			r.Post("/albums/{id}/roteiro/places/{placeId}/images", a.handleAddPlaceImage)
+			r.Delete("/albums/{id}/roteiro/places/{placeId}/images/{imageId}", a.handleDeletePlaceImage)
 			r.Put("/albums/{id}/roteiro/days/{day}", a.handlePutDay)
 			r.Post("/albums/{id}/roteiro/stops/{stopId}/visited", a.handleVisited)
 			r.Post("/albums/{id}/roteiro/stays", a.handleAddStay)

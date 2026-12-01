@@ -1,5 +1,6 @@
 import AlbumsKit
 import MapKit
+import PhotosUI
 import SwiftUI
 
 /// One place of the trip: what it is, links to Google Maps (photos, hours and reviews live there, for
@@ -17,6 +18,9 @@ struct PlaceView: View {
 	@State private var editingNote = false
 	@State private var note = ""
 	@State private var error: String?
+	@State private var picked: [PhotosPickerItem] = []
+	@State private var uploading = 0
+	@State private var removing: PlaceImage?
 
 	private var place: TripPlace? { roteiro.place(placeID) }
 	private var photos: [Media] {
@@ -28,8 +32,7 @@ struct PlaceView: View {
 		ScrollView {
 			if let place {
 				VStack(alignment: .leading, spacing: 14) {
-					Cover(kind: .trip, url: photos.first?.coverURL, pixelSize: 1200)
-						.frame(height: 240).clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+					header(place)
 					Sticker(text: place.categoryLabel, fill: Ink.peach, edge: Ink.peachEdge, ink: Ink.peachInk)
 					Text(place.name).font(Type.display(34)).foregroundStyle(Ink.text)
 					if !place.address.isEmpty { Text(place.address).font(Type.text(15)).foregroundStyle(Ink.muted) }
@@ -52,6 +55,20 @@ struct PlaceView: View {
 						.buttonStyle(.plain).disabled(!isOwner)
 					}
 					if let error { Text(error).font(Type.label).foregroundStyle(Ink.error) }
+					if isOwner {
+						// Worked out here, on the main actor: the picker's label closure isn't.
+						let title = uploading > 0 ? "Enviando \(uploading)…" : "Adicionar imagens do lugar"
+						let font = Type.text(15, .bold), ink = Ink.text
+						PhotosPicker(selection: $picked, maxSelectionCount: 12, matching: .images) {
+							Label(title, systemImage: "photo.badge.plus")
+								.font(font).foregroundStyle(ink)
+								.frame(maxWidth: .infinity, minHeight: 48)
+								.glassEffect(.regular.interactive(), in: Capsule())
+						}
+						.disabled(uploading > 0)
+						Text("Imagens para ver o lugar antes de ir, como as que você salvou da internet. Ficam só no roteiro, fora da galeria do álbum.")
+							.font(Type.small).foregroundStyle(Ink.muted)
+					}
 					HStack {
 						Text("Fotos do lugar").font(Type.heading)
 						Spacer()
@@ -85,6 +102,10 @@ struct PlaceView: View {
 				}
 			}
 		}
+		.onChange(of: picked) { _, items in if !items.isEmpty { upload(items); picked = [] } }
+		.confirmationDialog("Apagar esta imagem?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+			Button("Apagar", role: .destructive) { if let img = removing { removeImage(img) } }
+		}
 		.sheet(isPresented: $choosing) { AlbumPhotoChooser(albumID: albumID, already: Set(place?.photos ?? [])) { add($0) } }
 		.alert("Anotação", isPresented: $editingNote) {
 			TextField("Ex.: levar protetor", text: $note)
@@ -95,6 +116,64 @@ struct PlaceView: View {
 			PhotoView(albumID: albumID, items: photos, start: m.id).navigationTransition(.zoom(sourceID: m.id, in: zoom))
 		}
 		.task { if repo.feeds[albumID] == nil { try? await repo.loadFeed(albumID) } }
+	}
+
+	/// The owner's pictures of the place as a swipeable strip, else the album's first photo taken there.
+	@ViewBuilder private func header(_ place: TripPlace) -> some View {
+		if place.images.isEmpty {
+			Cover(kind: .trip, url: photos.first?.coverURL, pixelSize: 1200)
+				.frame(height: 240).clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+		} else {
+			TabView {
+				ForEach(place.images) { img in
+					Cover(kind: .trip, url: img.url, pixelSize: 1200)
+						.overlay(alignment: .topTrailing) {
+							if isOwner {
+								Button { removing = img } label: {
+									Image(systemName: "trash").font(.system(size: 15, weight: .bold)).foregroundStyle(.white).frame(width: 44, height: 44)
+								}
+								.glassEffect(.regular.interactive(), in: Circle())
+								.padding(10)
+								.accessibilityLabel("Apagar imagem")
+							}
+						}
+				}
+			}
+			.tabViewStyle(.page(indexDisplayMode: place.images.count > 1 ? .always : .never))
+			.frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+		}
+	}
+
+	/// Each picked picture, shrunk to 1600 px JPEG, is sent one at a time.
+	private func upload(_ items: [PhotosPickerItem]) {
+		uploading = items.count
+		Task {
+			defer { uploading = 0 }
+			for item in items {
+				do {
+					guard let data = try await item.loadTransferable(type: Data.self), let jpeg = Self.jpeg(data, max: 1600) else { error = "Não deu para ler uma das imagens."; continue }
+					let p = try await API.addPlaceImage(albumID, placeID, jpeg: jpeg)
+					if let i = roteiro.places.firstIndex(where: { $0.id == p.id }) { roteiro.places[i] = p }
+				} catch { self.error = repo.handle(error) }
+				uploading -= 1
+			}
+		}
+	}
+
+	private func removeImage(_ img: PlaceImage) {
+		Task {
+			do {
+				try await API.deletePlaceImage(albumID, placeID, imageID: img.id)
+				if let i = roteiro.places.firstIndex(where: { $0.id == placeID }) { roteiro.places[i].images.removeAll { $0.id == img.id } }
+			} catch { self.error = repo.handle(error) }
+		}
+	}
+
+	nonisolated static func jpeg(_ data: Data, max: CGFloat) -> Data? {
+		guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+			  let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: max] as CFDictionary)
+		else { return nil }
+		return UIImage(cgImage: img).jpegData(compressionQuality: 0.82)
 	}
 
 	private func googleURL(_ p: TripPlace) -> URL {
