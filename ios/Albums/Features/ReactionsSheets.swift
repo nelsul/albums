@@ -11,11 +11,16 @@ struct CommentsSheet: View {
 	@State private var draft = ""
 	@State private var sending = false
 	@State private var error: String?
+	@State private var deleting: Comment?
 	@FocusState private var typing: Bool
+	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
 		NavigationStack {
 			List {
+				if comments == nil && error == nil {
+					ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).accessibilityLabel("Carregando os comentários")
+				}
 				if let comments, comments.isEmpty {
 					Text("Ninguém comentou ainda.").font(Type.body).foregroundStyle(Ink.muted).listRowBackground(Color.clear)
 				}
@@ -31,7 +36,10 @@ struct CommentsSheet: View {
 						}
 					}
 					.listRowBackground(Color.clear)
-					.swipeActions { Button("Apagar", role: .destructive) { delete(c) } }
+					.accessibilityElement(children: .combine)
+					// Asks first: a full swipe used to delete at once.
+					.swipeActions(allowsFullSwipe: false) { Button("Apagar", role: .destructive) { deleting = c } }
+					.contextMenu { Button(role: .destructive) { deleting = c } label: { Label("Apagar comentário", systemImage: "trash") } }
 				}
 				if let error { Text(error).font(Type.label).foregroundStyle(Ink.error).listRowBackground(Color.clear) }
 			}
@@ -39,7 +47,11 @@ struct CommentsSheet: View {
 			.scrollContentBackground(.hidden)
 			.navigationTitle("Comentários")
 			.navigationBarTitleDisplayMode(.inline)
+			.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } } }
 			.safeAreaInset(edge: .bottom) { composer }
+			.confirmationDialog("Apagar este comentário?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+				Button("Apagar", role: .destructive) { if let c = deleting { delete(c) } }
+			}
 		}
 		.task { await load() }
 	}
@@ -61,7 +73,7 @@ struct CommentsSheet: View {
 	}
 
 	private func load() async {
-		do { comments = try await API.comments(media.id) } catch { self.error = repo.handle(error) }
+		do { comments = try await API.comments(media.id) } catch { if let msg = repo.handle(error) { self.error = msg } }
 	}
 
 	private func send() {
@@ -94,31 +106,54 @@ struct CommentsSheet: View {
 struct LikesSheet: View {
 	let media: Media
 	@EnvironmentObject private var repo: Repo
+	@Environment(\.dismiss) private var dismiss
 	@State private var people: [Person]?
+	@State private var error: String?
 	@State private var open: Person?
 
 	var body: some View {
 		NavigationStack {
 			List(people ?? []) { p in
 				Button { open = p } label: {
-				HStack(spacing: 12) {
-					Avatar(person: p, size: 40)
-					VStack(alignment: .leading, spacing: 1) {
-						Text(p.name).font(Type.text(15, .bold))
-						if !p.handle.isEmpty { Text("@\(p.handle)").font(Type.small).foregroundStyle(Ink.muted) }
+					HStack(spacing: 12) {
+						Avatar(person: p, size: 40)
+						VStack(alignment: .leading, spacing: 1) {
+							Text(p.name.isEmpty ? "Alguém" : p.name).font(Type.text(15, .bold))
+							if !p.handle.isEmpty { Text("@\(p.handle)").font(Type.small).foregroundStyle(Ink.muted) }
+						}
+						Spacer(minLength: 0)
 					}
-				}
+					.contentShape(Rectangle())
 				}
 				.buttonStyle(.plain)
 				.listRowBackground(Color.clear)
 			}
 			.listStyle(.plain)
 			.scrollContentBackground(.hidden)
-			.overlay { if people?.isEmpty == true { Text("Ninguém curtiu ainda.").font(Type.body).foregroundStyle(Ink.muted) } }
+			.overlay {
+				// A failure says so: it used to look like nobody had liked it.
+				if let error {
+					VStack(spacing: 12) {
+						Text(error).font(Type.body).foregroundStyle(Ink.text).multilineTextAlignment(.center)
+						Button("Tentar de novo") { Task { await load() } }.buttonStyle(.bordered).controlSize(.large)
+					}
+					.padding(24)
+				} else if people == nil {
+					ProgressView().accessibilityLabel("Carregando")
+				} else if people?.isEmpty == true {
+					Text("Ninguém curtiu ainda.").font(Type.body).foregroundStyle(Ink.muted)
+				}
+			}
 			.navigationTitle("Curtidas")
 			.personSheet($open)
 			.navigationBarTitleDisplayMode(.inline)
+			.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } } }
 		}
-		.task { people = (try? await API.likes(media.id)) ?? [] }
+		.task { await load() }
+	}
+
+	private func load() async {
+		error = nil
+		do { people = try await API.likes(media.id) } catch { if let msg = repo.handle(error) { self.error = msg } }
 	}
 }

@@ -56,6 +56,9 @@ public enum HTTP {
 		do {
 			(data, response) = try await session.data(for: r)
 		} catch {
+			// A request cancelled because its screen went away (SwiftUI cancels a `.task` when the view
+			// leaves) isn't a lost connection: say so, and screens show nothing for it.
+			if error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled { throw CancellationError() }
 			throw APIError(status: 0, message: "Sem conexão. Tente de novo em instantes.")
 		}
 		let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -64,6 +67,11 @@ public enum HTTP {
 			throw APIError(status: code, message: msg ?? "Algo deu errado (\(code)).")
 		}
 		return data
+	}
+
+	/// Did the work stop because its screen went away (nothing to show), rather than fail?
+	public static func cancelled(_ error: Error) -> Bool {
+		error is CancellationError || (error as? URLError)?.code == .cancelled
 	}
 
 	public static func json<T: Decodable>(_ type: T.Type = T.self, _ r: URLRequest) async throws -> T {

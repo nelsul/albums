@@ -6,37 +6,55 @@ import SwiftUI
 /// The cache key without the query: signed URLs change daily, the picture doesn't.
 func mediaKey(_ url: String) -> String { url.split(separator: "?", maxSplits: 1).first.map(String.init) ?? url }
 
-/// A picture from the API, decoded at about the size it's shown.
+/// A picture from the API, decoded at about the size it's shown: ImageIO makes a thumbnail of that
+/// size straight from the file, instead of decoding it whole and then shrinking it.
 struct RemoteImage: View {
 	let url: String
 	var pixelSize: CGFloat?
 	var contentMode: ContentMode = .fill
+	/// Set once the picture is on screen.
+	var loaded: Binding<Bool>? = nil
+	/// Blurred once by Nuke (and cached), for backdrops: never a live `.blur` recomposed every frame.
+	var blur: Int? = nil
 
 	var body: some View {
 		LazyImage(request: request) { state in
 			if let image = state.image { image.resizable().aspectRatio(contentMode: contentMode) }
 		}
+		.onCompletion { [loaded] in if case .success = $0 { loaded?.wrappedValue = true } }
 		.animation(.easeOut(duration: 0.15), value: url)
 	}
 
 	private var request: ImageRequest? {
 		guard let u = URL(string: url) else { return nil }
-		var processors: [any ImageProcessing] = []
-		if let pixelSize { processors.append(.resize(size: CGSize(width: pixelSize, height: pixelSize), unit: .pixels, contentMode: .aspectFill)) }
-		var r = ImageRequest(url: u, processors: processors)
+		var r = ImageRequest(url: u, processors: blur.map { [ImageProcessors.GaussianBlur(radius: $0)] } ?? [])
+		if let pixelSize { r.thumbnail = ImageRequest.ThumbnailOptions(size: CGSize(width: pixelSize, height: pixelSize), unit: .pixels, contentMode: .aspectFill) }
 		r.imageID = mediaKey(url)
 		return r
 	}
 }
 
+/// A cover as a soft backdrop: a tiny version, blurred once and stretched (it's already soft).
+struct BlurredCover: View {
+	let kind: AlbumKind
+	let url: String?
+
+	var body: some View {
+		kindGradient(kind)
+			.overlay { if let url, !url.isEmpty { RemoteImage(url: url, pixelSize: 72, blur: 5).allowsHitTesting(false) } }
+			.clipped()
+	}
+}
+
 /// The ~24 px placeholder every feed item carries (a data: URI): shown at once, before any download.
+/// Decoded once per picture (`PlaceholderCache`), not on every redraw.
 struct Placeholder: View {
 	let dataURI: String
 	var contentMode: ContentMode = .fill
 
 	var body: some View {
-		if let image = Self.decode(dataURI) {
-			Image(uiImage: image).resizable().interpolation(.high).aspectRatio(contentMode: contentMode)
+		if let image = PlaceholderCache.image(dataURI) {
+			Image(decorative: image, scale: 1).resizable().interpolation(.high).aspectRatio(contentMode: contentMode)
 		}
 	}
 
@@ -54,6 +72,8 @@ struct ProgressiveImage: View {
 	var contentMode: ContentMode = .fill
 	/// How sharp the full version is decoded: the screen's size full screen, less in a list of photos.
 	var fullPixels: CGFloat = 2000
+	/// The full version is on screen: the layers under it go (less memory, nothing drawn twice).
+	@State private var sharp = false
 
 	var body: some View {
 		if full, let aspect = media.aspect {
@@ -65,13 +85,15 @@ struct ProgressiveImage: View {
 
 	private func layers(_ mode: ContentMode) -> some View {
 		let quick = full ? media.quickURL : media.gridURL
+		let hasFull = full && !media.fullURL.isEmpty && media.fullURL != quick
 		return Color.clear
-			.overlay { if !media.placeholder.isEmpty { Placeholder(dataURI: media.placeholder, contentMode: mode) } }
-			.overlay { if !quick.isEmpty { RemoteImage(url: quick, pixelSize: full ? 480 : 360, contentMode: mode) } }
+			.overlay { if !media.placeholder.isEmpty && !sharp { Placeholder(dataURI: media.placeholder, contentMode: mode) } }
+			.overlay { if !quick.isEmpty && !sharp { RemoteImage(url: quick, pixelSize: full ? 480 : 360, contentMode: mode) } }
 			.overlay {
 				// The full app decodes near the screen's size (the display version is up to 1600 px).
-				if full, !media.fullURL.isEmpty, media.fullURL != quick { RemoteImage(url: media.fullURL, pixelSize: fullPixels, contentMode: mode) }
+				if hasFull { RemoteImage(url: media.fullURL, pixelSize: fullPixels, contentMode: mode, loaded: $sharp) }
 			}
+			.onChange(of: media.fullURL) { sharp = false }
 			.allowsHitTesting(false)
 			.clipped()
 			.contentShape(Rectangle())

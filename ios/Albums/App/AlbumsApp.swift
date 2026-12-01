@@ -11,9 +11,13 @@ struct AlbumsApp: App {
 	init() {
 		// Photos on disk by their path (signed URLs change daily). Newer iPhones get a bigger cache than Lite.
 		var images = ImagePipeline.Configuration.withDataCache(name: "com.nelsul.albums.images", sizeLimit: 600 * 1024 * 1024)
-		// Keep on disk the small versions as shown (a 5-column tile, a map pin), not only the downloaded
-		// file: scrolling back or pinching to a level already seen doesn't download or shrink again.
-		images.dataCachePolicy = .storeAll
+		// Only the downloaded files go on disk. Tiles and full screens are decoded from them at their
+		// size by ImageIO (a thumbnail, cheap), and the grid's levels share three sizes kept in memory:
+		// storing every decoded size too wrote a JPEG copy per size (full screen ones bigger than the file).
+		images.dataCachePolicy = .storeOriginalData
+		// Decoded pictures in memory: a clear ceiling (Nuke's default is 15% of the RAM, up to 768 MB),
+		// so a long scroll of full-width photos doesn't get the app closed in the background.
+		images.imageCache = ImageCache(costLimit: 320 * 1024 * 1024)
 		ImagePipeline.shared = ImagePipeline(configuration: images)
 		Push.shared.start()
 		#if DEBUG
@@ -53,7 +57,7 @@ struct RootView: View {
 			if repo.signedIn {
 				Push.shared.open = { route in repo.path = [route] }
 				LiveUpload.shared.start(uploader: Uploader.shared, repo: repo)
-				await Push.shared.ask()
+				await Push.shared.registerIfAllowed()
 			}
 		}
 	}
@@ -74,7 +78,9 @@ extension View {
 	func appDestinations() -> some View {
 		navigationDestination(for: Route.self) { route in
 			switch route {
-			case .album(let id): AlbumView(albumID: id)
+			// One identity per album: opening another album where one is (a widget, a push, Siri) starts
+			// fresh instead of keeping the first one's day and load state.
+			case .album(let id): AlbumView(albumID: id).id(id)
 			case .members(let id): MembersView(albumID: id)
 			case .profile: ProfileView()
 			case .roteiro(let id): RoteiroView(albumID: id)
@@ -90,19 +96,21 @@ struct MainView: View {
 	@EnvironmentObject private var repo: Repo
 	@Environment(\.scenePhase) private var phase
 	@State private var inbox: [InboxItem] = []
+	@State private var offeringPush = false
+	@State private var tab = 0
 
 	var body: some View {
-		TabView {
-			Tab("Álbuns", systemImage: "rectangle.stack.fill") {
+		TabView(selection: $tab) {
+			Tab("Álbuns", systemImage: "rectangle.stack.fill", value: 0) {
 				NavigationStack(path: $repo.path) {
 					HomeView().appDestinations()
 				}
 			}
-			Tab("Atividade", systemImage: "bell.fill") {
-				NavigationStack { ActivityView() }
+			Tab("Atividade", systemImage: "bell.fill", value: 1) {
+				NavigationStack { ActivityView(active: tab == 1) }
 			}
 			.badge(repo.unread)
-			Tab("Amigos", systemImage: "person.2.fill") {
+			Tab("Amigos", systemImage: "person.2.fill", value: 2) {
 				NavigationStack { FriendsView().appDestinations() }
 			}
 			.badge(repo.requests.incoming.count)
@@ -118,6 +126,13 @@ struct MainView: View {
 		.onAppear { IntentRouter.changed = { takeIntent() } }
 		.sheet(isPresented: Binding(get: { !inbox.isEmpty }, set: { if !$0 { inbox = [] } })) {
 			InboxSheet(items: inbox) { inbox = [] }
+		}
+		.sheet(isPresented: $offeringPush) { NotificationOffer { offeringPush = false } }
+		// Notifications are offered once the person is in an album (they'd be about it), not cold.
+		.task(id: repo.albums?.isEmpty == false) {
+			guard repo.albums?.isEmpty == false, inbox.isEmpty, await Push.shared.canOffer() else { return }
+			try? await Task.sleep(for: .seconds(2))
+			if !Task.isCancelled { offeringPush = true }
 		}
 	}
 }

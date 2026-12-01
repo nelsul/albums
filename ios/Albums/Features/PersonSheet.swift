@@ -5,6 +5,8 @@ import SwiftUI
 /// that fits (add, accept, cancel, undo). Friends live in the account service.
 struct PersonSheet: View {
 	let person: Person
+	/// The album's owner, on someone in it: "Remover do álbum" (it asks first). Nil anywhere else.
+	var remove: (() -> Void)? = nil
 	@EnvironmentObject private var repo: Repo
 	@Environment(\.dismiss) private var dismiss
 	@State private var info: UserWithRelation?
@@ -22,6 +24,13 @@ struct PersonSheet: View {
 			if !handle.isEmpty { Text("@\(handle)").font(Type.label).foregroundStyle(Ink.muted) }
 			if let error { Text(error).font(Type.label).foregroundStyle(Ink.error).multilineTextAlignment(.center) }
 			actions.padding(.top, 6)
+			if let remove {
+				Button(role: .destructive) { dismiss(); remove() } label: {
+					Label("Remover do álbum", systemImage: "person.badge.minus").font(Type.text(16, .semibold)).foregroundStyle(Ink.error)
+						.frame(maxWidth: .infinity, minHeight: 48)
+				}
+				.buttonStyle(.plain)
+			}
 			Spacer(minLength: 0)
 		}
 		.padding(.horizontal, 20)
@@ -32,7 +41,7 @@ struct PersonSheet: View {
 		.task {
 			guard !person.handle.isEmpty else { return }
 			async let people: Void = { try? await repo.loadPeople() }()
-			do { info = try await People.byHandle(person.handle) } catch { self.error = repo.handle(error) }
+			do { info = try await People.byHandle(person.handle) } catch { if let msg = repo.handle(error) { self.error = msg } }
 			await people
 		}
 	}
@@ -87,7 +96,7 @@ struct PersonSheet: View {
 			do {
 				try await work()
 				if !person.handle.isEmpty { info = try? await People.byHandle(person.handle) }
-			} catch { self.error = repo.handle(error) }
+			} catch { if let msg = repo.handle(error) { self.error = msg } }
 		}
 	}
 }

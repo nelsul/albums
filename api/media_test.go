@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
@@ -173,6 +174,22 @@ func TestFeedAndDelete(t *testing.T) {
 	}
 	if code := ta.as("ana").do("GET", album+"/media?before=nope", nil, nil); code != 400 {
 		t.Fatalf("bad cursor: %d", code)
+	}
+	// Pages of up to 500 (a whole album in a few requests); more is refused.
+	if code := ta.as("ana").do("GET", album+"/media?limit=500", nil, &page); code != 200 || len(page.Items) != 3 || page.Next != nil {
+		t.Fatalf("limit 500: %d %+v", code, page)
+	}
+	if code := ta.as("ana").do("GET", album+"/media?limit=501", nil, nil); code != 400 {
+		t.Fatalf("limit 501: %d", code)
+	}
+	// JSON goes gzipped to clients that ask for it.
+	req := httptest.NewRequest("GET", album+"/media?limit=100", nil)
+	req.Header.Set("Authorization", "Bearer tok-ana")
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	ta.h.ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("gzip: %d %q", rec.Code, rec.Header().Get("Content-Encoding"))
 	}
 
 	// Bruno can't delete Ana's photo; Ana (the owner) can delete Bruno's; Bruno his own.

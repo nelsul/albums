@@ -30,6 +30,10 @@ struct UploadJob: Codable, Identifiable, Sendable, Equatable {
 	var attempts: [Int: Int] = [:]
 	var error: String?
 	var previewSent = false
+	/// When it reached the server: finished jobs are forgotten by themselves a day later.
+	var doneAt: Date?
+	/// When it was picked: the uploads pill counts the batch still going, not older finished ones.
+	var createdAt: Date?
 
 	var active: Bool { [.waiting, .preparing, .uploading, .finishing].contains(state) }
 }
@@ -62,7 +66,6 @@ final class Uploader: ObservableObject {
 	/// bumped at most 4 times a second instead.
 	private var inflight: [UUID: [Int: Int64]] = [:]
 	@Published private(set) var progressTick = 0
-	private var lastTick = Date.distantPast
 	/// Bumped when a file reaches the server, so the album refreshes.
 	@Published private(set) var arrivals = 0
 	/// "Só no Wi-Fi", remembered: the next uploads wait for Wi-Fi (iOS holds them, even closed).
@@ -122,7 +125,11 @@ final class Uploader: ObservableObject {
 
 	private init() {
 		if let data = try? Data(contentsOf: Self.stateFile), let saved = try? JSONDecoder().decode([UploadJob].self, from: data) {
-			jobs = saved
+			// Finished a day ago or more (or before `doneAt` existed): nothing left to show.
+			let old = Date().addingTimeInterval(-86_400)
+			let gone = saved.filter { $0.state == .done && ($0.doneAt ?? .distantPast) < old }
+			for job in gone { try? FileManager.default.removeItem(at: Self.dir.appending(path: job.id.uuidString, directoryHint: .isDirectory)) }
+			jobs = saved.filter { j in !gone.contains { $0.id == j.id } }
 		}
 	}
 
@@ -138,6 +145,8 @@ final class Uploader: ObservableObject {
 
 	/// Queues picked files for an album. The same library item already on its way is skipped.
 	func add(_ albumID: String, files: [(file: PickedFile, assetID: String?)]) {
+		// One time for the whole batch: the pill counts it as one.
+		let picked = Date()
 		for (file, assetID) in files {
 			if let assetID, jobs.contains(where: { $0.albumID == albumID && $0.assetID == assetID && $0.state != .failed }) {
 				try? FileManager.default.removeItem(at: file.url)
@@ -149,7 +158,7 @@ final class Uploader: ObservableObject {
 			let name = file.url.lastPathComponent.split(separator: "-", maxSplits: 5).last.map(String.init) ?? file.url.lastPathComponent
 			var job = UploadJob(id: UUID(), albumID: albumID, assetID: assetID, name: name,
 				mime: type?.preferredMIMEType ?? (isVideo ? "video/quicktime" : "image/jpeg"), size: size, isVideo: isVideo,
-				takenAt: nil, wifiOnly: wifiOnly)
+				takenAt: nil, wifiOnly: wifiOnly, createdAt: picked)
 			try? FileManager.default.createDirectory(at: folder(job), withIntermediateDirectories: true)
 			do {
 				try FileManager.default.moveItem(at: file.url, to: folder(job).appending(path: "original"))
@@ -209,6 +218,17 @@ final class Uploader: ObservableObject {
 	func clearFinished() {
 		for job in jobs where job.state == .done { try? FileManager.default.removeItem(at: folder(job)) }
 		jobs.removeAll { $0.state == .done }
+		save()
+	}
+
+	/// Finished uploads whose photo the album now has from the server (even if still being optimized):
+	/// their row and preview can go.
+	func forgetArrived(_ mediaIDs: Set<String>) {
+		let gone = jobs.filter { $0.state == .done && $0.mediaID.map(mediaIDs.contains) == true }
+		guard !gone.isEmpty else { return }
+		for job in gone { previews.removeObject(forKey: job.id.uuidString as NSString); try? FileManager.default.removeItem(at: folder(job)) }
+		let ids = Set(gone.map(\.id))
+		jobs.removeAll { ids.contains($0.id) }
 		save()
 	}
 
@@ -282,7 +302,9 @@ final class Uploader: ObservableObject {
 	}
 
 	/// A ~480 px JPEG of the photo or the video's first frame, upright, under 512 KB.
-	nonisolated static func previewJPEG(_ url: URL, isVideo: Bool) async -> Data? {
+	/// `@concurrent`: with approachable concurrency a plain `nonisolated async` function runs on its
+	/// caller's actor, so this decode (100–200 ms for a 48 MP HEIC) would block the main thread.
+	@concurrent nonisolated static func previewJPEG(_ url: URL, isVideo: Bool) async -> Data? {
 		let image: CGImage?
 		if isVideo {
 			let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
@@ -298,7 +320,7 @@ final class Uploader: ObservableObject {
 	}
 
 	/// When it was taken: EXIF (with its offset, else the phone's zone) for photos, the creation date for videos.
-	nonisolated static func takenAt(_ url: URL, isVideo: Bool) async -> String? {
+	@concurrent nonisolated static func takenAt(_ url: URL, isVideo: Bool) async -> String? {
 		let date: Date?
 		if isVideo {
 			date = try? await AVURLAsset(url: url).load(.creationDate)?.load(.dateValue)
@@ -326,8 +348,9 @@ final class Uploader: ObservableObject {
 		return TimeZone(secondsFromGMT: h * 3600 + (h < 0 || s.hasPrefix("-") ? -m : m) * 60)
 	}
 
-	/// Background uploads need a file per request, so the original is cut into `part-N` files.
-	nonisolated private static func split(_ original: URL, partSize: Int64, partCount: Int, into dir: URL) async throws {
+	/// Background uploads need a file per request, so the original is cut into `part-N` files. Off the
+	/// main thread (`@concurrent`): a 2 GB video is about a second of reading and writing.
+	@concurrent nonisolated private static func split(_ original: URL, partSize: Int64, partCount: Int, into dir: URL) async throws {
 		if partCount == 1 {
 			try FileManager.default.copyItem(at: original, to: dir.appending(path: "part-1"))
 			return
@@ -340,6 +363,7 @@ final class Uploader: ObservableObject {
 				let data = try input.read(upToCount: Int(partSize)) ?? Data()
 				try data.write(to: dir.appending(path: "part-\(n)"))
 			}
+			await Task.yield()
 		}
 	}
 
@@ -428,13 +452,14 @@ final class Uploader: ObservableObject {
 
 	// MARK: - Callbacks from the background session
 
-	fileprivate func progress(_ desc: String?, sent: Int64) {
-		guard let (id, n) = parse(desc), let n else { return }
-		inflight[id, default: [:]][n] = sent
-		if Date().timeIntervalSince(lastTick) > 0.25 {
-			lastTick = Date()
-			progressTick += 1
+	/// Bytes sent per part, a batch at most 4 times a second (the delegate holds the rest back).
+	fileprivate func progress(_ sent: [String: Int64]) {
+		for (desc, bytes) in sent {
+			// A batch can arrive after its part finished: a finished part counts once, from its etag.
+			guard let (id, n) = parse(desc), let n, let job = jobs.first(where: { $0.id == id }), job.state == .uploading, job.etags[n] == nil else { continue }
+			inflight[id, default: [:]][n] = bytes
 		}
+		progressTick += 1
 	}
 
 	fileprivate func completed(_ desc: String?, status: Int, etag: String?, failed: Bool) {
@@ -472,7 +497,7 @@ final class Uploader: ObservableObject {
 			for f in (try? FileManager.default.contentsOfDirectory(at: folder(job), includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent != "preview.jpg" {
 				try? FileManager.default.removeItem(at: f)
 			}
-			update(job.id) { $0.state = .done; $0.urls = [:]; $0.attempts = [:]; $0.error = nil }
+			update(job.id) { $0.state = .done; $0.urls = [:]; $0.attempts = [:]; $0.error = nil; $0.doneAt = Date() }
 			inflight[job.id] = nil
 			arrivals += 1
 			pump()
@@ -502,17 +527,42 @@ final class Uploader: ObservableObject {
 		return (id, p[1] == "complete" ? nil : Int(p[1]))
 	}
 
+	/// Saves the queue once per turn of the main loop (a file's updates come in bursts), writing off the
+	/// main thread. Finished jobs are forgotten as they arrive, so the file stays small.
 	private func save() {
-		do { try JSONEncoder().encode(jobs).write(to: Self.stateFile, options: .atomic) }
-		catch { log.error("could not save uploads: \(error.localizedDescription, privacy: .public)") }
+		guard !saveQueued else { return }
+		saveQueued = true
+		Task { [self] in
+			saveQueued = false
+			guard let data = try? JSONEncoder().encode(jobs) else { return }
+			let file = Self.stateFile, log = log
+			Self.writer.async {
+				do { try data.write(to: file, options: .atomic) }
+				catch { log.error("could not save uploads: \(error.localizedDescription, privacy: .public)") }
+			}
+		}
 	}
+	private var saveQueued = false
+	private static let writer = DispatchQueue(label: "com.nelsul.albums.uploads.save", qos: .utility)
 }
 
 /// Receives the background session's events (on its own queue) and hands them to the uploader.
 private final class SessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+	/// Progress waits here and goes to the main thread at most 4 times a second, in one batch (iOS reports
+	/// every few KB: a hop per report would wake the main thread hundreds of times a second).
+	private let lock = NSLock()
+	nonisolated(unsafe) private var pending: [String: Int64] = [:]
+	nonisolated(unsafe) private var lastHop = Date.distantPast
+
 	nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData _: Int64, totalBytesSent: Int64, totalBytesExpectedToSend _: Int64) {
-		let desc = task.taskDescription
-		Task { @MainActor in Uploader.shared.progress(desc, sent: totalBytesSent) }
+		guard let desc = task.taskDescription else { return }
+		lock.lock()
+		pending[desc] = totalBytesSent
+		let now = Date()
+		var batch: [String: Int64]?
+		if now.timeIntervalSince(lastHop) > 0.25 { batch = pending; pending = [:]; lastHop = now }
+		lock.unlock()
+		if let batch { Task { @MainActor in Uploader.shared.progress(batch) } }
 	}
 
 	nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -544,6 +594,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 		guard identifier == Uploader.sessionID else { return completionHandler() }
 		Uploader.shared.backgroundCompletion = completionHandler
 		Uploader.shared.start()
+	}
+
+	/// Which way the screen may turn on an iPhone: upright, except while a screen allows sideways (the
+	/// full app's photos). An iPad turns freely.
+	static var orientations: UIInterfaceOrientationMask = .portrait
+
+	func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+		UIDevice.current.userInterfaceIdiom == .pad ? .all : AppDelegate.orientations
 	}
 
 	/// Push notifications: the app that wants them sets this (the full app); Lite doesn't yet.

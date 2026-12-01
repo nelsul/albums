@@ -46,7 +46,7 @@ An album is one event. `kind` is one of `trip`, `wedding`, `birthday`, `day_out`
 
 `role` is the viewer's: `owner` (who created it) or `member`. `starts_on` and `ends_on` may be null.
 
-`cover_url` (signed, omitted when unset) is the cover the owner chose, and `cover_media_id` is set when it's one of the album's photos. Without them, the apps show the newest photo.
+`cover_url` (signed, omitted when unset) is the cover the owner chose, and `cover_media_id` is set when it's one of the album's photos. Without them, the apps show the newest photo: `auto_cover_url` (signed) is that photo's screen-sized version, so the apps don't need a feed page per album; it's always sent, `""` when the album has no picture yet or the owner chose a cover.
 
 | | |
 |---|---|
@@ -169,7 +169,7 @@ Only the uploader asks for parts or completes. An upload left unfinished for 3 d
 
 | | |
 |---|---|
-| `GET /api/albums/{id}/media?limit=&before=` | the feed: `{items: [media], next}`. Ready items, and items still uploading that have a preview; newest moment first (`taken_at`, else when sent). `limit` 1–100 (default 50); pass `next` as `before` for the next page; `next` is null on the last page |
+| `GET /api/albums/{id}/media?limit=&before=` | the feed: `{items: [media], next}`. Ready items, and items still uploading that have a preview; newest moment first (`taken_at`, else when sent). `limit` 1–500 (default 50; older servers allow up to 100); pass `next` as `before` for the next page; `next` is null on the last page |
 | `GET /api/media/{id}` | one item (an upload in progress only for the uploader, or once it has a preview) |
 | `PATCH /api/media/{id}` `{caption}` | the item with its new caption (up to 2000 characters, trimmed). Only the uploader |
 | `DELETE /api/media/{id}` | 204. The uploader or the album's owner. Cancels an upload in progress |

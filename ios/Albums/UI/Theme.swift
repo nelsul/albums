@@ -75,18 +75,33 @@ struct Palette {
 /// The app's type: Bricolage Grotesque for display titles, Inter for text (both SIL OFL, in
 /// Resources/Fonts). Sizes follow the person's text size (Dynamic Type).
 enum Type {
-	static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font { make("Bricolage Grotesque", size, weight) }
-	static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { make("Inter", size, weight) }
+	/// `maxScale` caps how much the text grows with the person's text size, for text in a fixed shape
+	/// (a ticket, a bar): 1.6 times by default.
+	static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy, maxScale: CGFloat = 1.6) -> Font { make("Bricolage Grotesque", size, weight, maxScale) }
+	static func text(_ size: CGFloat, _ weight: Font.Weight = .regular, maxScale: CGFloat = 1.6) -> Font { make("Inter", size, weight, maxScale) }
 	static var title: Font { display(38) }
 	static var heading: Font { display(22, .bold) }
 	static var body: Font { text(16) }
 	static var label: Font { text(14, .semibold) }
 	static var small: Font { text(13, .medium) }
 
-	private static func make(_ family: String, _ size: CGFloat, _ weight: Font.Weight) -> Font {
-		let d = UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: uiWeight(weight)]])
+	private struct Key: Hashable {
+		let family: String, size: CGFloat, weight: CGFloat, maxScale: CGFloat
+		let category: UIContentSizeCategory
+	}
+	/// Made once per family, size, weight and text size: building a UIFont and scaling it on every
+	/// `body` showed up in traces (a playing video redraws its page 10 times a second).
+	private static var made: [Key: Font] = [:]
+
+	private static func make(_ family: String, _ size: CGFloat, _ weight: Font.Weight, _ maxScale: CGFloat) -> Font {
+		let w = uiWeight(weight)
+		let key = Key(family: family, size: size, weight: w.rawValue, maxScale: maxScale, category: UIApplication.shared.preferredContentSizeCategory)
+		if let hit = made[key] { return hit }
+		let d = UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: w]])
 		let f = UIFont(descriptor: d, size: size)
-		return Font(UIFontMetrics.default.scaledFont(for: f, maximumPointSize: size * 1.6))
+		let font = Font(UIFontMetrics.default.scaledFont(for: f, maximumPointSize: size * maxScale))
+		made[key] = font
+		return font
 	}
 
 	private static func uiWeight(_ w: Font.Weight) -> UIFont.Weight {

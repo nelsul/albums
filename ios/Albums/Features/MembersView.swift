@@ -27,20 +27,24 @@ struct MembersView: View {
 				Section("Pedidos para entrar") {
 					ForEach(requests) { w in
 						row(w.person, note: "Pediu pelo código") {
-							Button("Recusar") { act { try await API.decline(albumID, w.id) } }.buttonStyle(.bordered)
-							Button("Aprovar") { act { try await API.approve(albumID, w.id) } }.buttonStyle(.borderedProminent).tint(Ink.mint).foregroundStyle(Ink.mintInk)
+							Button("Recusar") { act { try await API.decline(albumID, w.id) } }.buttonStyle(.bordered).controlSize(.large)
+							Button("Aprovar") { act { try await API.approve(albumID, w.id) } }.buttonStyle(.borderedProminent).controlSize(.large).tint(Ink.mint).foregroundStyle(Ink.mintInk)
 						}
 					}
 				}
 			}
 			Section("No álbum") {
-				if members == nil { ProgressView().listRowBackground(Color.clear) }
+				if members == nil && error == nil { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).accessibilityLabel("Carregando") }
 				ForEach(members ?? []) { m in
 					row(m.person, note: m.id == repo.me?.id ? "Você" : nil) {
 						if m.role == "owner" { Sticker(text: "Dono", tilt: 3) }
 					}
-					.swipeActions {
+					.swipeActions(allowsFullSwipe: false) {
 						if isOwner && m.role != "owner" { Button("Remover", role: .destructive) { removing = m } }
+					}
+					// Removing without swiping: holding the row, or from the person's card.
+					.contextMenu {
+						if isOwner && m.role != "owner" { Button(role: .destructive) { removing = m } label: { Label("Remover do álbum", systemImage: "person.badge.minus") } }
 					}
 				}
 			}
@@ -48,14 +52,14 @@ struct MembersView: View {
 				Section("Convidados") {
 					ForEach(invited) { w in
 						row(w.person, note: "Ainda não respondeu") {
-							Button("Cancelar") { act { try await API.cancelInvite(albumID, w.id) } }.buttonStyle(.bordered)
+							Button("Cancelar") { act { try await API.cancelInvite(albumID, w.id) } }.buttonStyle(.bordered).controlSize(.large)
 						}
 					}
 				}
 			}
 			Section {
 				if let album {
-					ShareLink(item: "Entra no álbum “\(album.title)” no Albums! Abra o app, toque em + › Entrar com código e use: \(album.inviteCode)") {
+					ShareLink(item: "Entra no álbum “\(album.title)” no Albums! Baixe o app Albums, toque em + › Entrar com código e use: \(album.inviteCode)") {
 						Label("Compartilhar código · \(album.inviteCode)", systemImage: "square.and.arrow.up")
 					}
 					if isOwner {
@@ -94,18 +98,30 @@ struct MembersView: View {
 		} message: { Text("Todas as fotos e vídeos, curtidas e comentários são apagados para todo mundo que está no álbum. Não dá para desfazer.") }
 		.task { await load() }
 		.refreshable { await load() }
-		.personSheet($open)
+		.sheet(item: $open) { person in
+			let member = members?.first { $0.id == person.id }
+			PersonSheet(person: person, remove: isOwner && member != nil && member?.role != "owner" ? { removing = member } : nil)
+				.presentationDetents([.medium])
+		}
 	}
 
+	/// A person; the whole row opens their card.
 	private func row<Trailing: View>(_ person: Person, note: String?, @ViewBuilder trailing: () -> Trailing) -> some View {
 		HStack(spacing: 12) {
-			Button { open = person } label: { Avatar(person: person, size: 44) }.buttonStyle(.borderless).accessibilityLabel("Ver \(person.name)")
-			VStack(alignment: .leading, spacing: 1) {
-				Text(person.name.isEmpty ? "Alguém" : person.name).font(Type.text(16, .bold)).lineLimit(1)
-				if !person.handle.isEmpty { Text("@\(person.handle)").font(Type.small).foregroundStyle(Ink.muted).lineLimit(1) }
-				if let note { Text(note).font(Type.small).foregroundStyle(Ink.muted) }
+			Button { open = person } label: {
+				HStack(spacing: 12) {
+					Avatar(person: person, size: 44)
+					VStack(alignment: .leading, spacing: 1) {
+						Text(person.name.isEmpty ? "Alguém" : person.name).font(Type.text(16, .bold)).foregroundStyle(Ink.text).lineLimit(1)
+						if !person.handle.isEmpty { Text("@\(person.handle)").font(Type.small).foregroundStyle(Ink.muted).lineLimit(1) }
+						if let note { Text(note).font(Type.small).foregroundStyle(Ink.muted) }
+					}
+					Spacer(minLength: 4)
+				}
+				.contentShape(Rectangle())
 			}
-			Spacer(minLength: 4)
+			.buttonStyle(.borderless)
+			.accessibilityHint("Mostra o perfil")
 			HStack(spacing: 6) { trailing() }.font(Type.text(14, .semibold)).fixedSize()
 		}
 		.listRowBackground(Color.white.opacity(0.05))
@@ -117,7 +133,7 @@ struct MembersView: View {
 			let a = try await repo.loadAlbum(albumID)
 			if a.isOwner { waiting = try await API.albumWaiting(albumID) }
 			error = nil
-		} catch { self.error = repo.handle(error) }
+		} catch { if let msg = repo.handle(error) { self.error = msg } }
 	}
 
 	private func act(_ work: @escaping () async throws -> Void) {
@@ -155,11 +171,13 @@ struct InviteFriendsSheet: View {
 	@State private var sent: Set<String> = []
 	@State private var busy: String?
 	@State private var error: String?
+	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
 		NavigationStack {
 			List {
 				if let error { Text(error).foregroundStyle(Ink.error).listRowBackground(Color.clear) }
+				if repo.friends == nil && error == nil { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
 				if repo.friends?.isEmpty == true {
 					Text("Você ainda não tem amigos no Albums. Adicione pelo @ em Amigos.").font(Type.body).foregroundStyle(Ink.muted).listRowBackground(Color.clear)
 				}
@@ -176,7 +194,11 @@ struct InviteFriendsSheet: View {
 						} else if invited.contains(f.handle) || sent.contains(f.id) {
 							Text("Convidado").font(Type.label).foregroundStyle(Ink.muted)
 						} else {
-							Button(busy == f.id ? "…" : "Convidar") { invite(f) }.buttonStyle(.borderedProminent).disabled(busy != nil)
+							if busy == f.id {
+								ProgressView().frame(minWidth: 44, minHeight: 44).accessibilityLabel("Convidando")
+							} else {
+								Button("Convidar") { invite(f) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(busy != nil)
+							}
 						}
 					}
 					.listRowBackground(Color.clear)
@@ -186,6 +208,7 @@ struct InviteFriendsSheet: View {
 			.scrollContentBackground(.hidden)
 			.navigationTitle("Convidar amigos")
 			.navigationBarTitleDisplayMode(.inline)
+			.toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
 		}
 		.task { do { try await repo.loadPeople() } catch { if repo.friends == nil { self.error = repo.handle(error) } } }
 	}

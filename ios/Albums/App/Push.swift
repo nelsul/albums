@@ -1,4 +1,5 @@
 import AlbumsKit
+import SwiftUI
 import UIKit
 import UserNotifications
 
@@ -22,11 +23,27 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
 		}
 	}
 
-	/// After sign-in: ask (only the first time iOS shows the question), then register.
+	/// After sign-in: register if the person already said yes. The question itself waits for a moment
+	/// with context (`NotificationOffer`): asked cold on first launch, most people say no.
+	func registerIfAllowed() async {
+		let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+		if status == .authorized || status == .provisional || status == .ephemeral { UIApplication.shared.registerForRemoteNotifications() }
+	}
+
+	/// iOS hasn't asked yet, and the app hasn't offered: the offer can show.
+	func canOffer() async -> Bool {
+		guard !UserDefaults.standard.bool(forKey: "pushOffered") else { return false }
+		return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .notDetermined
+	}
+
+	/// The person chose: the system's question (only the first time iOS shows it), then register.
 	func ask() async {
+		UserDefaults.standard.set(true, forKey: "pushOffered")
 		let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) ?? false
 		if granted { UIApplication.shared.registerForRemoteNotifications() }
 	}
+
+	func declineOffer() { UserDefaults.standard.set(true, forKey: "pushOffered") }
 
 	private func send(_ hex: String) async {
 		token = hex
@@ -57,5 +74,38 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
 		await MainActor.run {
 			Push.shared.open?(media.isEmpty ? .album(album) : .photo(albumID: album, mediaID: media))
 		}
+	}
+}
+
+/// Why notifications, before iOS asks: once someone has an album, never on the first screen.
+struct NotificationOffer: View {
+	let done: () -> Void
+
+	var body: some View {
+		ScrollView {
+		VStack(spacing: 16) {
+			Image(systemName: "bell.badge.fill").font(.system(size: 44, weight: .semibold)).foregroundStyle(Ink.butter).padding(.top, 28)
+				.accessibilityHidden(true)
+			Text("Quer saber quando alguém curtir ou comentar?").font(Type.display(26)).foregroundStyle(Ink.text).multilineTextAlignment(.center)
+				.fixedSize(horizontal: false, vertical: true)
+			Text("Avisamos de fotos novas, curtidas, comentários e convites dos seus álbuns. Dá para mudar depois nos Ajustes.")
+				.font(Type.body).foregroundStyle(Ink.muted).multilineTextAlignment(.center)
+				.fixedSize(horizontal: false, vertical: true)
+				.padding(.bottom, 8)
+			Button {
+				done()
+				Task { await Push.shared.ask() }
+			} label: {
+				Text("Ativar notificações").font(Type.text(17, .bold)).foregroundStyle(Ink.bg).frame(maxWidth: .infinity, minHeight: 54).background(Ink.text, in: Capsule())
+			}
+			.buttonStyle(.plain)
+			Button("Agora não") { Push.shared.declineOffer(); done() }
+				.font(Type.text(16, .semibold)).foregroundStyle(Ink.text).frame(minHeight: 44)
+		}
+		.padding(.horizontal, 24).padding(.bottom, 12)
+		}
+		// Medium where it fits; the whole text on a small phone or with big text.
+		.presentationDetents([.medium, .large])
+		.interactiveDismissDisabled()
 	}
 }

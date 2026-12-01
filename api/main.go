@@ -256,7 +256,9 @@ func (a *App) routes() http.Handler {
 	r.Use(middleware.RealIP, middleware.Recoverer)
 
 	r.Route("/api", func(r chi.Router) {
-		r.Use(middleware.Logger, a.checkOrigin)
+		// JSON shrinks about 7× with gzip (a feed page of 100 is 93 KB, 13 KB compressed); the apps'
+		// HTTP clients ask for it and unpack it by themselves.
+		r.Use(middleware.Logger, a.checkOrigin, middleware.Compress(5, "application/json"))
 		r.Get("/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"ok": "true"}) })
 		r.Post("/session/forget", a.handleForgetSession)
 

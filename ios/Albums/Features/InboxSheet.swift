@@ -10,6 +10,7 @@ struct InboxSheet: View {
 	@EnvironmentObject private var uploader: Uploader
 	@State private var busy = false
 	@State private var error: String?
+	@State private var discarding = false
 
 	private var media: [InboxItem] { items.filter { $0.file != nil } }
 	private var links: [InboxItem] { items.filter { $0.file == nil && $0.text != nil } }
@@ -43,13 +44,16 @@ struct InboxSheet: View {
 			}
 			.scrollContentBackground(.hidden)
 			.background(Ink.bg.ignoresSafeArea())
-			.navigationTitle("Compartilhado com o Albums")
+			.navigationTitle("Compartilhado")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Descartar") { items.forEach(Inbox.remove); done() }
+					Button("Descartar") { discarding = true }
 				}
 			}
+			.confirmationDialog("Descartar o que foi compartilhado?", isPresented: $discarding, titleVisibility: .visible) {
+				Button("Descartar", role: .destructive) { items.forEach(Inbox.remove); done() }
+			} message: { Text("As fotos continuam na sua galeria; só não vão para um álbum.") }
 			.overlay { if busy { ProgressView().padding(20).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20)) } }
 		}
 		.task { if repo.albums == nil { try? await repo.loadHome() } }
