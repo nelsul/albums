@@ -2,16 +2,27 @@ import AlbumsKit
 import SwiftUI
 
 private struct Example {
-	let kind: AlbumKind, title: String, when: String, place: String, dot: Color
+	let kind: AlbumKind, title: String, when: String, place: String, dot: Color, photo: String
 }
 
 private let examples = [
-	Example(kind: .trip, title: "Patagônia", when: "3–10 fev", place: "Calafate · Chaltén · Ushuaia", dot: Color(hex: 0x5AB0FF)),
-	Example(kind: .wedding, title: "Ana & Léo", when: "Sáb, 14 nov", place: "Fazenda Vila Rica", dot: Color(hex: 0xFFE3B0)),
-	Example(kind: .birthday, title: "30 da Bia", when: "Sáb, 2 out", place: "Casa da Bia", dot: Color(hex: 0xFFD66B)),
-	Example(kind: .dayOut, title: "Domingo no parque", when: "Dom, 9 mar", place: "Ibirapuera", dot: Ink.mint),
-	Example(kind: .nightOut, title: "Sexta no Baixo", when: "Sex, 21 nov", place: "Centro", dot: Color(hex: 0xFF2E93)),
+	Example(kind: .trip, title: "Curitiba", when: "11–18 nov", place: "MON · Jardim Botânico", dot: Color(hex: 0x5AB0FF), photo: "welcome-trip"),
+	Example(kind: .wedding, title: "Marcos & Larissa", when: "Sáb, 14 nov", place: "Curitiba", dot: Color(hex: 0xFFE3B0), photo: "welcome-wedding"),
+	Example(kind: .dayOut, title: "Domingo no parque", when: "Dom, 16 nov", place: "Curitiba", dot: Ink.mint, photo: "welcome-dayout"),
+	Example(kind: .nightOut, title: "Sexta no Baixo", when: "Sex, 13 nov", place: "Largo da Ordem", dot: Color(hex: 0xFF2E93), photo: "welcome-nightout"),
 ]
+
+/// The welcome photos live only on Nelson's Mac (Resources/Welcome is git-ignored: the repo is public
+/// and they show real people). Without them a card shows its kind's colors.
+private enum WelcomePhotos {
+	static let cache: [String: UIImage] = {
+		var out: [String: UIImage] = [:]
+		for e in examples {
+			if let url = Bundle.main.url(forResource: e.photo, withExtension: "jpg"), let img = UIImage(contentsOfFile: url.path) { out[e.photo] = img }
+		}
+		return out
+	}()
+}
 
 /// First screen, as in Apple Invites: example albums turning by themselves (or by dragging) over a
 /// backdrop in their colors, then email and code in a glass sheet. The same flow as Lite.
@@ -25,13 +36,18 @@ struct WelcomeView: View {
 	@State private var askingCode = false
 	@State private var busy = false
 	@State private var error: String?
+	@FocusState private var emailFocused: Bool
 
 	private var current: Example { examples[((index % examples.count) + examples.count) % examples.count] }
 
 	var body: some View {
 		ZStack(alignment: .bottom) {
 			Ink.bg.ignoresSafeArea()
-			kindGradient(current.kind).opacity(0.6).blur(radius: 40).ignoresSafeArea()
+			// The middle card's photo, blurred behind everything (its colors where there's no photo).
+			kindGradient(current.kind).opacity(0.6)
+				.overlay { if let img = WelcomePhotos.cache[current.photo] { Image(uiImage: img).resizable().scaledToFill().opacity(0.7) } }
+				.blur(radius: 50, opaque: true)
+				.ignoresSafeArea()
 				.animation(.easeInOut(duration: 0.6), value: index)
 			LinearGradient(colors: [Ink.bg.opacity(0.1), Ink.bg.opacity(0.35), Ink.bg], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
 
@@ -113,13 +129,21 @@ struct WelcomeView: View {
 				.accessibilityLabel("Fechar")
 			}
 			if askingCode {
-				field("Código de 6 dígitos", text: $code, keyboard: .numberPad)
+				CodeBoxes(code: $code, wrong: error != nil && code.isEmpty)
 					.onChange(of: code) { _, new in if new.count == 6 { verify() } }
-				button("Entrar", action: verify, enabled: code.count == 6)
-				Button("Usar outro e-mail") { askingCode = false; code = ""; error = nil }
-					.font(Type.label).foregroundStyle(Ink.muted).touchTarget()
+					.overlay { if busy { ProgressView().tint(Ink.text).padding(10).glassEffect(.regular, in: Circle()) } }
+				// Six digits sign in by themselves: no button to tap.
+				HStack {
+					Button("Usar outro e-mail") { askingCode = false; code = ""; error = nil }
+					Spacer()
+					Button("Reenviar código") { code = ""; sendCode() }.disabled(busy)
+				}
+				.font(Type.label).foregroundStyle(Ink.muted).frame(minHeight: 44)
 			} else {
 				field("Seu e-mail", text: $email, keyboard: .emailAddress)
+					.focused($emailFocused)
+					.onAppear { emailFocused = true }
+					.onSubmit(sendCode)
 				button("Receber código", action: sendCode, enabled: email.contains("@"))
 			}
 			if let error { Text(error).font(Type.label).foregroundStyle(Ink.error) }
@@ -170,35 +194,97 @@ struct WelcomeView: View {
 	}
 }
 
-/// An example album card: the kind's colors, its pill, the people, the title and when and where.
+/// An example album card: a photo from a real album, the kind's pill, and the title, when and where
+/// over a dark fade, like an invitation.
 private struct ExampleCard: View {
 	let e: Example
 
 	var body: some View {
 		kindGradient(e.kind)
-			.overlay(LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom))
+			.overlay {
+				if let img = WelcomePhotos.cache[e.photo] {
+					Image(uiImage: img).resizable().scaledToFill().allowsHitTesting(false)
+				}
+			}
+			.overlay(LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .clear, location: 0.25),
+				.init(color: .clear, location: 0.45), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom))
 			.overlay(alignment: .topLeading) {
 				HStack(spacing: 6) { Circle().fill(e.dot).frame(width: 8, height: 8); Text(e.kind.label).font(Type.text(13, .bold)) }
 					// A tint, not Liquid Glass: glass doesn't follow the card's tilt.
-					.foregroundStyle(Ink.text).padding(.horizontal, 12).frame(height: 32)
-					.background(.black.opacity(0.3), in: Capsule()).padding(14)
+					.foregroundStyle(.white).padding(.horizontal, 12).frame(height: 32)
+					.background(.black.opacity(0.35), in: Capsule())
+					.overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
+					.padding(14)
 			}
-			.overlay(alignment: .bottom) {
-				VStack(spacing: 6) {
-					HStack(spacing: -8) {
-						ForEach([Ink.butter, Ink.sky, Color(hex: 0xFF9FB8), Ink.mint], id: \.self) { c in
-							Circle().fill(c).frame(width: 30, height: 30).overlay(Circle().stroke(.white, lineWidth: 2))
-						}
-					}
-					Text(e.title).font(Type.display(30)).foregroundStyle(Ink.text).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
-					Text(e.when).font(Type.text(14, .bold)).foregroundStyle(Ink.text.opacity(0.9))
-					Text(e.place).font(Type.text(13)).foregroundStyle(Ink.text.opacity(0.75)).lineLimit(1)
+			.overlay(alignment: .bottomLeading) {
+				VStack(alignment: .leading, spacing: 4) {
+					Text(e.title).font(Type.display(30)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7)
+						.shadow(color: .black.opacity(0.4), radius: 8, y: 2)
+					Text(e.when).font(Type.text(14, .bold)).foregroundStyle(.white.opacity(0.95))
+					Text(e.place).font(Type.text(13, .medium)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
 				}
-				.padding(.horizontal, 14).padding(.bottom, 22)
+				.padding(.horizontal, 18).padding(.bottom, 20)
 			}
-			.clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-			.overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).stroke(.white.opacity(0.25), lineWidth: 1))
-			.shadow(color: .black.opacity(0.4), radius: 24, y: 16)
+			.clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+			.overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).stroke(.white.opacity(0.3), lineWidth: 1))
+			.shadow(color: .black.opacity(0.5), radius: 30, y: 20)
+	}
+}
+
+/// Six boxes for the email code. A hidden field takes the typing (and iOS's "From Mail" suggestion);
+/// the boxes show the digits, the next one lit, and shake when the code is wrong.
+private struct CodeBoxes: View {
+	@Binding var code: String
+	var wrong: Bool
+	@FocusState private var focused: Bool
+	@State private var shake: CGFloat = 0
+
+	var body: some View {
+		ZStack {
+			TextField("", text: $code)
+				.keyboardType(.numberPad).textContentType(.oneTimeCode)
+				.focused($focused)
+				.foregroundStyle(.clear).tint(.clear)
+				.accessibilityLabel("Código de 6 dígitos")
+				.onChange(of: code) { _, new in
+					let digits = String(new.filter(\.isNumber).prefix(6))
+					if digits != new { code = digits }
+				}
+			HStack(spacing: 8) {
+				ForEach(0..<6, id: \.self) { i in
+					let chars = Array(code)
+					let on = focused && i == min(chars.count, 5)
+					Text(i < chars.count ? String(chars[i]) : "")
+						.font(Type.display(30)).monospacedDigit().foregroundStyle(Ink.text)
+						.frame(maxWidth: .infinity).frame(height: 62)
+						.background(.white.opacity(i < chars.count ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+						.overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+							.stroke(wrong ? Ink.error : on ? Ink.text : .white.opacity(0.15), lineWidth: on || wrong ? 2 : 1))
+						.overlay(alignment: .bottom) {
+							if on && i >= chars.count { Capsule().fill(Ink.text).frame(width: 18, height: 3).padding(.bottom, 12).opacity(0.9) }
+						}
+						.scaleEffect(i < chars.count ? 1 : 0.97)
+						.animation(.spring(duration: 0.25), value: chars.count)
+				}
+			}
+			.modifier(Shake(amount: shake))
+			.allowsHitTesting(false)
+		}
+		.contentShape(Rectangle())
+		.onTapGesture { focused = true }
+		.onAppear { focused = true }
+		.onChange(of: wrong) { _, w in if w { withAnimation(.linear(duration: 0.4)) { shake += 1 } } }
+	}
+}
+
+private struct Shake: GeometryEffect {
+	var amount: CGFloat
+	var animatableData: CGFloat {
+		get { amount }
+		set { amount = newValue }
+	}
+	func effectValue(size: CGSize) -> ProjectionTransform {
+		ProjectionTransform(CGAffineTransform(translationX: 10 * sin(amount * .pi * 6), y: 0))
 	}
 }
 
