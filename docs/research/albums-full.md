@@ -56,7 +56,26 @@ The full app only; Lite keeps its fixed 3-column grid (decided 2026-11-30). In A
   - Drag a finger across the grid to select many photos.
   - An embedded photo picker inside the album: `.photosPickerStyle(.inline)` on iOS, the embedded picker on Android.
 
-## 4. Uploads and background work
+## 4. The trip itinerary (Roteiro) [server]
+
+Like curitiba-trip's Roteiro, but places are found, not typed in by hand. **Everything here is free:** no Google API and no paid map.
+
+- **Where it lives:** a trip's glass bar becomes Fotos · Roteiro · Mapa. Roteiro shows the day's map on top and the day's stops below, with the day tickets to switch days.
+- **The day's map:** the stay (green house), the stops numbered in order, the street route between them, and the way back dotted, as in curitiba-trip. Free OpenStreetMap tiles (MapLibre with OpenFreeMap), credited "© OpenStreetMap".
+- **A stop:** time, place, how to get there (a pé, carro, Uber, ônibus) and a note. "Fomos!" counts for the whole group.
+- **Adding a place, three ways:**
+  1. **Search** OpenStreetMap through the API (Photon, as curitiba-trip's `/api/places`), ranked near the trip.
+  2. **A Google Maps link:** pasted, or shared from Google Maps (Compartilhar › Albums, the share target in §6). The API follows the short link and reads the name and coordinates from the full URL; the address comes from Photon's reverse geocoding. Test with many kinds of links first (some carry only a place code: then search the name that came with it), and check that Google's cookie consent page doesn't answer instead when the server is in Europe.
+  3. **Mark on the map:** drag a pin and name it, for what OpenStreetMap doesn't have.
+- **What is saved:** name, category (comer, passeio, outro), address, lat/lng, the Google link if there was one, hours when OpenStreetMap has them, and a note. It's our data, kept as long as the album.
+- **Photos of a place:** the album's photos taken within ~150 m of it show up by themselves (originals keep their GPS), and anyone can add photos by hand from the gallery.
+- **Google's photos, hours and reviews:** only through "Ver no Google Maps" (opens the place in the Google Maps app) and "Rota no Google Maps" (the day's stops as waypoints). Links are free; the Places API is not (about US$ 0.05 per place opened with photos and reviews, checked 2026-12-01), and its terms forbid keeping that content or showing it on a non-Google map.
+- **Stays (Hospedagem):** casa, hotel or Airbnb, with an address (searched, pasted from a link or marked on the map), check-in and check-out days, and who sleeps there. Each person's day starts and ends at their own stay, as in curitiba-trip.
+- **Who edits:** to decide. curitiba-trip lets only admins change places and days; here it could be the owner, or everyone in the trip.
+- **Photon:** the public server asks for fair use, which a few groups fit. If the app grows, run Photon on our own server (also free).
+- **Server:** tables for places, stays (and who sleeps where), days and stops, all tied to the album; endpoints for search, reading a Google link, and the route between stops (OpenStreetMap routing, or straight lines when it doesn't answer).
+
+## 5. Uploads and background work
 
 - **Progress on the lock screen.**
   - Android 16: progress-centric notifications (`Notification.ProgressStyle`) and Live Updates.
@@ -69,19 +88,19 @@ The full app only; Lite keeps its fixed 3-column grid (decided 2026-11-30). In A
   - With FCM and APNs, likes, comments, invites and requests to join arrive at once.
   - The API needs device tokens and a sender, plus the FCM key and the Apple key. Once built, Lite gets it too.
 
-## 5. The system around the app
+## 6. The system around the app
 
 - **Widgets:** "the photo of the day from the trip" and "Dia 6 de 12" (Glance on Android, interactive WidgetKit on iOS).
-- **Share into an album:** from the gallery or the camera through the system share sheet (a Share Extension on iOS, a share target on Android).
+- **Share into an album:** from the gallery or the camera through the system share sheet (a Share Extension on iOS, a share target on Android). It also takes Google Maps links into the Roteiro (§4).
 - **Shortcuts and Siri:** App Intents such as "Adicionar fotos à viagem de Floripa", and albums in system search.
 - **Passkeys [accounts]:** sign in with a passkey besides the email code (Credential Manager on Android, AuthenticationServices on iOS). This could also go to Lite.
 
-## 6. Large screens
+## 7. Large screens
 
 - **Android:** apps targeting API 36 can no longer lock orientation or size on tablets and foldables. The full app needs adaptive layouts: grid and photo side by side, or album list and album.
 - **iOS:** the same applies to iPad and to iOS 26's resizable windows.
 
-## 7. Code
+## 8. Code
 
 - **iOS 26:**
   - `@Observable` instead of `ObservableObject`, so fewer views redraw.
@@ -89,7 +108,7 @@ The full app only; Lite keeps its fixed 3-column grid (decided 2026-11-30). In A
   - `#Preview` for faster screen work.
 - **Android 16:** current APIs with no `SDK_INT` checks, in the `:full` module, reusing `:core`.
 
-## 8. Maybe later
+## 9. Maybe later
 
 - **On-device AI:** a summary of each trip day, suggested captions, and "best photos of the day".
 - **How:** Foundation Models on iOS 26, Gemini Nano on Android.
@@ -104,14 +123,14 @@ The full app only; Lite keeps its fixed 3-column grid (decided 2026-11-30). In A
 5. **HDR** (server, then both apps).
 6. **Large-screen layouts.** Required on Android 16.
 7. **Looks for the other album kinds.**
-8. **The trip map, widgets, and sharing into an album.**
+8. **The Roteiro** (§4), with the trip map, widgets, and sharing into an album.
 9. **Passkeys** (accounts) and **AI.**
 
 **Not tied to the OS version, so these could also reach Lite:**
 - the fonts;
 - push;
 - the other album kinds' looks;
-- the trip map;
+- the trip map and the Roteiro;
 - passkeys.
 
 Lite keeps its fixed grid.
