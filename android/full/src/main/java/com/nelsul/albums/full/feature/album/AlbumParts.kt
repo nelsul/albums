@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,11 +81,11 @@ import java.time.LocalDate
 
 /** The cover moves at half speed while the grid scrolls (parallax); confetti for birthdays, a glow for nights out. */
 @Composable
-internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState, onPeople: () -> Unit) {
+internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState, onPeople: () -> Unit, height: androidx.compose.ui.unit.Dp = 400.dp, live: Boolean = true) {
 	val start = Trips.parse(a.startsOn)
 	val end = Trips.parse(a.endsOn)
-	Box(Modifier.fillMaxWidth().height(400.dp).clipToBounds()) {
-		Box(Modifier.fillMaxSize().sharedCover(a.id).graphicsLayer {
+	Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
+		Box(Modifier.fillMaxSize().then(if (live) Modifier.sharedCover(a.id) else Modifier).graphicsLayer {
 			// Only while the hero is the first item: half the scroll, so the photo drifts behind the title.
 			val off = if (grid.firstVisibleItemIndex == 0) grid.firstVisibleItemScrollOffset.toFloat() else 0f
 			translationY = off * 0.5f
@@ -126,9 +127,15 @@ private fun Confetti(modifier: Modifier) {
 /** The days of the trip as boarding passes: "TUDO" with the count, then QUA 11/11, HOJE 12/11… */
 @Composable
 internal fun DayTickets(days: List<LocalDate>, selected: LocalDate?, total: Int, grouped: Map<LocalDate, List<Media>>, p: AlbumPalette, onPick: (LocalDate?) -> Unit) {
-	val state = rememberLazyListState()
 	val today = LocalDate.now()
-	LaunchedEffect(selected) { state.animateScrollToItem(((selected?.let { days.indexOf(it) + 1 } ?: 0) - 1).coerceAtLeast(0)) }
+	val target = ((selected?.let { days.indexOf(it) + 1 } ?: 0) - 1).coerceAtLeast(0)
+	// Already on the day when it appears (the grid shows the strip again after a zoom level change: it used to
+	// slide in from the first day); scrolled there when the day changes.
+	val state = rememberLazyListState(initialFirstVisibleItemIndex = target)
+	var placed by remember { mutableStateOf(false) }
+	LaunchedEffect(selected) {
+		if (placed) state.animateScrollToItem(target) else placed = true
+	}
 	LazyRow(Modifier.fillMaxWidth().padding(top = 18.dp), state, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 4.dp)) {
 		item { Ticket("TUDO", "$total", selected == null, p) { onPick(null) } }
 		items(days) { d -> Ticket(if (d == today) "HOJE" else d.weekdayShort, d.short, selected == d, p, faded = grouped[d].isNullOrEmpty()) { onPick(d) } }
@@ -188,27 +195,49 @@ internal fun SectionHeader(day: LocalDate?, n: Int, loaded: Boolean, selection: 
 	}
 }
 
+/** Something to do with a photo from its tile's menu (holding it). */
+internal class TileAction(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val destructive: Boolean = false, val run: () -> Unit)
+
 /**
  * A photo at the gallery's level. One per row: the whole photo, uncropped, with its likes and comments under it.
- * Three per row or fewer: likes and comments on the tile. Each tile decodes at its own size in pixels, so every
- * level stays sharp without decoding more than shows.
+ * Three per row or fewer: likes and comments on the tile. Levels share decode sizes ([tilePixels]), so a pinch
+ * reuses what's decoded. At one per row, a near-square photo shows its 3-per-row tile ([standIn]) until the
+ * full width is ready. Only the grid at rest ([live]) takes part in the zoom into the photo. Holding a tile
+ * opens its [menu].
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: Boolean = false, picked: Boolean? = null, onClick: () -> Unit) {
+internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: Boolean = false, picked: Boolean? = null, live: Boolean = true, standIn: String? = null, menu: List<TileAction> = emptyList(), onClick: () -> Unit) {
 	val one = columns == 1
+	var menuOpen by remember { mutableStateOf(false) }
 	Column {
 		Box(
 			Modifier.fillMaxWidth().aspectRatio(if (one) (m.aspect ?: 1f).coerceIn(0.5f, 2.2f) else 1f).background(p.tile)
 				.then(if (chosen || picked == true) Modifier.border(3.dp, p.pick) else Modifier)
 				.graphicsLayer { alpha = if (picked != null && !m.canSave) 0.4f else 1f }
-				.clickable(role = if (picked != null) Role.Checkbox else Role.Image, onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir", onClick = onClick),
+				.combinedClickable(
+					role = if (picked != null) Role.Checkbox else Role.Image,
+					onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir",
+					onLongClickLabel = if (menu.isNotEmpty()) "Mais opções" else null,
+					onLongClick = if (menu.isNotEmpty()) ({ menuOpen = true }) else null,
+					onClick = onClick,
+				),
 		) {
-			Box(Modifier.fillMaxSize().sharedMedia(m.id, enabled = picked == null)) {
+			Box(Modifier.fillMaxSize().sharedMedia(m.id, enabled = picked == null && live)) {
 				if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize())
 				val url = if (one) m.fullUrl else m.gridUrl.ifEmpty { m.fullUrl }
 				// Above 480 px (one or few per row on a big screen) the display version is sharper than the thumbnail.
 				val best = if (!one && tilePx > 480) m.fullUrl.ifEmpty { url } else url
-				if (best.isNotEmpty()) MediaImage(best, Modifier.fillMaxSize(), sizePx = tilePx, contentScale = ContentScale.Crop)
+				// A square crop of a wide photo would jump when the real one arrives: those keep the placeholder.
+				val stand = standIn?.takeIf { one && (m.aspect ?: 0f) in 0.85f..1.18f }
+				if (best.isNotEmpty()) MediaImage(best, Modifier.fillMaxSize(), sizePx = tilePx, contentScale = ContentScale.Crop, standIn = stand)
+			}
+			if (menu.isNotEmpty()) DropdownMenu(menuOpen, { menuOpen = false }, containerColor = p.surface, shape = RoundedCornerShape(18.dp)) {
+				menu.forEach { a ->
+					val tint = if (a.destructive) Color(0xFFFF6B6B) else p.text
+					DropdownMenuItem({ Text(a.label, style = Type.body, color = tint) }, { menuOpen = false; a.run() },
+						leadingIcon = { Icon(a.icon, null, Modifier.size(20.dp), tint = tint) }, modifier = Modifier.heightIn(min = 48.dp))
+				}
 			}
 			if (m.isVideo && columns <= 7) Row(
 				Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x8C000000)).padding(horizontal = 5.dp, vertical = 2.dp),

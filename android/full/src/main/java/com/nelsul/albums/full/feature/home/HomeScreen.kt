@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,7 +74,7 @@ import com.nelsul.albums.full.ui.Type
 import com.nelsul.albums.full.ui.sharedCover
 import kotlinx.coroutines.launch
 
-private val filters = listOf(null to "Todos", AlbumKind.Trip to "Viagens", AlbumKind.Wedding to "Casamentos", AlbumKind.Birthday to "Aniversários", AlbumKind.DayOut to "Rolês de dia", AlbumKind.NightOut to "Rolês de noite")
+private val filters = listOf(null to "Tudo", AlbumKind.Trip to "Viagens", AlbumKind.Wedding to "Casamentos", AlbumKind.Birthday to "Aniversários", AlbumKind.DayOut to "Rolês de dia", AlbumKind.NightOut to "Rolês de noite")
 
 /** The albums I'm in, as in Apple Invites: the featured one big, the others in a grid. */
 @Composable
@@ -90,6 +91,8 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 	val waiting by Repo.waiting.collectAsState()
 	val scope = rememberCoroutineScope()
 	var busyId by remember { mutableStateOf<String?>(null) }
+	var allWaiting by rememberSaveable { mutableStateOf(false) }
+	var tries by remember { mutableIntStateOf(0) }
 	// Answering an invite or dropping a request, then the lists again.
 	fun answer(id: String, action: suspend () -> Unit, then: () -> Unit = {}) {
 		busyId = id
@@ -100,7 +103,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 		}
 	}
 
-	LaunchedEffect(arrivals) {
+	LaunchedEffect(arrivals, tries) {
 		try { Repo.loadHome(); error = null } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
 	}
 	// Friend requests waiting show as a dot on my avatar. The account service being slow mustn't hold the albums.
@@ -155,18 +158,28 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 				item {
 					Text("Convites e pedidos", style = Type.heading, color = AppColors.text, modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp))
 				}
-				items(waiting, key = { "w" + it.albumId }) { w ->
+				// Two at most, so the albums still show on the first screen; the rest a tap away.
+				items(if (allWaiting) waiting else waiting.take(2), key = { "w" + it.albumId }) { w ->
 					WaitingCard(w, busy = busyId == w.albumId,
 						onAccept = { answer(w.albumId, { Api.acceptInvite(w.albumId); Repo.loadHome() }) { onOpen(w.albumId) } },
 						onDecline = { answer(w.albumId, { if (w.isInvited) Api.declineInvite(w.albumId) else Api.withdrawRequest(w.albumId) }) },
 					)
 				}
+				if (waiting.size > 2 && !allWaiting) item {
+					Text("Ver todos (${waiting.size})", style = Type.label.copy(fontWeight = FontWeight.Bold), color = AppColors.text,
+						modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button) { allWaiting = true }.padding(horizontal = 4.dp, vertical = 12.dp))
+				}
 			}
 			if (error != null && albums != null) item { Text(error!!, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
 			when {
 				albums == null && error == null -> item { Text("Carregando…", style = Type.label, color = AppColors.muted, modifier = Modifier.padding(24.dp)) }
-				error != null && albums == null -> item { Text(error!!, style = Type.label, color = AppColors.error, modifier = Modifier.padding(24.dp)) }
-				featured == null -> item { Empty(filter == null, onNewTrip) }
+				error != null && albums == null -> item {
+					Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+						Text(error!!, style = Type.body, color = AppColors.text)
+						PillButton("Tentar de novo", { error = null; tries++ }, Modifier.padding(top = 16.dp))
+					}
+				}
+				featured == null -> item { Empty(filter == null, onNewTrip) { joining = true } }
 				else -> {
 					item { Featured(featured, coverOf(featured, covers)) { onOpen(featured.id) } }
 					if (others.isNotEmpty()) item {
@@ -181,6 +194,8 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 				}
 			}
 		}
+
+		NotificationOffer(albums.orEmpty().isNotEmpty())
 
 		if (joining) JoinSheet(
 			onClose = { joining = false; scope.launch { runCatching { Repo.loadWaiting() } } },
@@ -276,11 +291,14 @@ private fun Small(a: Album, cover: String?, modifier: Modifier, onClick: () -> U
 }
 
 @Composable
-private fun Empty(all: Boolean, onNewTrip: () -> Unit) {
+private fun Empty(all: Boolean, onNewTrip: () -> Unit, onJoin: () -> Unit) {
 	Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
 		Text(if (all) "Nenhum álbum ainda" else "Nenhum álbum deste tipo", style = Type.title, color = AppColors.text)
 		Text("Crie um álbum ou entre num álbum com o código que te mandaram.", style = Type.body, color = AppColors.muted, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
 		PillButton("Criar álbum", onNewTrip, Modifier.fillMaxWidth())
+		Text("Entrar com código", style = Type.button, color = AppColors.text,
+			modifier = Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onJoin).padding(vertical = 14.dp),
+			textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 	}
 }
 
@@ -344,6 +362,15 @@ private fun JoinSheet(onClose: () -> Unit, onJoined: (String) -> Unit, onExpired
 						)
 					}
 					error?.let { Text(it, style = Type.label, color = AppColors.error) }
+					// A code copied from the invite message: one tap, read only then (Android shows that it was read).
+					val clipboard = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+					if (code.isEmpty() && clipboard?.hasPrimaryClip() == true) Text("Colar código", style = Type.label.copy(fontWeight = FontWeight.Bold), color = AppColors.text,
+						modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button) {
+							val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(null)?.toString().orEmpty()
+							// The code alone, or the last word of the invite text.
+							code = text.trim().split(Regex("\\s+")).lastOrNull { it.length in 6..12 }?.filter { it.isLetterOrDigit() }?.uppercase()?.take(12).orEmpty()
+							if (code.length >= 6) look()
+						}.padding(horizontal = 4.dp, vertical = 12.dp))
 					PillButton("Ver álbum", ::look, Modifier.fillMaxWidth(), enabled = code.length >= 6, loading = busy)
 				} else {
 					// Outside, only the cover, the name and the owner.
@@ -376,4 +403,28 @@ private fun JoinSheet(onClose: () -> Unit, onJoined: (String) -> Unit, onExpired
 			}
 		}
 	}
+}
+
+/**
+ * Asked with context, once: after the person has an album, what system notifications are for, then the
+ * system's question (Android 13+). "Agora não" is remembered; the album asks again only when sending photos.
+ */
+@Composable
+private fun NotificationOffer(hasAlbums: Boolean) {
+	val ctx = androidx.compose.ui.platform.LocalContext.current
+	val prefs = remember { ctx.getSharedPreferences("notifications", 0) }
+	val granted = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+	var open by remember { mutableStateOf(false) }
+	LaunchedEffect(hasAlbums, granted) {
+		if (hasAlbums && !granted && !prefs.getBoolean("offered", false)) { kotlinx.coroutines.delay(1200); open = true }
+	}
+	val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+	fun done() { open = false; prefs.edit().putBoolean("offered", true).apply() }
+	if (open) androidx.compose.material3.AlertDialog(
+		onDismissRequest = ::done,
+		title = { Text("Quer saber quando alguém curtir ou comentar?") },
+		text = { Text("Avisamos de fotos novas, curtidas, comentários e convites nos seus álbuns. Dá para mudar depois nos ajustes do Android.") },
+		confirmButton = { androidx.compose.material3.TextButton({ done(); ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("Ativar") } },
+		dismissButton = { androidx.compose.material3.TextButton(::done) { Text("Agora não") } },
+	)
 }

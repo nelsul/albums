@@ -1,12 +1,19 @@
 package com.nelsul.albums.core
 
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import com.nelsul.albums.core.Feeds.mergeTop
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -67,17 +74,50 @@ object Repo {
 		covers.update { it - id }
 	}
 
+	/** The home screen as last seen, so a launch shows it at once (refreshed behind). */
+	@Serializable
+	private data class HomeSnapshot(val me: Person? = null, val albums: List<Album> = emptyList(), val covers: Map<String, String> = emptyMap(), val waiting: List<InvitePreview> = emptyList())
+
+	private var homeFile: File? = null
+
+	/** At launch, with a session: the home screen from the last time, before the network answers. */
+	fun restore(context: Context) {
+		val f = File(context.noBackupFilesDir, "home.json").also { homeFile = it }
+		if (TokenStore.token == null || !f.exists()) return
+		runCatching { Http.json.decodeFromString<HomeSnapshot>(f.readText()) }
+			.onFailure { Log.w("Repo", "unreadable home cache", it); f.delete() }
+			.getOrNull()?.let { h ->
+				if (albums.value == null) albums.value = h.albums
+				if (me.value == null) me.value = h.me
+				covers.update { h.covers + it }
+				if (waiting.value.isEmpty()) waiting.value = h.waiting
+			}
+	}
+
+	private suspend fun saveHome() {
+		val f = homeFile ?: return
+		val h = HomeSnapshot(me.value, albums.value ?: return, covers.value, waiting.value)
+		withContext(Dispatchers.IO) { runCatching { f.writeText(Http.json.encodeToString(h)) } }
+	}
+
+	/** Answers from a session that ended meanwhile (signed out, or another person signed in) are dropped. */
+	private fun same(session: String?) = session != null && TokenStore.token == session
+
 	suspend fun loadHome() = coroutineScope {
+		val session = TokenStore.token
 		val meJob = async { runCatching { Api.me() }.getOrNull() }
+		val waitingJob = async { runCatching { Api.waiting() }.getOrNull() }
 		val list = Api.albums()
+		if (!same(session)) return@coroutineScope
 		albums.value = list
-		meJob.await()?.let { me.value = it }
-		launch { runCatching { Api.unreadNotifications() }.getOrNull()?.let { unread.value = it } }
-		launch { runCatching { loadWaiting() } }
-		// Automatic covers: the newest photo of each album without a chosen one (one small request each).
-		list.filter { it.id !in covers.value && it.coverUrl.isEmpty() }.map { a ->
+		meJob.await()?.let { if (same(session)) me.value = it }
+		launch { runCatching { Api.unreadNotifications() }.getOrNull()?.let { if (same(session)) unread.value = it } }
+		// Automatic covers come with each album; only an older server needs one small request per album.
+		list.filter { it.autoCoverUrl == null && it.id !in covers.value && it.coverUrl.isEmpty() }.map { a ->
 			async { runCatching { Api.feed(a.id, limit = 1).items.firstOrNull()?.coverUrl?.takeIf { it.isNotEmpty() } }.getOrNull()?.let { a.id to it } }
-		}.awaitAll().filterNotNull().let { found -> covers.update { it + found } }
+		}.awaitAll().filterNotNull().let { found -> if (found.isNotEmpty() && same(session)) covers.update { it + found } }
+		waitingJob.await()?.let { if (same(session)) waiting.value = it }
+		if (same(session)) saveHome()
 	}
 
 	suspend fun loadAlbum(id: String): Album {
@@ -86,39 +126,79 @@ object Repo {
 		return a
 	}
 
-	/** How many items one request brings (the API's maximum). */
-	private const val PAGE = 100
+	/** How many items one request brings (the API's maximum; older servers allow 100). */
+	private var page = 500
+
+	/** One page, falling back to 100 per page once on an older server (it answers 400 above that). */
+	private suspend fun feedPage(albumId: String, before: String? = null): Feed = try {
+		Api.feed(albumId, before = before, limit = page)
+	} catch (e: ApiError) {
+		if (e.status != 400 || page == 100) throw e
+		page = 100
+		Api.feed(albumId, before = before, limit = page)
+	}
+
+	/** When each album's feed was last loaded whole (elapsed realtime), and last looked at for changes. */
+	private val loadedAt = mutableMapOf<String, Long>()
+	private val lookedAt = mutableMapOf<String, Long>()
 
 	/**
-	 * The whole album, newest moment first. The first page shows at once and the rest follows page by page
-	 * (the list is small: what weighs is the pictures, and the grid only loads the ones on screen). When
-	 * the album is already on screen, the new list replaces it in one go once complete.
+	 * Opening an album: the first time, the whole feed; back within a minute (from a photo, from its people),
+	 * nothing; later, a light look at the top (new photos) instead of every page again.
+	 */
+	suspend fun openFeed(albumId: String) {
+		val at = loadedAt[albumId]
+		when {
+			feeds.value[albumId] == null || at == null -> loadFeed(albumId)
+			SystemClock.elapsedRealtime() - at < 60_000 -> Unit
+			else -> refreshFeed(albumId)
+		}
+	}
+
+	/**
+	 * The whole album, newest moment first. The first page shows at once and the rest follows in one go
+	 * once complete (not page by page: each change redraws the grid). When the album is already on screen,
+	 * the new list replaces it once complete.
 	 */
 	suspend fun loadFeed(albumId: String) {
+		val session = TokenStore.token
 		val showing = feeds.value[albumId] != null
 		val all = mutableListOf<Media>()
 		var next: String? = null
 		do {
-			val page = Api.feed(albumId, before = next, limit = PAGE)
-			all += page.items
-			next = page.next
-			if (!showing) feeds.update { it + (albumId to all.toList()) }
+			val p = feedPage(albumId, before = next)
+			all += p.items
+			next = p.next
+			if (!showing && all.size == p.items.size && next != null && same(session)) feeds.update { it + (albumId to all.toList()) }
 		} while (next != null)
+		if (!same(session)) return
 		feeds.update { it + (albumId to all.toList()) }
+		loadedAt[albumId] = SystemClock.elapsedRealtime()
+		lookedAt[albumId] = loadedAt.getValue(albumId)
 		all.firstOrNull { it.coverUrl.isNotEmpty() }?.let { m -> covers.update { it + (albumId to m.coverUrl) } }
 	}
 
 	/**
 	 * A light look for what changed while the album is open: the first page (where new photos land), merged
-	 * into what's loaded, plus these items one by one (this phone's uploads, wherever their date puts them).
+	 * into what's loaded (off the main thread), plus these items, all at once (this phone's uploads, wherever
+	 * their date puts them). Without [items], at most every 30 seconds.
 	 */
 	suspend fun refreshFeed(albumId: String, items: Collection<String> = emptyList()) {
 		val old = feeds.value[albumId] ?: return loadFeed(albumId)
-		val page = Api.feed(albumId, limit = PAGE)
-		val merged = if (page.next == null) page.items else mergeTop(old, page.items)
-		val extra = items.filter { id -> merged.none { it.id == id } || merged.first { it.id == id }.isPending }
-			.mapNotNull { id -> runCatching { Api.media(id) }.getOrNull() }.associateBy { it.id }
-		feeds.update { it + (albumId to merged.map { m -> extra[m.id] ?: m }) }
+		val now = SystemClock.elapsedRealtime()
+		if (items.isEmpty() && lookedAt[albumId]?.let { now - it < 30_000 } == true) return
+		val session = TokenStore.token
+		val p = feedPage(albumId)
+		val merged = withContext(Dispatchers.Default) { if (p.next == null) p.items else mergeTop(old, p.items) }
+		val ids = merged.associateBy { it.id }
+		val extra = coroutineScope {
+			items.filter { id -> ids[id]?.isPending != false }
+				.map { id -> async { runCatching { Api.media(id) }.getOrNull() } }.awaitAll().filterNotNull()
+		}
+		if (!same(session)) return
+		val result = withContext(Dispatchers.Default) { extra.fold(merged) { l, m -> Feeds.inserting(l, m) } }
+		feeds.update { it + (albumId to result) }
+		lookedAt[albumId] = SystemClock.elapsedRealtime()
 	}
 
 	fun forget(mediaId: String, albumId: String) = feeds.update { m -> m + (albumId to (m[albumId] ?: emptyList()).filterNot { it.id == mediaId }) }
@@ -131,6 +211,9 @@ object Repo {
 	fun put(a: Album) = albums.update { l -> l?.map { if (it.id == a.id) a else it } }
 
 	fun clear() {
+		homeFile?.delete()
+		loadedAt.clear()
+		lookedAt.clear()
 		me.value = null
 		account.value = null
 		friends.value = null
@@ -169,8 +252,8 @@ fun formatAgo(iso: String): String = runCatching {
 
 fun today(): LocalDate = LocalDate.now()
 
-/** The cover to show: the one the owner chose, else the newest photo. */
-fun coverOf(a: Album, covers: Map<String, String>): String? = a.coverUrl.ifEmpty { covers[a.id] }
+/** The cover to show: the one the owner chose, else the newest photo (sent with the album; looked up on older servers). */
+fun coverOf(a: Album, covers: Map<String, String>): String? = a.coverUrl.ifEmpty { a.autoCoverUrl?.takeIf { it.isNotEmpty() } ?: covers[a.id] }
 
 /** A presigned URL without its signature: the same file all day and every day after. */
 fun mediaKey(url: String) = url.substringBefore('?')

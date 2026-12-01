@@ -207,7 +207,10 @@ fun ProfileScreen(onBack: () -> Unit, onFriends: () -> Unit, onSignOut: () -> Un
 				}
 
 				Text("Seu perfil e seus amigos são os mesmos no Cotinha e no Games Night.", style = Type.small.copy(fontSize = 12.sp), color = AppColors.faint, textAlign = TextAlign.Center)
-				GhostButton("Sair", onSignOut, Modifier.fillMaxWidth().navigationBarsPadding(), color = AppColors.error)
+				var leaving by remember { mutableStateOf(false) }
+				GhostButton("Sair", { leaving = true }, Modifier.fillMaxWidth().navigationBarsPadding(), color = AppColors.error)
+				if (leaving) com.nelsul.albums.full.ui.Confirm("Sair da conta?", "Para entrar de novo, você recebe um código por e-mail. Envios em andamento param.", "Sair",
+					onConfirm = onSignOut, onDismiss = { leaving = false })
 			}
 		}
 		AvatarCropHost(picker)

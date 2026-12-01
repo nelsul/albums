@@ -1,8 +1,14 @@
 package com.nelsul.albums.core
 
 import android.util.Log
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
@@ -44,21 +50,40 @@ object Http {
 			.build()
 	}
 
-	suspend fun execute(req: Request): String = withContext(Dispatchers.IO) {
-		val response = try {
-			client.newCall(req).execute()
+	private class Answer(val code: Int, val ok: Boolean, val text: String)
+
+	/**
+	 * Sends the request and reads the answer on OkHttp's threads. A screen that leaves cancels the call itself
+	 * (not just stops waiting for it), and a call cancelled that way is never "Sem conexão".
+	 */
+	suspend fun execute(req: Request): String {
+		val call = client.newCall(req)
+		val r = try {
+			suspendCancellableCoroutine<Answer> { cont ->
+				cont.invokeOnCancellation { call.cancel() }
+				call.enqueue(object : Callback {
+					override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+					override fun onResponse(call: Call, response: Response) {
+						val answer = try {
+							response.use { Answer(it.code, it.isSuccessful, it.body.string()) }
+						} catch (e: IOException) {
+							cont.resumeWithException(e)
+							return
+						}
+						cont.resume(answer)
+					}
+				})
+			}
 		} catch (e: IOException) {
+			currentCoroutineContext().ensureActive()
 			Log.w("Http", "${req.method} ${req.url.encodedPath} failed: ${e.message}")
 			throw ApiError(0, "Sem conexão. Tente de novo em instantes.")
 		}
-		response.use { r ->
-			val text = r.body.string()
-			if (!r.isSuccessful) {
-				val message = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
-				throw ApiError(r.code, message ?: "Algo deu errado (${r.code}).")
-			}
-			text
+		if (!r.ok) {
+			val message = runCatching { json.parseToJsonElement(r.text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+			throw ApiError(r.code, message ?: "Algo deu errado (${r.code}).")
 		}
+		return r.text
 	}
 
 	inline fun <reified B> jsonBody(body: B): RequestBody = json.encodeToString(body).toRequestBody("application/json".toMediaType())

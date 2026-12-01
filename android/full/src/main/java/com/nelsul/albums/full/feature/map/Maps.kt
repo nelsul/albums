@@ -74,6 +74,11 @@ fun PinMap(
 	route: List<Pair<Double, Double>> = emptyList(),
 	accent: Int = 0xFF5AB0FF.toInt(),
 	padding: Int = 80,
+	/** Room kept free at the top and bottom (dp): the album's buttons and bars float over the map. */
+	top: Int = 0,
+	bottom: Int = 0,
+	/** A pin to center on, close up ("Ver no mapa"), instead of all of them. */
+	focus: String? = null,
 	onPin: (String) -> Unit = {},
 ) {
 	val ctx = LocalContext.current
@@ -107,6 +112,8 @@ fun PinMap(
 			m.uiSettings.isTiltGesturesEnabled = false
 			m.uiSettings.isAttributionEnabled = true
 			m.uiSettings.isLogoEnabled = false
+			// OpenStreetMap's credit stays visible above whatever floats at the bottom.
+			m.uiSettings.setAttributionMargins((12 * density).toInt(), 0, 0, ((bottom + 8) * density).toInt())
 			m.setStyle(Style.Builder().fromUri(MAP_STYLE)) { style ->
 				style.addSource(GeoJsonSource("route"))
 				style.addLayer(org.maplibre.android.style.layers.LineLayer("route", "route").withProperties(
@@ -148,9 +155,15 @@ fun PinMap(
 		style.getSourceAs<GeoJsonSource>("route")?.setGeoJson(FeatureCollection.fromFeatures(
 			if (route.size >= 2) listOf(Feature.fromGeometry(LineString.fromLngLats(route.map { Point.fromLngLat(it.second, it.first) }))) else emptyList()))
 		val points = pins.map { LatLng(it.lat, it.lng) }
+		val focused = focus?.let { f -> pins.firstOrNull { it.id == f } }
+		val pad = (padding * density).toInt()
 		when {
-			points.size == 1 -> m.moveCamera(CameraUpdateFactory.newLatLngZoom(points[0], 14.5))
-			points.size > 1 -> runCatching { m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(), (padding * density).toInt())) }
+			focused != null -> m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(focused.lat, focused.lng), 16.0))
+			// One place: the area around it (about 8 km), not a street.
+			points.size == 1 -> m.moveCamera(CameraUpdateFactory.newLatLngZoom(points[0], 11.5))
+			points.size > 1 -> runCatching {
+				m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(), pad, pad + (top * density).toInt(), pad, pad + (bottom * density).toInt()))
+			}
 		}
 		val loader = SingletonImageLoader.get(ctx)
 		for (p in pins) {
@@ -206,10 +219,13 @@ private fun pinBitmap(photo: Bitmap?, p: Pin, side: Int, density: Float): Bitmap
 
 /** The album's photos with GPS on the map, grouped where they're close; a tap opens the photo. */
 @Composable
-fun PhotoMap(items: List<Media>, p: AlbumPalette, onPhoto: (String) -> Unit) {
-	val pins = remember(items) { items.filter { it.lat != null && it.lng != null }.map { Pin(it.id, it.lat!!, it.lng!!, it.gridUrl.ifEmpty { it.fullUrl }) } }
+fun PhotoMap(items: List<Media>?, p: AlbumPalette, onPhoto: (String) -> Unit, focus: String? = null) {
+	val pins = remember(items) { items.orEmpty().filter { it.lat != null && it.lng != null }.map { Pin(it.id, it.lat!!, it.lng!!, it.gridUrl.ifEmpty { it.fullUrl }) } }
 	Box(Modifier.fillMaxSize().background(p.bg)) {
-		if (pins.isEmpty()) Text("Nenhuma foto com localização ainda.", style = Type.body, color = p.muted, modifier = Modifier.align(Alignment.Center).padding(32.dp))
-		else PinMap(pins, Modifier.fillMaxSize(), cluster = true, accent = p.accent.toArgb(), onPin = onPhoto)
+		when {
+			items == null -> androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center), color = p.muted)
+			pins.isEmpty() -> Text("Nenhuma foto com localização ainda.", style = Type.body, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(32.dp))
+			else -> PinMap(pins, Modifier.fillMaxSize(), cluster = true, accent = p.accent.toArgb(), top = 60, bottom = 90, focus = focus, onPin = onPhoto)
+		}
 	}
 }

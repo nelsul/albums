@@ -204,7 +204,17 @@ internal fun AddStopSheet(albumId: String, day: LocalDate, n: Int, r: Roteiro, p
 					}
 					Text("Trocar", style = Type.label, color = p.link, modifier = Modifier.clip(CircleShape).clickable { found = null; existing = null }.padding(12.dp))
 				}
-				Field(time, { time = it.take(20) }, "Horário (ex.: 9h, 14h30)", p)
+				// An hour from a picker (written "9h", "14h30"), or none.
+				val ctx = androidx.compose.ui.platform.LocalContext.current
+				Row(verticalAlignment = Alignment.CenterVertically) {
+					Text(if (time.isEmpty()) "Escolher horário (opcional)" else "Horário: $time", style = Type.label, color = if (time.isEmpty()) p.muted else p.text,
+						modifier = Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(p.bg).clickable(role = androidx.compose.ui.semantics.Role.Button) {
+							val now = com.nelsul.albums.core.Stops.minutes(time) ?: (10 * 60)
+							android.app.TimePickerDialog(ctx, { _, h, m -> time = com.nelsul.albums.core.Stops.label(h * 60 + m) }, now / 60, now % 60, true).show()
+						}.padding(horizontal = 14.dp, vertical = 14.dp))
+					if (time.isNotEmpty()) Text("Tirar", style = Type.label, color = p.link,
+						modifier = Modifier.clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Tirar o horário") { time = "" }.padding(12.dp))
+				}
 				if (existing == null) Chips(listOf("passeio" to "Passeio", "comer" to "Comer", "outro" to "Outro"), category, p) { category = it }
 				Chips(listOf("" to "—", "a pé" to "A pé", "carro" to "Carro", "uber" to "Uber", "ônibus" to "Ônibus"), transport, p) { transport = it }
 				Field(note, { note = it.take(300) }, "Anotação", p)
@@ -215,7 +225,11 @@ internal fun AddStopSheet(albumId: String, day: LocalDate, n: Int, r: Roteiro, p
 					scope.launch {
 						try {
 							val place = existing ?: found!!.let { f -> Api.addPlace(albumId, PlaceInput(name = f.name, category = category, address = f.detail, lat = f.lat, lng = f.lng, hours = f.hours, link = f.link)) }
-							val stops = r.stops(day).map(::StopInput) + StopInput(time = time.trim(), placeId = place.id, transport = transport, note = note.trim())
+							// In time order among the day's stops (without a time, at the end).
+							val day0 = r.stops(day)
+							val at = com.nelsul.albums.core.Stops.insertionIndex(time, day0)
+							val new = StopInput(time = time.trim(), placeId = place.id, transport = transport, note = note.trim())
+							val stops = day0.map(::StopInput).toMutableList().apply { add(at, new) }
 							onSaved(Api.putDay(albumId, day, stops))
 							onClose()
 						} catch (e: ApiError) { error = e.message } finally { busy = false }
@@ -231,6 +245,8 @@ internal fun AddStopSheet(albumId: String, day: LocalDate, n: Int, r: Roteiro, p
 internal fun PlaceSheet(
 	album: Album, place: TripPlace, p: AlbumPalette, feed: List<Media>,
 	onClose: () -> Unit, onPhoto: (String) -> Unit, onChanged: (TripPlace) -> Unit, onDeleted: () -> Unit,
+	/** Opened from a stop of the day: whether we went, and the owner's "Fomos!". */
+	visited: Boolean? = null, onVisit: (() -> Unit)? = null,
 ) {
 	val ctx = LocalContext.current
 	val scope = rememberCoroutineScope()
@@ -270,13 +286,18 @@ internal fun PlaceSheet(
 			Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
 				Text(place.name, style = Type.title.copy(fontSize = 26.sp), color = p.text)
 				Text(listOf(place.categoryLabel, place.address).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.small, color = p.muted)
-				if (place.hours.isNotEmpty()) Text("Horário: ${place.hours}", style = Type.small, color = p.muted)
+				if (place.hours.isNotEmpty()) Text("Horário: ${com.nelsul.albums.core.Hours.portuguese(place.hours)}", style = Type.small, color = p.muted)
 			}
 			Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 				Text("Como chegar", style = Type.button, color = p.accentInk, modifier = Modifier.height(48.dp).clip(CircleShape).background(p.accent)
 					.clickable(role = Role.Button) { open(ctx, "https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}") }.padding(horizontal = 20.dp, vertical = 13.dp))
 				Text("Ver no Google Maps", style = Type.button, color = p.text, modifier = Modifier.height(48.dp).clip(CircleShape).background(p.bg)
 					.clickable(role = Role.Button) { open(ctx, place.link.ifEmpty { "https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}" }) }.padding(horizontal = 20.dp, vertical = 13.dp))
+			}
+			if (album.isOwner && onVisit != null && visited != null) {
+				var went by remember(visited) { mutableStateOf(visited) }
+				TactileButton(if (went) "Fomos! · desmarcar" else "Fomos!", { went = !went; onVisit() }, Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
+					fill = if (went) p.surface else p.pick, edge = if (went) p.line else p.pickEdge, ink = if (went) p.text else p.pickInk, icon = Icons.check)
 			}
 			if (album.isOwner) {
 				Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -302,9 +323,13 @@ internal fun PlaceSheet(
 				}
 			}
 			error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C), modifier = Modifier.padding(horizontal = 20.dp)) }
-			if (album.isOwner) Text("Apagar lugar", style = Type.label, color = Color(0xFFFF9C9C), modifier = Modifier.padding(horizontal = 8.dp).clip(CircleShape).clickable {
-				scope.launch { try { Api.deletePlace(album.id, place.id); onDeleted() } catch (e: ApiError) { error = e.message } }
+			var deleting by remember { mutableStateOf(false) }
+			if (album.isOwner) Text("Apagar lugar", style = Type.label, color = Color(0xFFFF9C9C), modifier = Modifier.padding(horizontal = 8.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button) {
+				deleting = true
 			}.padding(12.dp))
+			if (deleting) com.nelsul.albums.full.ui.Confirm("Apagar este lugar?", "Sai do Roteiro de todo mundo, com as imagens e os dias em que estava.", "Apagar",
+				onConfirm = { scope.launch { try { Api.deletePlace(album.id, place.id); onDeleted() } catch (e: ApiError) { error = e.message } } },
+				onDismiss = { deleting = false })
 		}
 	}
 	removing?.let { id ->
@@ -436,9 +461,13 @@ private fun StayEditor(album: Album, r: Roteiro, stay: TripStay?, p: AlbumPalett
 					} catch (e: ApiError) { error = e.message } finally { busy = false }
 				}
 			}, Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk, enabled = spot != null && name.isNotBlank(), loading = busy)
-			if (stay != null) Text("Apagar hospedagem", style = Type.label, color = Color(0xFFFF9C9C), modifier = Modifier.clip(CircleShape).clickable {
-				scope.launch { try { Api.deleteStay(album.id, stay.id); onChanged(Api.roteiro(album.id)); onClose() } catch (e: ApiError) { error = e.message } }
+			var deleting by remember { mutableStateOf(false) }
+			if (stay != null) Text("Apagar hospedagem", style = Type.label, color = Color(0xFFFF9C9C), modifier = Modifier.clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button) {
+				deleting = true
 			}.padding(12.dp))
+			if (deleting && stay != null) com.nelsul.albums.full.ui.Confirm("Apagar esta hospedagem?", "Sai do Roteiro de todo mundo.", "Apagar",
+				onConfirm = { scope.launch { try { Api.deleteStay(album.id, stay.id); onChanged(Api.roteiro(album.id)); onClose() } catch (e: ApiError) { error = e.message } } },
+				onDismiss = { deleting = false })
 		}
 	}
 }

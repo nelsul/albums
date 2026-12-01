@@ -96,7 +96,7 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 		Box(Modifier.fillMaxSize().background(Color.Black))
 		LaunchedEffect(albumId) {
 			runCatching { Repo.loadAlbum(albumId) }
-			if (runCatching { Repo.loadFeed(albumId) }.isFailure) onBack()
+			if (runCatching { Repo.openFeed(albumId) }.isFailure) onBack()
 		}
 		return
 	}

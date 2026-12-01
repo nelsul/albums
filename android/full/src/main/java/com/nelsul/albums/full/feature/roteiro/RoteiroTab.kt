@@ -95,6 +95,8 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 	var adding by remember { mutableStateOf(false) }
 	var stays by remember { mutableStateOf(false) }
 	var openPlace by remember { mutableStateOf<String?>(null) }
+	/** The day's stop the place was opened from: "Fomos!" right there. */
+	var openStop by remember { mutableStateOf<String?>(null) }
 	val scope = rememberCoroutineScope()
 	val ctx = LocalContext.current
 	val isOwner = album.isOwner
@@ -142,7 +144,7 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 			item(key = "map") {
 				Box(Modifier.fillMaxWidth().height(360.dp)) {
 					if (pins.isNotEmpty()) PinMap(pins, Modifier.fillMaxSize(), route = points, accent = p.accent.toArgb(), padding = 70) { id ->
-						if (!id.startsWith("stay-")) openPlace = id else stays = true
+						if (!id.startsWith("stay-")) { openPlace = id; openStop = stops.firstOrNull { it.placeId == id }?.id } else stays = true
 					}
 					else Box(Modifier.fillMaxSize().background(p.surface), contentAlignment = Alignment.Center) {
 						Text(if (r == null) "Carregando…" else "Os lugares do dia aparecem aqui.", style = Type.body, color = p.muted)
@@ -180,7 +182,7 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 				val n = numbered.firstOrNull { it.second.id == s.id }?.first
 				val i = stops.indexOf(s)
 				StopRow(s, place, n, place?.let(::thumb).orEmpty(), p, isOwner,
-					onOpen = { place?.let { openPlace = it.id } },
+					onOpen = { place?.let { openPlace = it.id; openStop = s.id } },
 					onVisit = { visit(s) },
 					onUp = if (i > 0) ({ save(stops.toMutableList().apply { add(i - 1, removeAt(i)) }) }) else null,
 					onDown = if (i < stops.size - 1) ({ save(stops.toMutableList().apply { add(i + 1, removeAt(i)) }) }) else null,
@@ -200,7 +202,9 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 	if (adding && r != null && d != null) AddStopSheet(albumId, d, days.indexOf(d) + 1, r, p, onClose = { adding = false }) { roteiro = it }
 	if (stays && r != null) StaysSheet(album, r, p, onClose = { stays = false }) { roteiro = it }
 	openPlace?.let { id -> r?.place(id)?.let { pl ->
+		val stop = openStop?.let { sid -> r.stops.firstOrNull { it.id == sid } }
 		PlaceSheet(album, pl, p, feed, onClose = { openPlace = null }, onPhoto = { openPlace = null; onPhoto(it) },
+			visited = stop?.let { it.visitedAt != null }, onVisit = stop?.let { s -> { visit(s) } },
 			onChanged = { changed -> roteiro = r.copy(places = r.places.map { if (it.id == changed.id) changed else it }) },
 			onDeleted = { openPlace = null; scope.launch { load() } })
 	} }

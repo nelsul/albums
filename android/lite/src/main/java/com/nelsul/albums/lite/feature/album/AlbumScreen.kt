@@ -156,10 +156,13 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	}
 	// The whole album when it opens; when this phone's files arrive, only a light look.
 	LaunchedEffect(albumId) {
-		try { Repo.loadFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (feed == null) error = e.message }
+		try { Repo.openFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (feed == null) error = e.message }
 	}
+	// This phone's finished uploads that the album now shows ready: their rows can go.
+	fun forgetArrived() = Repo.feeds.value[albumId]?.let { f -> Uploads.forgetArrived(f.filter { !it.isPending }.mapTo(HashSet()) { it.id }) }
 	LaunchedEffect(albumId, arrivals) {
 		if (arrivals > 0) runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }) }
+		forgetArrived()
 	}
 
 	val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
@@ -214,6 +217,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 		while (waiting) {
 			kotlinx.coroutines.delay(4000)
 			runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }.filter { it in ownPending }) }
+			forgetArrived()
 		}
 	}
 

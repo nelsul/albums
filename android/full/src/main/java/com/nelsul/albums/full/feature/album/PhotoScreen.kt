@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -119,7 +121,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 		Box(Modifier.fillMaxSize().background(Color.Black))
 		LaunchedEffect(albumId) {
 			runCatching { Repo.loadAlbum(albumId) }
-			if (runCatching { Repo.loadFeed(albumId) }.isFailure) onBack()
+			if (runCatching { Repo.openFeed(albumId) }.isFailure) onBack()
 		}
 		return
 	}
@@ -146,8 +148,23 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 		ExoPlayer.Builder(ctx).build().apply {
 			setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
 			repeatMode = Player.REPEAT_MODE_ONE
+			// The sound choice is remembered, like Reels: muted once, every video after starts muted.
+			volume = if (videoMuted(ctx)) 0f else 1f
 		}
 	}
+	// Sideways for the photos and videos (a phone keeps the rest of the app upright).
+	val activity = ctx as? android.app.Activity
+	DisposableEffect(activity) {
+		val before = activity?.requestedOrientation
+		activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+		onDispose { if (before != null) activity.requestedOrientation = before }
+	}
+	// Liked with a double tap: a moment to take it back.
+	var undoLike by remember { mutableStateOf<Media?>(null) }
+	LaunchedEffect(undoLike) { if (undoLike != null) { delay(2500); undoLike = null } }
+	// The controls step aside while a video plays (not for someone using TalkBack, who needs them there).
+	val a11y = remember { ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java) }
+	var touchedAt by remember { mutableLongStateOf(0L) }
 	var rendered by remember { mutableStateOf(false) }
 	// The video's own shape (the API's width and height can be the file's, before rotation).
 	var videoAspect by remember { mutableStateOf<Float?>(null) }
@@ -191,7 +208,10 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 		VerticalPager(pager, Modifier.fillMaxSize(), key = { items[it].id }, beyondViewportPageCount = 1) { i ->
 			val m = items[i]
 			Box(Modifier.fillMaxSize().pointerInput(m.id) {
-				detectTapGestures(onTap = { chrome = !chrome }, onDoubleTap = { toggleLike(m, only = true); burst++ })
+				detectTapGestures(onTap = { chrome = !chrome; touchedAt = android.os.SystemClock.uptimeMillis() }, onDoubleTap = {
+					if (!m.liked) undoLike = m
+					toggleLike(m, only = true); burst++
+				})
 			}, contentAlignment = Alignment.Center) {
 				val aspect = (if (m.isVideo && i == pager.currentPage) videoAspect else null) ?: m.aspect ?: 1f
 				Box(Modifier.fillMaxWidth().aspectRatio(aspect).sharedMedia(m.id, enabled = i == startIndex)) {
@@ -216,8 +236,9 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 					Icon(Icons.close, "Fechar", Modifier.align(Alignment.Center).size(20.dp), tint = Color.White)
 				}
 				Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-					Text(formatMoment(current.moment), style = Type.label.copy(fontWeight = FontWeight.Bold), color = Color.White)
-					Trips.dayNumber(start, end, current.moment)?.let { Text("Dia $it", style = Type.small, color = Color.White.copy(alpha = 0.75f)) }
+					Text(formatMoment(current.moment), style = Type.label.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1)
+					val where = "${(pager.currentPage + 1).formatted()} de ${items.size.formatted()}"
+					Text(Trips.dayNumber(start, end, current.moment)?.let { "Dia $it · $where" } ?: where, style = Type.small, color = Color.White.copy(alpha = 0.75f), maxLines = 1)
 				}
 				Box {
 					Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Mais opções") { menu = true }, CircleShape, color = Color(0x66000000)) {
@@ -246,15 +267,20 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 							Text(current.uploader.name.ifEmpty { "Alguém" }, style = Type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = Color.White)
 							if (current.caption.isNotEmpty()) {
 								var open by remember(current.id) { mutableStateOf(false) }
+								var more by remember(current.id) { mutableStateOf(false) }
 								Text(current.caption, style = Type.body.copy(fontSize = 14.sp), color = Color.White.copy(alpha = 0.92f), maxLines = if (open) 12 else 3,
-									overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable(enabled = !open) { open = true })
+									overflow = TextOverflow.Ellipsis, onTextLayout = { if (!open) more = it.hasVisualOverflow },
+									modifier = Modifier.clickable(enabled = more && !open, onClickLabel = "Ler tudo") { open = true })
+								if (more && !open) Text("mais", style = Type.label.copy(fontWeight = FontWeight.Bold), color = Color.White,
+									modifier = Modifier.heightIn(min = 32.dp).clickable(role = Role.Button, onClickLabel = "Ler a legenda inteira") { open = true })
 							}
 							error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C)) }
 						}
 					}
 					Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
 						Action(if (current.liked) Icons.heartFilled else Icons.heart, "${current.likeCount}", if (current.liked) heartRed else Color.White,
-							if (current.liked) "Descurtir" else "Curtir", onLong = { likesFor = current.id }) { toggleLike(current) }
+							if (current.liked) "Descurtir" else "Curtir", onLong = { likesFor = current.id },
+							onCount = if (current.likeCount > 0) ({ likesFor = current.id }) else null) { toggleLike(current) }
 						Action(Icons.comment, "${current.commentCount}", Color.White, "Comentários") { commentsFor = current.id }
 						if (current.lat != null && current.lng != null) Action(Icons.pin, null, Color.White, "Ver no mapa") { mapFor = current }
 						if (current.canSave) Action(Icons.download, null, Color.White, "Salvar original na galeria") {
@@ -262,7 +288,22 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 						}
 					}
 				}
-				if (current.isVideo && current.playUrl.isNotEmpty()) VideoControls(player, p)
+				if (current.isVideo && current.playUrl.isNotEmpty()) VideoControls(player, p) { touchedAt = android.os.SystemClock.uptimeMillis() }
+			}
+		}
+		LaunchedEffect(current.id, chrome, touchedAt) {
+			if (!chrome || !current.isVideo || a11y?.isTouchExplorationEnabled == true) return@LaunchedEffect
+			delay(3500)
+			if (player.isPlaying) chrome = false
+		}
+
+		// "Curtido · Desfazer": a double tap likes at once; this takes it back.
+		undoLike?.let { m ->
+			Glass(Modifier.align(Alignment.Center).padding(top = 200.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Desfazer a curtida") {
+				undoLike = null
+				items.firstOrNull { it.id == m.id }?.let { toggleLike(it, only = false) }
+			}, CircleShape, color = Color(0x99000000)) {
+				Text("Curtido · Desfazer", style = Type.label.copy(fontWeight = FontWeight.Bold), color = Color.White, modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
 			}
 		}
 
@@ -299,18 +340,24 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 }
 
 @Composable
-private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, count: String?, tint: Color, label: String, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, count: String?, tint: Color, label: String, onLong: (() -> Unit)? = null, onCount: (() -> Unit)? = null, onClick: () -> Unit) {
 	Column(horizontalAlignment = Alignment.CenterHorizontally) {
 		Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0x40000000))
 			.combinedClickable(role = Role.Button, onClickLabel = label, onLongClick = onLong, onLongClickLabel = onLong?.let { "Ver quem curtiu" }, onClick = onClick),
 			contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(26.dp), tint = tint) }
-		if (count != null) Text(count, style = Type.small.copy(fontWeight = FontWeight.Bold), color = Color.White)
+		// The number of likes opens who liked.
+		if (count != null) Text(count, style = Type.small.copy(fontWeight = FontWeight.Bold), color = Color.White,
+			modifier = if (onCount != null) Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Ver quem curtiu", onClick = onCount).padding(horizontal = 10.dp, vertical = 4.dp) else Modifier)
 	}
 }
 
+private fun videoMuted(ctx: android.content.Context) = ctx.getSharedPreferences("video", 0).getBoolean("muted", false)
+private fun Int.formatted(): String = java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag("pt-BR")).format(this)
+
 /** Play and pause, the sound, and where the video is, which can be dragged. */
 @Composable
-private fun VideoControls(player: ExoPlayer, p: AlbumPalette) {
+private fun VideoControls(player: ExoPlayer, p: AlbumPalette, onTouch: () -> Unit) {
+	val ctx = LocalContext.current
 	var playing by remember { mutableStateOf(player.isPlaying) }
 	var muted by remember { mutableStateOf(player.volume == 0f) }
 	var pos by remember { mutableFloatStateOf(0f) }
@@ -325,13 +372,14 @@ private fun VideoControls(player: ExoPlayer, p: AlbumPalette) {
 	}
 	Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
 		Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (playing) "Pausar" else "Tocar") {
-			if (player.playWhenReady) player.pause() else player.play(); playing = player.playWhenReady
+			if (player.playWhenReady) player.pause() else player.play(); playing = player.playWhenReady; onTouch()
 		}, contentAlignment = Alignment.Center) { Icon(if (playing) Icons.pause else Icons.play, null, Modifier.size(20.dp), tint = Color.White) }
 		Slider(pos, { dragging = true; pos = it }, Modifier.weight(1f).height(44.dp), onValueChangeFinished = {
 			if (player.duration > 0) player.seekTo((pos * player.duration).toLong()); dragging = false
 		}, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = p.accent, inactiveTrackColor = Color(0x55FFFFFF)))
 		Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (muted) "Ligar o som" else "Tirar o som") {
-			player.volume = if (muted) 1f else 0f; muted = !muted
+			player.volume = if (muted) 1f else 0f; muted = !muted; onTouch()
+			ctx.getSharedPreferences("video", 0).edit().putBoolean("muted", muted).apply()
 		}, contentAlignment = Alignment.Center) { Icon(if (muted) Icons.mute else Icons.sound, null, Modifier.size(20.dp), tint = Color.White) }
 	}
 }

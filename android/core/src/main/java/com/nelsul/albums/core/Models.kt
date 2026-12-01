@@ -43,6 +43,8 @@ data class Album(
 	/** The cover the owner chose (signed), empty for automatic (the newest photo). */
 	@SerialName("cover_url") val coverUrl: String = "",
 	@SerialName("cover_media_id") val coverMediaId: String? = null,
+	/** The newest ready photo (signed), "" when there's none: the automatic cover. Null from older servers. */
+	@SerialName("auto_cover_url") val autoCoverUrl: String? = null,
 ) {
 	val albumKind get() = AlbumKind.of(kind)
 	val isOwner get() = role == "owner"
@@ -206,7 +208,8 @@ data class Notification(
 	val kind: String = "",
 	val text: String = "",
 	val actor: Person,
-	@SerialName("album_id") val albumId: String,
+	/** Empty for kinds not about an album (a friend request). */
+	@SerialName("album_id") val albumId: String = "",
 	@SerialName("album_title") val albumTitle: String = "",
 	@SerialName("media_id") val mediaId: String? = null,
 	@SerialName("thumb_url") val thumbUrl: String = "",

@@ -177,11 +177,13 @@ fun Avatar(name: String, id: String, url: String, size: Dp, modifier: Modifier =
  * the URL's signature, which changes daily.
  */
 @Composable
-fun MediaImage(url: String, modifier: Modifier = Modifier, sizePx: Int? = null, contentScale: ContentScale = ContentScale.Crop, description: String? = null) {
+fun MediaImage(url: String, modifier: Modifier = Modifier, sizePx: Int? = null, contentScale: ContentScale = ContentScale.Crop, description: String? = null, standIn: String? = null) {
 	val ctx = LocalContext.current
 	val key = mediaKey(url) + (sizePx?.let { "@$it" } ?: "")
 	AsyncImage(
-		model = ImageRequest.Builder(ctx).data(url).memoryCacheKey(key).diskCacheKey(mediaKey(url)).apply { sizePx?.let { size(it) } }.build(),
+		model = ImageRequest.Builder(ctx).data(url).memoryCacheKey(key).diskCacheKey(mediaKey(url)).apply { sizePx?.let { size(it) } }
+			// Something already decoded to show while this loads (the same photo, smaller).
+			.apply { if (standIn != null) placeholderMemoryCacheKey(standIn) }.build(),
 		contentDescription = description,
 		modifier = modifier,
 		contentScale = contentScale,
@@ -247,4 +249,16 @@ private fun ProgressiveLayers(m: com.nelsul.albums.core.Media, full: Boolean, mo
 			if (best.isNotEmpty() && best != quick) MediaImage(best, Modifier.fillMaxSize(), sizePx = 1600, contentScale = contentScale, description = "Foto de ${m.uploader.name}")
 		}
 	}
+}
+
+/** "Are you sure?" before something that can't be taken back: [action] in red when [destructive]. */
+@Composable
+fun Confirm(title: String, text: String, action: String, onConfirm: () -> Unit, onDismiss: () -> Unit, destructive: Boolean = true) {
+	androidx.compose.material3.AlertDialog(
+		onDismissRequest = onDismiss,
+		title = { Text(title) },
+		text = { Text(text) },
+		confirmButton = { androidx.compose.material3.TextButton({ onDismiss(); onConfirm() }) { Text(action, color = if (destructive) Color(0xFFE5484D) else Color.Unspecified) } },
+		dismissButton = { androidx.compose.material3.TextButton(onDismiss) { Text("Cancelar") } },
+	)
 }

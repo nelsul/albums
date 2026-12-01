@@ -14,6 +14,8 @@ class MainActivity : ComponentActivity() {
 		// Photos go under the bars; the screens keep their controls clear of them.
 		enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
 		super.onCreate(savedInstanceState)
+		// A phone stays upright; the photo view turns sideways (PhotoScreen). Tablets turn freely.
+		if (resources.configuration.smallestScreenWidthDp < 600) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
 		// Debug builds only: start logged in as a local test person, e.g.
 		// adb shell am start -n com.nelsul.albums.debug/com.nelsul.albums.full.MainActivity --es devToken tok-ana
 		if (BuildConfig.DEBUG) intent.getStringExtra("devToken")?.let { TokenStore.save(it) }

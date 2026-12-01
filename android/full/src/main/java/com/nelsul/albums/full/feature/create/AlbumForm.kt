@@ -119,12 +119,21 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 			}
 			if (editing == null) {
 				// The kind sets the album's look, so it's picked first and the screen takes its colors.
-				androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-					listOf(AlbumKind.Trip, AlbumKind.Wedding, AlbumKind.Birthday, AlbumKind.DayOut, AlbumKind.NightOut, AlbumKind.Other).forEach { k ->
+				// Cards in each kind's own colors: the look the album will have inside.
+				androidx.compose.foundation.lazy.LazyRow(Modifier.padding(top = 18.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+					items(listOf(AlbumKind.Trip, AlbumKind.Wedding, AlbumKind.Birthday, AlbumKind.DayOut, AlbumKind.NightOut, AlbumKind.Other).size) { i ->
+						val k = listOf(AlbumKind.Trip, AlbumKind.Wedding, AlbumKind.Birthday, AlbumKind.DayOut, AlbumKind.NightOut, AlbumKind.Other)[i]
 						val on = k == kind
-						Text(k.label, style = Type.label, color = if (on) p.accentInk else p.text,
-							modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (on) p.accent else p.surface)
-								.clickable(role = Role.RadioButton) { kind = k }.padding(horizontal = 16.dp, vertical = 12.dp))
+						val kp = paletteOf(k)
+						Box(
+							Modifier.size(112.dp, 84.dp).clip(RoundedCornerShape(18.dp)).background(com.nelsul.albums.full.ui.kindBrush(k))
+								.border(if (on) 3.dp else 1.dp, if (on) kp.pick else p.line, RoundedCornerShape(18.dp))
+								.clickable(role = Role.RadioButton, onClickLabel = k.label) { kind = k }.padding(10.dp),
+							contentAlignment = Alignment.BottomStart,
+						) {
+							Text(k.label, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = androidx.compose.ui.graphics.Color.White, maxLines = 2)
+							if (on) Icon(Icons.check, null, Modifier.align(Alignment.TopEnd).size(18.dp), tint = androidx.compose.ui.graphics.Color.White)
+						}
 					}
 				}
 			}
@@ -151,17 +160,21 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 			}
 			if (editing != null) {
 				Spacer(Modifier.height(18.dp))
+				var asking by remember { mutableStateOf(false) }
 				Text("Gerar novo código de convite", style = Type.label, color = p.text,
 					modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(18.dp)).background(p.surface)
-						.clickable(role = Role.Button) {
-							scope.launch {
-								try {
-									val code = Api.newInviteCode(editing.id)
-									Repo.put((Repo.albums.value?.firstOrNull { it.id == editing.id } ?: editing).copy(inviteCode = code))
-									note = "Novo código: $code"
-								} catch (e: ApiError) { error = e.message }
-							}
-						}.padding(horizontal = 16.dp, vertical = 16.dp))
+						.clickable(role = Role.Button) { asking = true }.padding(horizontal = 16.dp, vertical = 16.dp))
+				if (asking) com.nelsul.albums.full.ui.Confirm("Gerar um novo código?", "O código atual e os convites já mandados param de funcionar. Quem já está no álbum continua.", "Gerar",
+					onConfirm = {
+						scope.launch {
+							try {
+								val code = Api.newInviteCode(editing.id)
+								Repo.put((Repo.albums.value?.firstOrNull { it.id == editing.id } ?: editing).copy(inviteCode = code))
+								note = "Novo código: $code"
+							} catch (e: ApiError) { error = e.message }
+						}
+					},
+					onDismiss = { asking = false })
 				Text(note ?: "O código e os links compartilhados antes param de funcionar. Quem já está no álbum continua.",
 					style = Type.small.copy(fontWeight = FontWeight.Normal), color = if (note != null) p.text else p.muted, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
 			}
