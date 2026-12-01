@@ -487,7 +487,11 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		guard let cv = collectionView, idle, level != .one else { return }
 		var next: [String: ImageRequest] = [:]
 		if cheap, level == .three || level == .five {
-			for path in cv.indexPathsForVisibleItems where path.section == 1 && path.item < items.count && next.count < 40 {
+			// The ones nearest the middle first (up to 40: a tall phone shows more at 5 per row).
+			let mid = cv.contentOffset.y + cv.bounds.height / 2
+			let centers = cv.indexPathsForVisibleItems.filter { $0.section == 1 && $0.item < items.count }
+				.map { ($0, cv.layoutAttributesForItem(at: $0).map { abs($0.center.y - mid) } ?? .greatestFiniteMagnitude) }
+			for (path, _) in centers.sorted(by: { $0.1 < $1.1 }) where next.count < 40 {
 				let m = items[path.item]
 				guard !m.isPending, !m.fullURL.isEmpty, let u = URL(string: m.fullURL) else { continue }
 				var r = ImageRequest(url: u)
@@ -589,9 +593,12 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		case .ended, .cancelled, .failed:
 			guard let s = step, !settling else { return }
 			let t = progress(g.scale, s)
-			// A flick finishes a short pinch, or takes it back.
-			let ahead = s.ratio > 1 ? g.velocity > 1 : g.velocity < -1
-			let back = s.ratio > 1 ? g.velocity < -1 : g.velocity > 1
+			// A flick finishes a short pinch, or takes it back. Relative speed (the same both ways: zooming
+			// out the scale is small), and not a step barely begun (a fast pinch just past a level would
+			// land on the one after).
+			let v = g.velocity / max(g.scale, 0.01)
+			let ahead = t > 0.1 && (s.ratio > 1 ? v > 1 : v < -1)
+			let back = s.ratio > 1 ? v < -1 : v > 1
 			finish(s, complete: !back && (t > 0.3 || ahead))
 		default: break
 		}

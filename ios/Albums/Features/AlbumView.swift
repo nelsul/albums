@@ -236,7 +236,7 @@ struct AlbumView: View {
 			}
 			// A fixed height: a horizontal scroll view's height is flexible, and the grid measures the header.
 			.frame(height: height)
-			.task(id: day) { withAnimation { proxy.scrollTo(day ?? 0, anchor: UnitPoint(x: 0.3, y: 0.5)) } }
+			.modifier(FollowDay(day: day, proxy: proxy))
 		}
 	}
 
@@ -778,6 +778,27 @@ struct EditAlbumView: View {
 				newCode = code
 				_ = try? await repo.loadAlbum(album.id)
 			} catch { self.error = repo.handle(error) }
+		}
+	}
+}
+
+/// Keeps the picked day's ticket in view: placed at once when the strip appears (the header is hosted
+/// again after a zoom level change brings it back: it used to slide in from the first day), scrolled
+/// there when the day changes.
+private struct FollowDay: ViewModifier {
+	let day: Int?
+	let proxy: ScrollViewProxy
+	@State private var placed = false
+
+	func body(content: Content) -> some View {
+		content.task(id: day) {
+			let anchor = UnitPoint(x: 0.3, y: 0.5)
+			if placed {
+				withAnimation { proxy.scrollTo(day ?? 0, anchor: anchor) }
+			} else {
+				proxy.scrollTo(day ?? 0, anchor: anchor)
+				placed = true
+			}
 		}
 	}
 }
