@@ -129,6 +129,29 @@ struct TactileButton: View {
 	}
 }
 
+/// The tactile button as a round key with an icon: the album's add button, in the corner. 60 pt.
+struct TactileCircle: View {
+	let systemImage: String
+	let label: String
+	var fill = TripColors.accent
+	var edge = TripColors.accentShadow
+	var ink = TripColors.accentInk
+	let action: () -> Void
+
+	var body: some View {
+		Button(action: action) {
+			Image(systemName: systemImage).font(.system(size: 24, weight: .bold))
+				.foregroundStyle(ink)
+				.frame(width: 60, height: 60)
+				.background(fill, in: Circle())
+				.background(edge, in: Circle().offset(y: 4))
+		}
+		.buttonStyle(PressDownStyle())
+		.padding(.bottom, 4)
+		.accessibilityLabel(label)
+	}
+}
+
 /// The key goes down when pressed.
 struct PressDownStyle: ButtonStyle {
 	func makeBody(configuration: Configuration) -> some View {

@@ -88,13 +88,13 @@ import com.nelsul.albums.lite.ui.Icons
 import com.nelsul.albums.lite.ui.Sticker
 import com.nelsul.albums.lite.ui.Stickers
 import com.nelsul.albums.lite.ui.TactileButton
+import com.nelsul.albums.lite.ui.TactileCircle
 import com.nelsul.albums.lite.ui.TripColors
 import com.nelsul.albums.lite.ui.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The colors an album screen uses. Trips have their own; the other kinds will get theirs. */
 /** The colors of an album's screens. Trips have their own; the other kinds use the app's (iOS: AlbumPalette in Theme.swift). */
 data class AlbumPalette(
 	val bg: Color, val surface: Color, val text: Color, val muted: Color, val dashed: Color,
@@ -106,12 +106,20 @@ data class AlbumPalette(
 	/** Photo tiles and cards. */
 	val tile: Color,
 	val line: Color,
+	/** What's chosen: the day ticket, the photos picked to download. Trips: butter, so blue stays the main button's. */
+	val pick: Color, val pickEdge: Color, val pickInk: Color,
+	/** Word buttons (Selecionar, Todas, Cancelar) and the "Foto" square. */
+	val link: Color,
+	/** Saying yes to someone (Aprovar). */
+	val ok: Color, val okInk: Color,
 )
 
 val TripPalette = AlbumPalette(TripColors.bg, TripColors.surface2, TripColors.text, TripColors.muted, TripColors.dashed, TripColors.accent, TripColors.accentInk, TripColors.accentShadow, TripColors.pressedShadow,
-	TripColors.glass, TripColors.soft, TripColors.surface, TripColors.line)
+	TripColors.glass, TripColors.soft, TripColors.surface, TripColors.line,
+	Stickers.butter.fill, Stickers.butter.edge, Stickers.butter.ink, Stickers.peach.fill, Stickers.mint.fill, Stickers.mint.ink)
 val PlainPalette = AlbumPalette(AppColors.bg, Color(0xFF1C1C22), AppColors.text, AppColors.muted, Color(0xFF3A3A44), AppColors.pill, AppColors.pillInk, Color(0xFF9A9AA4), Color(0xFF0E0E12),
-	AppColors.glass, Color(0xFFD1D1D6), Color(0xFF16161C), Color(0xFF2A2A32))
+	AppColors.glass, Color(0xFFD1D1D6), Color(0xFF16161C), Color(0xFF2A2A32),
+	AppColors.pill, Color(0xFF9A9AA4), AppColors.pillInk, AppColors.text, AppColors.pill, AppColors.pillInk)
 
 fun paletteOf(kind: AlbumKind) = if (kind == AlbumKind.Trip) TripPalette else PlainPalette
 
@@ -264,7 +272,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 		if (choosingCover) Glass(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(12.dp).fillMaxWidth(), RoundedCornerShape(22.dp), color = Color(0xF00E141E)) {
 			Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
 				Text("Toque na foto que vai ser a capa", style = Type.label, color = p.text, modifier = Modifier.weight(1f))
-				Text("Cancelar", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.accent,
+				Text("Cancelar", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.link,
 					modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { choosingCover = false }.padding(horizontal = 14.dp, vertical = 13.dp))
 			}
 		}
@@ -289,12 +297,17 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 						selecting = false; chosen = emptySet()
 					}
 				},
-				Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.download, enabled = chosen.isNotEmpty(),
-			) else TactileButton(
-				selected?.let { "Adicionar ao dia $it" } ?: "Adicionar fotos", addPhotos, Modifier.fillMaxWidth(),
-				fill = p.accent, edge = p.accentEdge, ink = p.accentInk, icon = Icons.plus,
+				Modifier.fillMaxWidth(), fill = p.pick, edge = p.pickEdge, ink = p.pickInk, icon = Icons.download, enabled = chosen.isNotEmpty(),
 			)
+			// Room for the round add button, so a pill above never sits under it.
+			else Spacer(Modifier.height(56.dp))
 		}
+
+		// Adding photos: a round key in the corner, out of the way of the grid.
+		if (!choosingCover && !selecting) TactileCircle(
+			Icons.plus, selected?.let { "Adicionar fotos ao dia $it" } ?: "Adicionar fotos", addPhotos,
+			Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp), fill = p.accent, edge = p.accentEdge, ink = p.accentInk,
+		)
 
 		if (coverSheet) CoverSheet(album, p, onClose = { coverSheet = false },
 			fromAlbum = { coverSheet = false; choosingCover = true },
@@ -307,7 +320,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 /** A small word-button in the grid's header, 44 dp tall to tap. */
 @Composable
 private fun HeaderAction(text: String, p: AlbumPalette, onClick: () -> Unit) {
-	Text(text, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.accent,
+	Text(text, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.link,
 		modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 13.dp))
 }
 
@@ -336,7 +349,7 @@ private fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text
 		Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp)).background(p.bg).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
 		verticalAlignment = Alignment.CenterVertically,
 	) {
-		Icon(icon, null, Modifier.size(20.dp), tint = p.accent)
+		Icon(icon, null, Modifier.size(20.dp), tint = p.link)
 		Text(text, style = Type.label.copy(fontWeight = FontWeight.ExtraBold, fontSize = 14.sp), color = p.text, modifier = Modifier.padding(start = 12.dp))
 	}
 }
@@ -399,9 +412,9 @@ private fun DayTickets(count: Int, selected: Int?, p: AlbumPalette, onPick: (Int
 
 @Composable
 private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, onClick: () -> Unit) {
-	val fill = if (on) p.accent else p.surface
-	val edge = if (on) p.accentEdge else p.ticketEdge
-	val ink = if (on) p.accentInk else p.text
+	val fill = if (on) p.pick else p.surface
+	val edge = if (on) p.pickEdge else p.ticketEdge
+	val ink = if (on) p.pickInk else p.text
 	val shape = RoundedCornerShape(16.dp)
 	Box(Modifier.width(if (big.isEmpty()) 64.dp else 58.dp).height(62.dp)) {
 		Box(Modifier.fillMaxWidth().height(58.dp).offset(y = 4.dp).clip(shape).background(edge))
@@ -436,8 +449,8 @@ private fun AddTile(p: AlbumPalette, onClick: () -> Unit) {
 		contentAlignment = Alignment.Center,
 	) {
 		Column(horizontalAlignment = Alignment.CenterHorizontally) {
-			Icon(Icons.camera, null, Modifier.size(22.dp), tint = p.accent)
-			Text("Foto", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.accent)
+			Icon(Icons.camera, null, Modifier.size(22.dp), tint = p.link)
+			Text("Foto", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = p.link)
 		}
 	}
 }
@@ -445,7 +458,7 @@ private fun AddTile(p: AlbumPalette, onClick: () -> Unit) {
 @Composable
 private fun Tile(m: Media, p: AlbumPalette, chosen: Boolean = false, picked: Boolean? = null, onClick: () -> Unit) {
 	Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(p.tile)
-		.then(if (chosen || picked == true) Modifier.border(3.dp, p.accent, RoundedCornerShape(16.dp)) else Modifier)
+		.then(if (chosen || picked == true) Modifier.border(3.dp, p.pick, RoundedCornerShape(16.dp)) else Modifier)
 		.graphicsLayer { alpha = if (picked != null && !m.canSave) 0.4f else 1f }
 		.clickable(role = if (picked != null) Role.Checkbox else Role.Image, onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir", onClick = onClick)) {
 		if (m.isVideo) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF26445C), Color(0xFF14202C)))))
@@ -474,9 +487,9 @@ private fun Tile(m: Media, p: AlbumPalette, chosen: Boolean = false, picked: Boo
 		// Choosing: a ring that fills with a check.
 		if (picked != null && m.canSave) Box(
 			Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape)
-				.background(if (picked) p.accent else Color(0x59000000)).border(2.dp, Color.White, CircleShape),
+				.background(if (picked) p.pick else Color(0x59000000)).border(2.dp, Color.White, CircleShape),
 			contentAlignment = Alignment.Center,
-		) { if (picked) Icon(Icons.check, null, Modifier.size(15.dp), tint = p.accentInk) }
+		) { if (picked) Icon(Icons.check, null, Modifier.size(15.dp), tint = p.pickInk) }
 	}
 }
 

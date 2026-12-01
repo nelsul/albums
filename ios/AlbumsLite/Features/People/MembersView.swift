@@ -37,7 +37,7 @@ struct MembersView: View {
 						ForEach(waiting.requests) { w in
 							waitingRow(w, note: "Pediu pelo código", palette: p) {
 								smallAction("Recusar", fill: p.surface, ink: p.text) { act { try await API.decline(albumID, w.id) } }
-								smallAction("Aprovar", fill: p.accent, ink: p.accentInk) { act { try await API.approve(albumID, w.id) } }
+								smallAction("Aprovar", fill: p.ok, ink: p.okInk) { act { try await API.approve(albumID, w.id) } }
 							}
 						}
 					}
