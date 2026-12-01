@@ -25,7 +25,7 @@ struct AvatarEditor: View {
 					if busy { Circle().fill(Color.black.opacity(0.6)).overlay(ProgressView().tint(.white)) }
 				}
 				.overlay(Circle().stroke(Color(argb: 0x8CFFFFFF), lineWidth: 2))
-				Image(systemName: "camera.fill").font(.system(size: 15)).foregroundStyle(AppColors.pillInk)
+				Image(systemName: "camera.fill").font(.app(size: 15)).foregroundStyle(AppColors.pillInk)
 					.frame(width: 34, height: 34).background(AppColors.pill, in: Circle())
 			}
 		}
@@ -112,7 +112,7 @@ struct NewProfileView: View {
 					VStack(spacing: 6) {
 						Text("Crie seu perfil").font(Type.title).foregroundStyle(AppColors.text)
 						Text("É assim que você aparece nos álbuns. Vale também para a Cotinha e o Games Night.")
-							.font(.system(size: 14)).foregroundStyle(AppColors.muted).multilineTextAlignment(.center)
+							.font(.app(size: 14)).foregroundStyle(AppColors.muted).multilineTextAlignment(.center)
 					}
 					.padding(.top, 28)
 					AvatarEditor(name: name, id: a?.id ?? "", url: a?.avatarURL ?? "", local: photo.flatMap(UIImage.init(data:))) { hideKeyboard(); picking = true }

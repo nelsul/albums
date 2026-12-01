@@ -23,7 +23,7 @@ struct NewTripView: View {
 				VStack(alignment: .leading, spacing: 0) {
 					HStack(spacing: 12) {
 						Button { dismiss() } label: {
-							Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(TripColors.text)
+							Image(systemName: "xmark").font(.app(size: 17, weight: .semibold)).foregroundStyle(TripColors.text)
 								.frame(width: 44, height: 44).background(TripColors.surface, in: Circle())
 						}
 						.buttonStyle(.plain).accessibilityLabel("Cancelar")
@@ -46,7 +46,7 @@ struct NewTripView: View {
 					.overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(TripColors.line, lineWidth: 1))
 
 					Text("Com as datas, cada dia da viagem vira um cartão e as fotos se organizam sozinhas.")
-						.font(.system(size: 12)).foregroundStyle(TripColors.muted).padding(.top, 10).padding(.leading, 4)
+						.font(.app(size: 12)).foregroundStyle(TripColors.muted).padding(.top, 10).padding(.leading, 4)
 					if let error { Text(error).font(Type.label).foregroundStyle(Color(hex: 0xFF9C9C)).padding(.top, 12).padding(.leading, 4) }
 				}
 				.padding(.horizontal, 16)
@@ -77,7 +77,7 @@ struct NewTripView: View {
 		VStack(alignment: .leading, spacing: 4) {
 			Text(label).font(Type.small).foregroundStyle(TripColors.muted)
 			TextField("", text: text, prompt: Text(hint).foregroundColor(TripColors.muted.opacity(0.6)))
-				.font(big ? .system(size: 17, weight: .heavy) : Type.body).foregroundStyle(TripColors.text).tint(TripColors.accent)
+				.font(big ? .app(size: 17, weight: .heavy) : Type.body).foregroundStyle(TripColors.text).tint(TripColors.accent)
 				.textInputAutocapitalization(.sentences).submitLabel(.next)
 				.onChange(of: text.wrappedValue) { v in if v.count > max { text.wrappedValue = String(v.prefix(max)) } }
 		}
@@ -88,7 +88,7 @@ struct NewTripView: View {
 		Button(action: tap) {
 			VStack(alignment: .leading, spacing: 4) {
 				Text(label).font(Type.small).foregroundStyle(TripColors.muted)
-				Text(date.map(Self.label) ?? "Escolher").font(.system(size: 15, weight: .semibold))
+				Text(date.map(Self.label) ?? "Escolher").font(.app(size: 15, weight: .semibold))
 					.foregroundStyle(date == nil ? TripColors.accent : TripColors.text)
 			}
 			.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).padding(.horizontal, 16)
@@ -139,9 +139,9 @@ private struct DaySheet: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
 			HStack {
-				Text(title).font(.system(size: 20, weight: .heavy)).foregroundStyle(TripColors.text)
+				Text(title).font(.app(size: 20, weight: .heavy)).foregroundStyle(TripColors.text)
 				Spacer()
-				Button("Pronto") { done(date) }.font(.system(size: 16, weight: .bold)).foregroundStyle(TripColors.accent).touchTarget()
+				Button("Pronto") { done(date) }.font(.app(size: 16, weight: .bold)).foregroundStyle(TripColors.accent).touchTarget()
 			}
 			DatePicker("", selection: $date, in: (from ?? .distantPast)..., displayedComponents: .date)
 				.datePickerStyle(.graphical)

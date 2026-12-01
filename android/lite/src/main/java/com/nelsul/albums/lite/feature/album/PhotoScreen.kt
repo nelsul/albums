@@ -58,6 +58,7 @@ import com.nelsul.albums.lite.Repo
 import com.nelsul.albums.lite.formatMoment
 import com.nelsul.albums.lite.feature.people.PersonRef
 import com.nelsul.albums.lite.feature.people.PersonSheet
+import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Avatar
 import com.nelsul.albums.lite.ui.Glass
 import com.nelsul.albums.lite.ui.Icons
@@ -153,18 +154,18 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 		}
 
 		Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-			Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Fechar", onClick = onBack), CircleShape, color = TripColors.glass) {
+			Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Fechar", onClick = onBack), CircleShape, color = p.glass) {
 				Icon(Icons.close, "Fechar", Modifier.align(Alignment.Center).size(20.dp), tint = Color.White)
 			}
 			Spacer(Modifier.weight(1f))
-			Glass(Modifier.height(32.dp), CircleShape, color = TripColors.glass) {
+			Glass(Modifier.height(32.dp), CircleShape, color = p.glass) {
 				Text("${pager.currentPage + 1} de ${items.size}", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = Color.White, modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp))
 			}
 			Spacer(Modifier.weight(1f))
 			Spacer(Modifier.size(44.dp))
 		}
 
-		Glass(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp).fillMaxWidth(), RoundedCornerShape(26.dp), color = TripColors.glass) {
+		Glass(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp).fillMaxWidth(), RoundedCornerShape(26.dp), color = p.glass) {
 			Column(Modifier.padding(14.dp)) {
 				Row(
 					Modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = "Ver ${current.uploader.name}") {
@@ -175,7 +176,7 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 					Avatar(current.uploader.name, current.uploader.id, current.uploader.avatarUrl, 40.dp)
 					Column(Modifier.weight(1f).padding(start = 10.dp)) {
 						Text(current.uploader.name.ifEmpty { "Alguém" }, style = Type.heading.copy(fontWeight = FontWeight.ExtraBold), color = p.text)
-						Text(formatMoment(current.moment), style = Type.small, color = TripColors.soft)
+						Text(formatMoment(current.moment), style = Type.small, color = p.soft)
 					}
 					day?.let { Sticker("Dia $it", Stickers.peach, rotation = 3f) }
 				}
@@ -271,7 +272,7 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 						if (items.size <= 1) onBack()
 					} catch (e: ApiError) { error = e.message }
 				}
-			}) { Text("Apagar") }
+			}) { Text("Apagar", color = AppColors.error) }
 		},
 		dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancelar") } },
 	)

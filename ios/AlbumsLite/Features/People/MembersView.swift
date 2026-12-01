@@ -23,7 +23,7 @@ struct MembersView: View {
 			HStack(spacing: 12) {
 				GlassIconButton(systemName: "chevron.left", label: "Voltar", tint: p.glass) { dismiss() }
 				VStack(alignment: .leading, spacing: 0) {
-					Text("Pessoas").font(.system(size: 24, weight: .heavy)).foregroundStyle(p.text)
+					Text("Pessoas").font(.app(size: 24, weight: .heavy)).foregroundStyle(p.text)
 					if let album { Text(album.title).font(Type.small).foregroundStyle(p.muted).lineLimit(1) }
 				}
 				Spacer()
@@ -35,7 +35,7 @@ struct MembersView: View {
 					if !waiting.requests.isEmpty {
 						section("Pedidos para entrar", p)
 						ForEach(waiting.requests) { w in
-							waitingRow(w, note: "pediu pelo código", palette: p) {
+							waitingRow(w, note: "Pediu pelo código", palette: p) {
 								smallAction("Recusar", fill: p.surface, ink: p.text) { act { try await API.decline(albumID, w.id) } }
 								smallAction("Aprovar", fill: p.accent, ink: p.accentInk) { act { try await API.approve(albumID, w.id) } }
 							}
@@ -47,7 +47,7 @@ struct MembersView: View {
 						if !waiting.invited.isEmpty {
 							section("Convidados", p)
 							ForEach(waiting.invited) { w in
-								waitingRow(w, note: "ainda não respondeu", palette: p) {
+								waitingRow(w, note: "Ainda não respondeu", palette: p) {
 									smallAction("Cancelar", fill: p.surface, ink: p.text) { act { try await API.cancelInvite(albumID, w.id) } }
 								}
 							}
@@ -64,7 +64,7 @@ struct MembersView: View {
 					if album.isOwner {
 						Button { inviting = true } label: { accentLabel("Convidar amigos", p) }.buttonStyle(.plain).padding(.bottom, 4)
 						ShareLink(item: shareText) {
-							Text("Compartilhar código · \(album.inviteCode)").font(.system(size: 13, weight: .heavy)).foregroundStyle(p.text).touchTarget()
+							Text("Compartilhar código · \(album.inviteCode)").font(.app(size: 13, weight: .heavy)).foregroundStyle(p.text).touchTarget()
 						}
 					} else {
 						ShareLink(item: shareText) { accentLabel("Compartilhar código", p) }.padding(.bottom, 4)
@@ -72,7 +72,7 @@ struct MembersView: View {
 						Text("Quem entrar com o código espera \(owner.isEmpty ? "o dono" : owner) aprovar.").font(Type.small).foregroundStyle(p.muted)
 					}
 					if !album.isOwner {
-						Button("Sair do álbum") { leaving = true }.font(.system(size: 13, weight: .heavy)).foregroundStyle(AppColors.error).touchTarget()
+						Button("Sair do álbum") { leaving = true }.font(.app(size: 13, weight: .heavy)).foregroundStyle(AppColors.error).touchTarget()
 					}
 				}
 			}
@@ -111,7 +111,7 @@ struct MembersView: View {
 					Avatar(name: m.name, id: m.id, url: m.avatarURL, size: 46)
 					VStack(alignment: .leading, spacing: 1) {
 						Text(isMe ? "\(m.name.isEmpty ? "Você" : m.name) (você)" : (m.name.isEmpty ? "Alguém" : m.name))
-							.font(.system(size: 16, weight: .heavy)).foregroundStyle(p.text).lineLimit(1)
+							.font(.app(size: 16, weight: .heavy)).foregroundStyle(p.text).lineLimit(1)
 						if !m.handle.isEmpty { Text("@\(m.handle)").font(Type.small).foregroundStyle(p.muted).lineLimit(1) }
 					}
 					Spacer(minLength: 0)
@@ -123,7 +123,7 @@ struct MembersView: View {
 				Sticker(text: "Dono", color: Stickers.butter, rotation: 3)
 			} else if album?.isOwner == true && !isMe {
 				Button("Remover") { removing = m }
-					.font(.system(size: 13, weight: .heavy)).foregroundStyle(p.text)
+					.font(.app(size: 13, weight: .heavy)).foregroundStyle(p.text)
 					.padding(.horizontal, 14).frame(height: 44).background(p.surface, in: Capsule())
 					.buttonStyle(.plain)
 			}
@@ -151,7 +151,7 @@ struct MembersView: View {
 	}
 
 	private func section(_ text: String, _ p: AlbumPalette) -> some View {
-		Text(text).font(.system(size: 15, weight: .bold)).foregroundStyle(p.muted)
+		Text(text).font(.app(size: 15, weight: .bold)).foregroundStyle(p.muted)
 			.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 16).padding(.top, 14).padding(.bottom, 4)
 	}
 
@@ -162,8 +162,10 @@ struct MembersView: View {
 				HStack(spacing: 12) {
 					Avatar(name: w.name, id: w.id, url: w.avatarURL, size: 46)
 					VStack(alignment: .leading, spacing: 1) {
-						Text(w.name.isEmpty ? "Alguém" : w.name).font(.system(size: 16, weight: .heavy)).foregroundStyle(p.text).lineLimit(1)
-						Text(w.handle.isEmpty ? note : "@\(w.handle) · \(note)").font(Type.small).foregroundStyle(p.muted).lineLimit(1)
+						Text(w.name.isEmpty ? "Alguém" : w.name).font(.app(size: 16, weight: .heavy)).foregroundStyle(p.text).lineLimit(1)
+						if !w.handle.isEmpty { Text("@\(w.handle)").font(Type.small).foregroundStyle(p.muted).lineLimit(1) }
+						// On its own line, so the buttons beside it never cut it.
+						Text(note).font(.app(size: 12)).foregroundStyle(p.muted).lineLimit(2).fixedSize(horizontal: false, vertical: true)
 					}
 					Spacer(minLength: 0)
 				}
@@ -176,16 +178,17 @@ struct MembersView: View {
 	}
 
 	private func smallAction(_ title: String, fill: Color, ink: Color, action: @escaping () -> Void) -> some View {
-		Button(title, action: action)
-			.font(.system(size: 13, weight: .heavy)).foregroundStyle(ink)
+		// One line, at its full width: with large text the name beside it gives way, never the word.
+		Button(action: action) { Text(title).lineLimit(1).fixedSize() }
+			.font(.app(size: 13, weight: .heavy)).foregroundStyle(ink)
 			.padding(.horizontal, 12).frame(height: 44).background(fill, in: Capsule())
 			.buttonStyle(.plain).disabled(answering)
 	}
 
 	private func accentLabel(_ title: String, _ p: AlbumPalette) -> some View {
 		HStack(spacing: 8) {
-			Image(systemName: "person.badge.plus").font(.system(size: 17, weight: .bold))
-			Text(title).font(.system(size: 16, weight: .heavy))
+			Image(systemName: "person.badge.plus").font(.app(size: 17, weight: .bold))
+			Text(title).font(.app(size: 16, weight: .heavy))
 		}
 		.foregroundStyle(p.accentInk).frame(maxWidth: .infinity, minHeight: 52)
 		.background(p.accent, in: Capsule())
@@ -223,7 +226,7 @@ struct InviteFriendsSheet: View {
 		VStack(alignment: .leading, spacing: 0) {
 			HStack {
 				VStack(alignment: .leading, spacing: 2) {
-					Text("Convidar amigos").font(.system(size: 22, weight: .heavy)).foregroundStyle(p.text)
+					Text("Convidar amigos").font(.app(size: 22, weight: .heavy)).foregroundStyle(p.text)
 					Text("Cada um aceita o convite no app.").font(Type.small).foregroundStyle(p.muted)
 				}
 				Spacer()
@@ -236,7 +239,7 @@ struct InviteFriendsSheet: View {
 					if let friends = repo.friends {
 						if friends.isEmpty {
 							Text("Você ainda não tem amigos no Albums. Adicione pelo @ no seu perfil, ou compartilhe o código do álbum.")
-								.font(.system(size: 14)).foregroundStyle(p.muted).padding(20)
+								.font(.app(size: 14)).foregroundStyle(p.muted).padding(20)
 						}
 						ForEach(friends) { f in row(f, p) }
 					} else {
@@ -256,7 +259,7 @@ struct InviteFriendsSheet: View {
 		HStack(spacing: 12) {
 			Avatar(name: f.name, id: f.id, url: f.avatarURL, size: 44)
 			VStack(alignment: .leading, spacing: 1) {
-				Text(f.name.isEmpty ? "Alguém" : f.name).font(.system(size: 16, weight: .bold)).foregroundStyle(p.text).lineLimit(1)
+				Text(f.name.isEmpty ? "Alguém" : f.name).font(.app(size: 16, weight: .bold)).foregroundStyle(p.text).lineLimit(1)
 				if !f.handle.isEmpty { Text("@\(f.handle)").font(Type.small).foregroundStyle(p.muted).lineLimit(1) }
 			}
 			Spacer(minLength: 0)
@@ -266,7 +269,7 @@ struct InviteFriendsSheet: View {
 				Text("Convidado").font(Type.label).foregroundStyle(p.muted)
 			} else {
 				Button(busy == f.id ? "…" : "Convidar") { invite(f) }
-					.font(.system(size: 13, weight: .heavy)).foregroundStyle(p.accentInk)
+					.font(.app(size: 13, weight: .heavy)).foregroundStyle(p.accentInk)
 					.padding(.horizontal, 16).frame(height: 44).background(p.accent, in: Capsule())
 					.buttonStyle(.plain).disabled(busy != nil)
 					.accessibilityLabel("Convidar \(f.name)")

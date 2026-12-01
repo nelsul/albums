@@ -181,7 +181,7 @@ fun CommentsSheet(
 							onCount(comments!!.size)
 						} catch (e: ApiError) { error = e.message }
 					}
-				}) { Text("Apagar") }
+				}) { Text("Apagar", color = AppColors.error) }
 			},
 			dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } },
 		)

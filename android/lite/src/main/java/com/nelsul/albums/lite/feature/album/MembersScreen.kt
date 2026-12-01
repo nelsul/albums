@@ -100,7 +100,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 	Box(Modifier.fillMaxSize().background(p.bg)) {
 		Column(Modifier.fillMaxSize().statusBarsPadding()) {
 			Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-				Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Voltar", onClick = onBack), CircleShape, color = TripColors.glass) {
+				Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Voltar", onClick = onBack), CircleShape, color = p.glass) {
 					Icon(Icons.back, "Voltar", Modifier.align(Alignment.Center).size(22.dp), tint = p.text)
 				}
 				Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -114,7 +114,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 				if (waiting.requests.isNotEmpty()) {
 					item { Section("Pedidos para entrar", p) }
 					items(waiting.requests, key = { "r" + it.id }) { w ->
-						WaitingRow(w, p, "pediu pelo código", { open = PersonRef(w.name, w.handle, w.avatarUrl, w.id) }) {
+						WaitingRow(w, p, "Pediu pelo código", { open = PersonRef(w.name, w.handle, w.avatarUrl, w.id) }) {
 							SmallAction("Recusar", p.surface, p.text, answering == null) { act(w.id) { Api.decline(albumId, w.id) } }
 							SmallAction("Aprovar", p.accent, p.accentInk, answering == null) { act(w.id) { Api.approve(albumId, w.id) } }
 						}
@@ -199,7 +199,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 				TextButton(onClick = {
 					removing = null
 					scope.launch { try { Api.removeMember(albumId, m.id); load() } catch (e: ApiError) { failed(e) } }
-				}) { Text("Remover") }
+				}) { Text("Remover", color = AppColors.error) }
 			},
 			dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancelar") } },
 		)
@@ -215,7 +215,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 				scope.launch {
 					try { Api.removeMember(albumId, myId); Repo.dropAlbum(albumId); onLeft() } catch (e: ApiError) { failed(e) }
 				}
-			}) { Text("Sair") }
+			}) { Text("Sair", color = AppColors.error) }
 		},
 		dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancelar") } },
 	)
@@ -233,7 +233,9 @@ private fun WaitingRow(w: Waiting, p: AlbumPalette, note: String, onOpen: () -> 
 		Avatar(w.name, w.id, w.avatarUrl, 46.dp)
 		Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
 			Text(w.name.ifEmpty { "Alguém" }, style = Type.heading.copy(fontSize = 16.sp, fontWeight = FontWeight.ExtraBold), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-			Text(if (w.handle.isNotEmpty()) "@${w.handle} · $note" else note, style = Type.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			if (w.handle.isNotEmpty()) Text("@${w.handle}", style = Type.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			// On its own line, so the buttons beside it never cut it.
+			Text(note, style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
 		}
 		Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) { actions() }
 	}
@@ -244,5 +246,5 @@ private fun SmallAction(text: String, fill: androidx.compose.ui.graphics.Color, 
 	Box(
 		Modifier.height(44.dp).clip(CircleShape).background(fill).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
 		contentAlignment = Alignment.Center,
-	) { Text(text, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = ink) }
+	) { Text(text, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = ink, maxLines = 1, softWrap = false) }
 }

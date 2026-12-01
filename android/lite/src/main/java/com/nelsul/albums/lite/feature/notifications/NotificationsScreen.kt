@@ -9,6 +9,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -88,7 +91,7 @@ fun NotificationsScreen(onBack: () -> Unit, onPhoto: (albumId: String, mediaId: 
 		}
 		error?.let { Text(it, style = Type.label, color = AppColors.error, modifier = Modifier.padding(20.dp)) }
 		val list = items
-		LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+		LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp)) {
 			when {
 				list == null -> if (error == null) item { Hint("Carregando…") }
 				list.isEmpty() -> item { Hint("Nada por aqui ainda. Quando alguém curtir, comentar ou enviar fotos nos seus álbuns, aparece aqui.") }

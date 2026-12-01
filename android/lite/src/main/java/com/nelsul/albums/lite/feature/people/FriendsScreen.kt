@@ -116,7 +116,7 @@ fun FriendsScreen(onBack: () -> Unit, onProfile: () -> Unit, onExpired: () -> Un
 						keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
 					)
 				}
-				if (query.isNotEmpty()) Icon(Icons.close, "Limpar", Modifier.size(32.dp).clip(CircleShape).clickable { query = "" }.padding(7.dp), tint = AppColors.muted)
+				if (query.isNotEmpty()) Icon(Icons.close, "Limpar", Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { query = "" }.padding(13.dp), tint = AppColors.muted)
 			}
 			error?.let { Text(it, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
 

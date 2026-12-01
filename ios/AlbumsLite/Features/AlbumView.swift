@@ -30,8 +30,8 @@ struct AlbumView: View {
 			content(album)
 		} else {
 			ZStack {
-				TripColors.bg.ignoresSafeArea()
-				Text(error ?? "Carregando…").font(Type.label).foregroundStyle(TripColors.muted)
+				AppColors.bg.ignoresSafeArea()
+				Text(error ?? "Carregando…").font(Type.label).foregroundStyle(AppColors.muted)
 			}
 			.task { await loadAlbum() }
 		}
@@ -70,7 +70,7 @@ struct AlbumView: View {
 							let n = items.count + mine.count
 							if selecting {
 								Text(chosen.isEmpty ? "Escolha o que baixar" : "\(chosen.count) \(chosen.count == 1 ? "escolhido" : "escolhidos")")
-									.font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
+									.font(.app(size: 17, weight: .heavy)).foregroundStyle(p.text)
 								Spacer()
 								let all = Set(items.filter(\.canSave).map(\.id))
 								headerAction(!all.isEmpty && chosen.isSuperset(of: all) ? "Nenhuma" : "Todas", p) {
@@ -78,7 +78,7 @@ struct AlbumView: View {
 								}
 								headerAction("Cancelar", p) { selecting = false; chosen = [] }
 							} else {
-								Text(selected.map { "Dia \($0)" } ?? "Todas as fotos").font(.system(size: 17, weight: .heavy)).foregroundStyle(p.text)
+								Text(selected.map { "Dia \($0)" } ?? "Todas as fotos").font(.app(size: 17, weight: .heavy)).foregroundStyle(p.text)
 								Spacer()
 								if feed != nil { Text("\(n) \(n == 1 ? "item" : "itens")").font(Type.small).foregroundStyle(p.muted) }
 								if items.contains(where: \.canSave) { headerAction("Selecionar", p) { selecting = true } }
@@ -98,16 +98,16 @@ struct AlbumView: View {
 									.opacity(selecting && !m.canSave ? 0.4 : 1)
 									.overlay {
 										if (choosingCover && m.id == album.coverMediaID) || (selecting && picked) {
-											RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(TripColors.accent, lineWidth: 3)
+											RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.accent, lineWidth: 3)
 										}
 									}
 									.overlay(alignment: .topTrailing) {
 										// Choosing: a ring that fills with a check.
 										if selecting && m.canSave {
 											ZStack {
-												Circle().fill(picked ? TripColors.accent : Color(argb: 0x59000000))
+												Circle().fill(picked ? p.accent : Color(argb: 0x59000000))
 												Circle().strokeBorder(.white, lineWidth: 2)
-												if picked { Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(TripColors.accentInk) }
+												if picked { Image(systemName: "checkmark").font(.app(size: 11, weight: .heavy)).foregroundStyle(p.accentInk) }
 											}
 											.frame(width: 24, height: 24).padding(6)
 										}
@@ -127,7 +127,7 @@ struct AlbumView: View {
 						}
 						if feed != nil && items.isEmpty && mine.isEmpty {
 							Text(selected != nil ? "Nenhuma foto deste dia ainda." : "Nenhuma foto ainda. Toque em Foto para enviar as suas.")
-								.font(.system(size: 12)).foregroundStyle(p.muted).padding(8)
+								.font(.app(size: 12)).foregroundStyle(p.muted).padding(8)
 						}
 					}
 					.padding(.horizontal, 16)
@@ -136,12 +136,21 @@ struct AlbumView: View {
 			}
 			.ignoresSafeArea(edges: .top)
 
+			// Behind the status bar, a soft shade: what scrolls under it never mixes with the clock. A
+			// zero-height line at the top of the safe area, whose background runs up under the bar.
+			VStack(spacing: 0) {
+				Color.clear.frame(height: 0)
+					.background(LinearGradient(colors: [p.bg.opacity(0.85), p.bg.opacity(0.4)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top))
+				Spacer()
+			}
+			.allowsHitTesting(false)
+
 			if choosingCover {
 				VStack {
 					HStack {
 						Text("Toque na foto que vai ser a capa").font(Type.label).foregroundStyle(p.text)
 						Spacer()
-						Button("Cancelar") { choosingCover = false }.font(.system(size: 13, weight: .heavy)).foregroundStyle(p.accent).touchTarget()
+						Button("Cancelar") { choosingCover = false }.font(.app(size: 13, weight: .heavy)).foregroundStyle(p.accent).touchTarget()
 					}
 					.padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 4)
 					.glass(RoundedRectangle(cornerRadius: 22, style: .continuous), tint: Color(argb: 0xF00E141E))
@@ -152,20 +161,20 @@ struct AlbumView: View {
 
 			if !choosingCover { VStack(spacing: 10) {
 				if let error { Text(error).font(Type.label).foregroundStyle(Color(hex: 0xFF9C9C)) }
-				if let status = saver.status { SaveStatus(text: status, busy: saver.active) }
+				if let status = saver.status { SaveStatus(text: status, busy: saver.active, tint: p.glass) }
 				if !selecting && (copying > 0 || sending > 0 || failed > 0) {
 					Button { repo.path.append(.uploads(albumID)) } label: {
 						Text(copying > 0 ? "Preparando \(copying) \(copying == 1 ? "arquivo" : "arquivos")…"
 							: failed > 0 ? "\(failed) com erro · ver envios" : "Enviando \(sending) \(sending == 1 ? "arquivo" : "arquivos")…")
 							.font(Type.label).foregroundStyle(failed > 0 && copying == 0 ? Color(hex: 0xFFB38A) : p.text)
-							.padding(.horizontal, 14).frame(height: 36)
+							.padding(.horizontal, 14).frame(minHeight: 44)
 							.glass(Capsule(), tint: p.glass)
 					}
 					.buttonStyle(.plain)
 				}
 				if selecting {
 					TactileButton(title: chosen.isEmpty ? "Toque nas fotos" : "Baixar \(chosen.count) \(chosen.count == 1 ? "item" : "itens")",
-						systemImage: "arrow.down.to.line", fill: p.accent, edge: p.accentEdge, ink: p.accentInk) {
+						systemImage: "arrow.down.to.line", fill: p.accent, edge: p.accentEdge, ink: p.accentInk, enabled: !chosen.isEmpty) {
 						guard !chosen.isEmpty else { return }
 						saver.save(items.filter { chosen.contains($0.id) })
 						selecting = false
@@ -231,7 +240,7 @@ struct AlbumView: View {
 	/// A small word-button in the grid's header, 44 pt tall to tap.
 	private func headerAction(_ text: String, _ p: AlbumPalette, action: @escaping () -> Void) -> some View {
 		Button(action: action) {
-			Text(text).font(.system(size: 13, weight: .heavy)).foregroundStyle(p.accent).padding(.horizontal, 10).frame(height: 44).contentShape(Rectangle())
+			Text(text).font(.app(size: 13, weight: .heavy)).foregroundStyle(p.accent).padding(.horizontal, 10).frame(height: 44).contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
 	}
@@ -285,7 +294,7 @@ private struct Hero: View {
 				}
 				.padding(.bottom, 4)
 				Text(album.title).font(Type.display).foregroundStyle(palette.text).lineLimit(2)
-				if !album.place.isEmpty { Text(album.place).font(.system(size: 13)).foregroundStyle(TripColors.soft) }
+				if !album.place.isEmpty { Text(album.place).font(.app(size: 13)).foregroundStyle(palette.soft) }
 			}
 			.padding(.horizontal, 16)
 		}
@@ -296,7 +305,7 @@ private struct Hero: View {
 				if let changeCover {
 					Button(action: changeCover) {
 						ZStack {
-							if coverBusy { ProgressView().tint(palette.text) } else { Image(systemName: "photo").font(.system(size: 16, weight: .semibold)).foregroundStyle(palette.text) }
+							if coverBusy { ProgressView().tint(palette.text) } else { Image(systemName: "photo").font(.app(size: 16, weight: .semibold)).foregroundStyle(palette.text) }
 						}
 						.frame(width: 44, height: 44).glass(Circle(), tint: palette.glass)
 					}
@@ -304,8 +313,8 @@ private struct Hero: View {
 				}
 				ShareLink(item: inviteText) {
 					HStack(spacing: 6) {
-						Image(systemName: "person.badge.plus").font(.system(size: 15, weight: .semibold))
-						Text("Convidar").font(.system(size: 13, weight: .heavy))
+						Image(systemName: "person.badge.plus").font(.app(size: 15, weight: .semibold))
+						Text("Convidar").font(.app(size: 13, weight: .heavy))
 					}
 					.foregroundStyle(palette.text)
 					.padding(.horizontal, 14).frame(height: 44)
@@ -341,10 +350,23 @@ private struct DayTickets: View {
 						Ticket(top: "DIA", big: "\(n)", on: selected == n, palette: palette) { selected = n }.id(n)
 					}
 				}
+				.padding(.horizontal, 16)
 				.padding(.bottom, 4)
 			}
-			.onAppear { if let selected { proxy.scrollTo(selected, anchor: .center) } }
+			// Edge to edge, like the home filters: the row runs under the grid's side padding.
+			.padding(.horizontal, -16)
+			// The chosen day (today, when the trip is on) is in sight, with the one before it showing. It's
+			// set when the album opens, after this row first appears.
+			.onAppear { show(selected, proxy, animated: false) }
+			.onChange(of: selected) { show($0, proxy, animated: true) }
 		}
+	}
+
+	private func show(_ day: Int?, _ proxy: ScrollViewProxy, animated: Bool) {
+		let target = max((day ?? 0) - 1, 0)
+		// Just inside the 16 pt margin, as on Android.
+		let anchor = UnitPoint(x: 0.04, y: 0.5)
+		if animated { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(target, anchor: anchor) } } else { proxy.scrollTo(target, anchor: anchor) }
 	}
 }
 
@@ -358,8 +380,8 @@ private struct Ticket: View {
 	var body: some View {
 		Button(action: action) {
 			VStack(spacing: 0) {
-				Text(top).font(.system(size: 10, weight: .heavy)).kerning(0.8).opacity(0.75)
-				if !big.isEmpty { Text(big).font(.system(size: 20, weight: .heavy)) }
+				Text(top).font(.app(size: 10, weight: .heavy)).kerning(0.8).opacity(0.75)
+				if !big.isEmpty { Text(big).font(.app(size: 20, weight: .heavy)) }
 			}
 			.foregroundStyle(on ? palette.accentInk : palette.text)
 			.frame(width: big.isEmpty ? 64 : 58, height: 58)
@@ -383,7 +405,7 @@ private struct Tile: View {
 			.aspectRatio(1, contentMode: .fit)
 			.overlay {
 				ZStack {
-					TripColors.surface
+					palette.tile
 					if media.isVideo { LinearGradient(colors: [Color(hex: 0x26445C), Color(hex: 0x14202C)], startPoint: .topLeading, endPoint: .bottomTrailing) }
 					ProgressiveImage(media: media, full: false)
 				}
@@ -391,8 +413,8 @@ private struct Tile: View {
 			.overlay(alignment: .bottomTrailing) {
 				if media.isVideo {
 					HStack(spacing: 3) {
-						Image(systemName: "play.fill").font(.system(size: 9))
-						if let d = media.durationS { Text(duration(d)).font(.system(size: 11, weight: .medium)) }
+						Image(systemName: "play.fill").font(.app(size: 9))
+						if let d = media.durationS { Text(duration(d)).font(.app(size: 11, weight: .medium)) }
 					}
 					.foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 2)
 					.background(Color(argb: 0x8C000000), in: RoundedRectangle(cornerRadius: 8)).padding(5)
@@ -411,7 +433,7 @@ private struct Tile: View {
 							Text("\(media.commentCount)")
 						}
 					}
-					.font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+					.font(.app(size: 11, weight: .medium)).foregroundStyle(.white)
 					.padding(.horizontal, 5).padding(.vertical, 2)
 					.background(Color(argb: 0x8C000000), in: RoundedRectangle(cornerRadius: 8)).padding(5)
 				}
@@ -431,8 +453,8 @@ private struct AddTile: View {
 			Color.clear.aspectRatio(1, contentMode: .fit)
 				.overlay {
 					VStack(spacing: 2) {
-						Image(systemName: "camera").font(.system(size: 20, weight: .semibold))
-						Text("Foto").font(.system(size: 13, weight: .heavy))
+						Image(systemName: "camera").font(.app(size: 20, weight: .semibold))
+						Text("Foto").font(.app(size: 13, weight: .heavy))
 					}
 					.foregroundStyle(palette.accent)
 				}
@@ -456,7 +478,7 @@ private struct LocalTile: View {
 			.overlay(Color.black.opacity(0.4))
 			.overlay {
 				if job.state == .failed {
-					Image(systemName: "arrow.clockwise").font(.system(size: 22, weight: .bold)).foregroundStyle(Color(hex: 0xFFB38A))
+					Image(systemName: "arrow.clockwise").font(.app(size: 22, weight: .bold)).foregroundStyle(Color(hex: 0xFFB38A))
 				} else {
 					ZStack {
 						Circle().stroke(Color.white.opacity(0.25), lineWidth: 3)

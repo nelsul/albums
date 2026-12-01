@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -134,14 +135,17 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 				}
 			}
 			item {
-				LazyRow(Modifier.padding(top = 12.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+				LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					items(filters) { (kind, label) ->
 						val on = filter == kind?.id
-						Box(
-							Modifier.height(36.dp).clip(CircleShape).background(if (on) AppColors.pill else AppColors.glass).border(1.dp, if (on) Color.Transparent else AppColors.glassLine, CircleShape)
-								.clickable(role = Role.Tab) { filter = kind?.id }.padding(horizontal = 14.dp),
-							contentAlignment = Alignment.Center,
-						) { Text(label, style = Type.label, color = if (on) AppColors.pillInk else AppColors.text) }
+						// A 36 dp chip in a 44 dp touch area.
+						Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Tab) { filter = kind?.id }, contentAlignment = Alignment.Center) {
+							Box(
+								Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (on) AppColors.pill else AppColors.glassStrong).border(1.dp, if (on) Color.Transparent else AppColors.glassLine, CircleShape)
+									.padding(horizontal = 14.dp, vertical = 6.dp),
+								contentAlignment = Alignment.Center,
+							) { Text(label, style = Type.label, color = if (on) AppColors.pillInk else AppColors.text) }
+						}
 					}
 				}
 			}
@@ -178,8 +182,8 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 
 		if (!joining) {
 			Glass(
-				Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp).height(52.dp).clip(CircleShape).clickable(role = Role.Button) { joining = true },
-				CircleShape,
+				Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp).heightIn(min = 52.dp).clip(CircleShape).clickable(role = Role.Button) { joining = true },
+				CircleShape, color = AppColors.glassStrong,
 			) {
 				Row(Modifier.align(Alignment.Center).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
 					Icon(Icons.code, null, Modifier.size(18.dp), tint = AppColors.text)
@@ -253,7 +257,7 @@ private fun Featured(a: Album, cover: String?, onClick: () -> Unit) {
 		}
 		Glass(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(), RoundedCornerShape(20.dp)) {
 			Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-				Column(Modifier.weight(1f)) {
+				Column(Modifier.weight(1f).padding(end = 10.dp)) {
 					Text(a.title, style = Type.title.copy(fontSize = 24.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
 					Text(listOf(a.albumKind.label, Trips.range(start, Trips.parse(a.endsOn)), "${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"}").filter { it.isNotEmpty() }.joinToString(" · "),
 						style = Type.small, color = AppColors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -270,7 +274,7 @@ private fun Featured(a: Album, cover: String?, onClick: () -> Unit) {
 private fun Small(a: Album, cover: String?, modifier: Modifier, onClick: () -> Unit) {
 	Box(modifier.height(140.dp).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClickLabel = "Abrir ${a.title}", onClick = onClick)) {
 		Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 360)
-		Glass(Modifier.padding(6.dp).fillMaxWidth(), RoundedCornerShape(14.dp)) {
+		Glass(Modifier.align(Alignment.BottomCenter).padding(6.dp).fillMaxWidth(), RoundedCornerShape(14.dp), color = AppColors.glassStrong) {
 			Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
 				Text(a.title, style = Type.heading.copy(fontSize = 15.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				Text(a.albumKind.label, style = Type.small, color = AppColors.muted)
@@ -328,7 +332,7 @@ private fun JoinSheet(onClose: () -> Unit, onJoined: (String) -> Unit, onExpired
 	}
 
 	Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x660B0B0F), Color(0xCC0B0B0F)))).clickable(onClick = onClose)) {
-		Glass(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(12.dp).fillMaxWidth().clickable(enabled = false) {}, RoundedCornerShape(30.dp), color = Color(0xEB16161C)) {
+		Glass(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(12.dp).fillMaxWidth().clickable(enabled = false) {}, RoundedCornerShape(30.dp), color = AppColors.sheet) {
 			Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 				Row(verticalAlignment = Alignment.CenterVertically) {
 					Text("Entrar com código", style = Type.title.copy(fontSize = 22.sp), color = AppColors.text, modifier = Modifier.weight(1f))

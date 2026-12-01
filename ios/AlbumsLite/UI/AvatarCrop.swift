@@ -94,8 +94,8 @@ struct AvatarCropView: View {
 			}
 			.frame(width: frameW, height: frameH).allowsHitTesting(false)
 			VStack {
-				Text(aspect == nil ? "Ajuste sua foto" : "Ajuste a capa").font(.system(size: 17, weight: .heavy)).foregroundStyle(.white).padding(.top, 16)
-				Text("Arraste e use dois dedos para aproximar").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
+				Text(aspect == nil ? "Ajuste sua foto" : "Ajuste a capa").font(.app(size: 17, weight: .heavy)).foregroundStyle(.white).padding(.top, 16)
+				Text("Arraste e use dois dedos para aproximar").font(.app(size: 13)).foregroundStyle(.white.opacity(0.7))
 				Spacer()
 				HStack(spacing: 12) {
 					GhostButton(title: "Cancelar") { done(nil) }

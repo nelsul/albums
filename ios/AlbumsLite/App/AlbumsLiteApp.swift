@@ -31,11 +31,15 @@ struct AlbumsLiteApp: App {
 /// The welcome screen, or the app once signed in.
 struct RootView: View {
 	@EnvironmentObject private var repo: Repo
+	/// The app's fonts read the text size when drawn (Font.app): a new size in Settings draws every
+	/// screen again. The navigation path lives in Repo, so the screens stay where they were.
+	@Environment(\.dynamicTypeSize) private var textSize
 
 	var body: some View {
 		Group {
 			if !repo.signedIn { WelcomeView() } else if repo.needsProfile { NewProfileView() } else { MainView() }
 		}
+		.id(textSize)
 		.animation(.easeInOut(duration: 0.25), value: repo.signedIn)
 		.animation(.easeInOut(duration: 0.25), value: repo.needsProfile)
 		// A new account that closed the app halfway comes back to finish its profile.

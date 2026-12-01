@@ -123,24 +123,44 @@ fun NewTripScreen(onBack: () -> Unit, onCreated: (String) -> Unit, onExpired: ()
 	}
 
 	if (picking) {
-		val state = rememberDateRangePickerState(
-			initialSelectedStartDateMillis = start?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() },
-			initialSelectedEndDateMillis = end?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() },
-		)
-		MaterialTheme(darkColorScheme(primary = TripColors.accent, onPrimary = TripColors.accentInk, surface = TripColors.surface, onSurface = TripColors.text, surfaceContainerHigh = TripColors.surface)) {
-			DatePickerDialog(
-				onDismissRequest = { picking = false },
-				confirmButton = {
-					TextButton(onClick = {
-						fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
-						start = day(state.selectedStartDateMillis)
-						end = day(state.selectedEndDateMillis) ?: start
-						picking = false
-					}) { Text("Pronto") }
-				},
-				dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancelar") } },
-			) {
-				DateRangePicker(state, Modifier.height(480.dp), title = { Text("Ida e volta", Modifier.padding(start = 24.dp, top = 16.dp)) })
+		// The calendar in Portuguese whatever the phone's language: months, weekdays and its own labels.
+		val conf = android.content.res.Configuration(androidx.compose.ui.platform.LocalConfiguration.current).apply { setLocale(java.util.Locale.forLanguageTag("pt-BR")) }
+		val ctx = androidx.compose.ui.platform.LocalContext.current
+		val ptCtx = remember(conf) { ctx.createConfigurationContext(conf) }
+		androidx.compose.runtime.CompositionLocalProvider(
+			androidx.compose.ui.platform.LocalConfiguration provides conf,
+			androidx.compose.ui.platform.LocalContext provides ptCtx,
+			androidx.compose.ui.platform.LocalResources provides ptCtx.resources,
+		) {
+			val state = rememberDateRangePickerState(
+				initialSelectedStartDateMillis = start?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() },
+				initialSelectedEndDateMillis = end?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() },
+			)
+			MaterialTheme(darkColorScheme(primary = TripColors.accent, onPrimary = TripColors.accentInk, surface = TripColors.surface, onSurface = TripColors.text, surfaceContainerHigh = TripColors.surface)) {
+				DatePickerDialog(
+					onDismissRequest = { picking = false },
+					confirmButton = {
+						TextButton(onClick = {
+							fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
+							start = day(state.selectedStartDateMillis)
+							end = day(state.selectedEndDateMillis) ?: start
+							picking = false
+						}) { Text("Pronto") }
+					},
+					dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancelar") } },
+				) {
+					DateRangePicker(
+						state, Modifier.height(480.dp),
+						title = { Text("Ida e volta", Modifier.padding(start = 24.dp, top = 16.dp)) },
+						// Material's own headline and typing mode come in the phone's language: ours is in Portuguese.
+						headline = {
+							fun fmt(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("d 'de' MMM", java.util.Locale.forLanguageTag("pt-BR"))) }
+							Text("${fmt(state.selectedStartDateMillis) ?: "Ida"} – ${fmt(state.selectedEndDateMillis) ?: "Volta"}",
+								Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+						},
+						showModeToggle = false,
+					)
+				}
 			}
 		}
 	}
