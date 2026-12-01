@@ -250,7 +250,10 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 			begin(other, point, s.base, carried = s.anchorKey)
 			return
 		}
-		t.floatValue = p.coerceIn(0f, 1f)
+		// Catches up with the fingers over a few frames instead of jumping there (a new grid that took a moment
+		// to lay out, after turning back or passing a level, found the fingers already far ahead).
+		val target = p.coerceIn(0f, 1f)
+		t.floatValue = if (target > t.floatValue) minOf(target, t.floatValue + 0.12f) else target
 	}
 
 	/** The fingers lifted: the rest of the way, or back, on a spring. A flick finishes a short pinch, or takes it back. */
@@ -309,9 +312,11 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 	private fun clearOfStatusBar() {
 		val g = grid
 		val head = g.layoutInfo.visibleItemsInfo.firstOrNull { it.contentType == "head" } ?: return
-		val bottom = head.offset.y + head.size.height
-		if (bottom <= 0 || bottom >= topClear) return
-		val below = (bottom - topClear).toFloat()
+		val top = head.offset.y
+		val bottom = top + head.size.height
+		// Any of it between the top of the screen and the bottom of the buttons: the row is (partly) under them.
+		if (bottom <= 0 || top >= topClear) return
+		val below = (top - topClear).toFloat()
 		val gone = bottom.toFloat()
 		scope.launch { g.animateScrollBy(if (abs(below) < abs(gone)) below else gone) }
 	}

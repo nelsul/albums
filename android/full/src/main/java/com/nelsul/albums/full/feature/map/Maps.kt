@@ -177,7 +177,7 @@ fun PinMap(
 	// The style takes a few seconds to arrive the first time: a spinner instead of an empty beige square.
 	androidx.compose.foundation.layout.Box(modifier) {
 		AndroidView({ mapView }, Modifier.fillMaxSize())
-		if (map == null) androidx.compose.material3.CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center), color = androidx.compose.ui.graphics.Color(0x99FFFFFF))
+		if (map == null) androidx.compose.material3.CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center), color = androidx.compose.ui.graphics.Color(0x99000000))
 	}
 }
 
