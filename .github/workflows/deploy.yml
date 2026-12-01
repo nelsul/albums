@@ -44,6 +44,10 @@ jobs:
           S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
           # Not a secret: as a secret, "albums" would be masked in every log and in the URL.
           S3_BUCKET: ${{ vars.S3_BUCKET }}
+          # Optional: push notifications (the APNs .p8 key). Without them the API just doesn't push.
+          APNS_KEY: ${{ secrets.APNS_KEY }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID }}
         run: |
           umask 077
           for v in POSTGRES_PASSWORD ACCOUNTS_TOKEN S3_ENDPOINT S3_ACCESS_KEY S3_SECRET_KEY S3_BUCKET; do
@@ -56,6 +60,10 @@ jobs:
             printf 'S3_ACCESS_KEY=%s\n' "$S3_ACCESS_KEY"
             printf 'S3_SECRET_KEY=%s\n' "$S3_SECRET_KEY"
             printf 'S3_BUCKET=%s\n' "$S3_BUCKET"
+            # The PEM on one line, its line breaks as \n (the API turns them back).
+            printf 'APNS_KEY=%s\n' "${APNS_KEY//$'\n'/\\n}"
+            printf 'APNS_KEY_ID=%s\n' "$APNS_KEY_ID"
+            printf 'APNS_TEAM_ID=%s\n' "$APNS_TEAM_ID"
           } > .env
 
       - name: Set up SSH (pinned host key)

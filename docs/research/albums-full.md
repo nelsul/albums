@@ -12,7 +12,11 @@ This is a planning note, not research checked against sources. The API names com
   - the pinch gallery (§2): 1, 3 and 5 columns and the mosaic, with a menu for the same levels; the last level is remembered;
   - the photo map (photos with GPS as pins, by day), on Apple's map;
   - the Roteiro (§4), on Apple's map with Apple's free routes between stops.
-  Not yet: HDR (§3, server), push and Live Activities (§5), widgets and the share extension (§6), large screens (§7).
+  - the gallery levels 1 to 15 per row (UIKit), the photo zooming out of its tile, Reels-style photos and videos;
+  - each album kind's look (wedding, birthday, day out, night out);
+  - push notifications, the upload Live Activity, `BGContinuedProcessingTask`, the share extension (Maps links into the Roteiro), the trip widget, Siri and Shortcuts, and iPad;
+  - its own icon.
+  Not yet: HDR (§3, the server's media pipeline), passkeys (the account service and an associated-domains entitlement), the privacy manifest, TestFlight, UI tests and an accessibility pass.
 - **Android:** not started.
 
 ## What stays the same

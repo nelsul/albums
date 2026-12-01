@@ -14,6 +14,7 @@ struct MembersView: View {
 	@State private var leaving = false
 	@State private var deleting = false
 	@State private var error: String?
+	@State private var open: Person?
 
 	private var album: Album? { repo.album(albumID) }
 	private var isOwner: Bool { album?.isOwner == true }
@@ -93,11 +94,12 @@ struct MembersView: View {
 		} message: { Text("Todas as fotos e vídeos, curtidas e comentários são apagados para todo mundo que está no álbum. Não dá para desfazer.") }
 		.task { await load() }
 		.refreshable { await load() }
+		.personSheet($open)
 	}
 
 	private func row<Trailing: View>(_ person: Person, note: String?, @ViewBuilder trailing: () -> Trailing) -> some View {
 		HStack(spacing: 12) {
-			Avatar(person: person, size: 44)
+			Button { open = person } label: { Avatar(person: person, size: 44) }.buttonStyle(.borderless).accessibilityLabel("Ver \(person.name)")
 			VStack(alignment: .leading, spacing: 1) {
 				Text(person.name.isEmpty ? "Alguém" : person.name).font(Type.text(16, .bold)).lineLimit(1)
 				if !person.handle.isEmpty { Text("@\(person.handle)").font(Type.small).foregroundStyle(Ink.muted).lineLimit(1) }

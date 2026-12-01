@@ -246,3 +246,14 @@ What happened that I should know, in albums I'm in (and invites to albums I'm no
 | `POST /api/notifications/read` | 204, everything read (the apps call it when the list opens) |
 
 Leaving or being removed from an album takes its notifications away.
+
+### Push
+
+The apps register their device for system notifications; each new notification is pushed to the person's devices within a few seconds, with the same `text`, the badge set to the unread count, and `album_id`, `media_id` and `kind` in the payload (a tap opens the photo, else the album). Only notifications from the last hour are pushed, each once.
+
+| | |
+|---|---|
+| `POST /api/me/devices` `{token, platform, app, sandbox}` | 204. `platform` is `ios` (APNs; `android` is accepted for later), `app` the bundle id, `sandbox` true for development builds. Registering the same token again moves it to the person signed in |
+| `DELETE /api/me/devices/{token}` | 204, on signing out |
+
+APNs answers that a token is gone delete it. The server pushes only when `APNS_KEY` (the .p8 key, PEM), `APNS_KEY_ID` and `APNS_TEAM_ID` are set.

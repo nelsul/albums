@@ -545,4 +545,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 		Uploader.shared.backgroundCompletion = completionHandler
 		Uploader.shared.start()
 	}
+
+	/// Push notifications: the app that wants them sets this (the full app); Lite doesn't yet.
+	static var onDeviceToken: ((Data) -> Void)?
+
+	func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+		AppDelegate.onDeviceToken?(deviceToken)
+	}
+
+	func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
 }

@@ -14,7 +14,7 @@ struct ActivityView: View {
 				Text("Nada por aqui ainda.").font(Type.body).foregroundStyle(Ink.muted).listRowBackground(Color.clear)
 			}
 			ForEach(items ?? []) { n in
-				NavigationLink(value: Route.album(n.albumID)) { row(n) }
+				NavigationLink(value: n.mediaID.map { Route.photo(albumID: n.albumID, mediaID: $0) } ?? Route.album(n.albumID)) { row(n) }
 					.disabled(n.albumID.isEmpty)
 					.listRowBackground(n.read ? Color.clear : Color.white.opacity(0.06))
 			}

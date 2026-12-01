@@ -116,6 +116,7 @@ type App struct {
 	accounts Accounts
 	links    linked
 	places   PlaceFinder
+	pusher   Pusher
 	log      *slog.Logger
 }
 
@@ -166,6 +167,13 @@ func run(log *slog.Logger) error {
 		return nil
 	}
 	go app.cleanStaleUploads(ctx)
+	if p, err := newAPNs(); err != nil {
+		return err
+	} else if p != nil {
+		app.pusher = p
+		go app.pushLoop(ctx)
+		log.Info("push notifications on")
+	}
 	srv := &http.Server{Addr: cfg.Addr, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -255,6 +263,8 @@ func (a *App) routes() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(a.requireUser)
 			r.Get("/me", a.handleMe)
+			r.Post("/me/devices", a.handleAddDevice)
+			r.Delete("/me/devices/{token}", a.handleRemoveDevice)
 			r.Post("/me/sync", a.handleSyncMe)
 
 			r.Get("/albums", a.handleListAlbums)

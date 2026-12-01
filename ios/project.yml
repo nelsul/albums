@@ -82,7 +82,10 @@ targets:
     sources:
       - path: Albums
       - path: Shared
+      - path: AlbumsWidgets/Shared
     dependencies:
+      - target: AlbumsWidgets
+      - target: AlbumsShare
       - package: AlbumsKit
       - package: Nuke
         product: Nuke
@@ -95,6 +98,13 @@ targets:
       path: Albums/Info.plist
       properties:
         CFBundleDisplayName: Albums
+        # Preparing picked photos goes on in the background (Albums/App/Background.swift).
+        BGTaskSchedulerPermittedIdentifiers: [com.nelsul.albums.prepare.*]
+        # Uploads on the lock screen and in the Dynamic Island (AlbumsWidgets).
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.nelsul.albums
+            CFBundleURLSchemes: [albums]
         UIAppFonts: [Inter.ttf, BricolageGrotesque.ttf]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -108,19 +118,81 @@ targets:
         NSPhotoLibraryAddUsageDescription: Para salvar na sua galeria as fotos e vídeos dos álbuns, no original.
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        # iPhone only (TARGETED_DEVICE_FAMILY 1), but the validator asks for every orientation on
-        # iPad unless the app requires full screen.
+        # On iPad every orientation (the full app runs there; iPhone stays portrait).
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums
+        # The full app runs on iPad too (Lite stays iPhone only).
+        TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_NAME: Albums
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
+  AlbumsWidgets:
+    # The full app's widgets: the trip on the home screen and the upload's Live Activity.
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: AlbumsWidgets
+    dependencies:
+      - sdk: AppIntents.framework
+    info:
+      path: AlbumsWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Albums
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PRODUCT_NAME: AlbumsWidgets
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+  AlbumsShare:
+    # "Compartilhar › Albums": photos, videos and Google Maps places into the app's inbox.
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: AlbumsShare
+      - path: AlbumsWidgets/Shared/WidgetData.swift
+      - path: AlbumsWidgets/Shared/Inbox.swift
+    dependencies:
+      - sdk: AppIntents.framework
+    info:
+      path: AlbumsShare/Info.plist
+      properties:
+        CFBundleDisplayName: Albums
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 50
+              NSExtensionActivationSupportsMovieWithMaxCount: 20
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PRODUCT_NAME: AlbumsShare
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
   AlbumsLiteTests:
     type: bundle.unit-test
     platform: iOS
