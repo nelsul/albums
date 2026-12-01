@@ -9,8 +9,10 @@ struct AlbumView: View {
 	let albumID: String
 	@EnvironmentObject private var repo: Repo
 	@EnvironmentObject private var uploader: Uploader
-	@Namespace private var zoom
 	@State private var day: Int?
+	@State private var showMembers = false
+	/// The grid's scroll position, observed only by the cover (for its parallax).
+	@State private var scroll = ScrollState()
 	@State private var dayPicked = false
 	@State private var opened: Media?
 	@State private var picking = false
@@ -39,28 +41,16 @@ struct AlbumView: View {
 	}
 
 	var body: some View {
-		ScrollViewReader { proxy in
-		ScrollView {
-			VStack(alignment: .leading, spacing: 0) {
-				hero
-				if isTrip { tickets.padding(.top, 18) }
-				sectionHeader.padding(.top, 22).padding(.bottom, 10)
-				if let error { Text(error).font(Type.label).foregroundStyle(Ink.error).padding(.horizontal, 20).padding(.bottom, 8) }
-				grid(proxy)
-			}
-			.padding(.bottom, 120)
-		}
-		}
-		.ignoresSafeArea(edges: .top)
+		GalleryGrid(items: shown, level: $level, palette: p, headerKey: headerKey, header: { header }, open: { opened = $0 },
+			refresh: { await load() }, scroll: scroll)
+		.ignoresSafeArea(edges: [.top, .bottom])
 		.background(p.bg.ignoresSafeArea())
 		.toolbar(.hidden, for: .navigationBar)
 		.toolbar(.hidden, for: .tabBar)
 		.overlay(alignment: .topLeading) { backButton }
 		.overlay(alignment: .bottom) { bottomBar }
-		.navigationDestination(item: $opened) { m in
-			PhotoView(albumID: albumID, items: shown, start: m.id)
-				.navigationTransition(.zoom(sourceID: m.id, in: zoom))
-		}
+		.navigationDestination(item: $opened) { m in PhotoView(albumID: albumID, items: shown, start: m.id) }
+		.navigationDestination(isPresented: $showMembers) { MembersView(albumID: albumID) }
 		.photosPicker(isPresented: $picking, selection: $pickerItems, maxSelectionCount: 100, matching: .any(of: [.images, .videos]),
 			preferredItemEncoding: .current, photoLibrary: .shared())
 		.onChange(of: pickerItems) { _, items in
@@ -75,21 +65,34 @@ struct AlbumView: View {
 		.task(id: uploader.arrivals) {
 			if uploader.arrivals > 0 { try? await repo.refreshFeed(albumID, items: uploader.jobs.filter { $0.albumID == albumID }.compactMap(\.mediaID)) }
 		}
-		.refreshable { await load() }
+	}
+
+	/// What sits above the photos in the grid. Its size changes with these.
+	private var headerKey: AnyHashable {
+		[album?.title ?? "", "\(day ?? 0)", "\(shown.count)", error ?? "", "\(repo.feeds[albumID] == nil)", "\(Trips.days(start, end).count)"]
+	}
+
+	private var header: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			hero
+			if isTrip { tickets.padding(.top, 18) }
+			sectionHeader.padding(.top, 22).padding(.bottom, 10)
+			if let error { Text(error).font(Type.label).foregroundStyle(Ink.error).padding(.horizontal, 20).padding(.bottom, 8) }
+			if repo.feeds[albumID] != nil && shown.isEmpty {
+				Text(day == nil ? "Nenhuma foto ainda. Toque em + para enviar as suas." : "Nenhuma foto neste dia.")
+					.font(Type.text(15, .medium)).foregroundStyle(p.muted).multilineTextAlignment(.center)
+					.frame(maxWidth: .infinity).padding(.horizontal, 40).padding(.top, 20).padding(.bottom, 30)
+			}
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
 	}
 
 	// MARK: Pieces
 
 	/// The cover stretches when pulled down and moves at half speed when scrolled (parallax).
 	private var hero: some View {
-		Cover(kind: kind, url: album.flatMap(repo.coverOf), pixelSize: 1600)
+		ParallaxCover(scroll: scroll, kind: kind, url: album.flatMap(repo.coverOf))
 			.frame(height: 400)
-			.visualEffect { content, geo in
-				let y = geo.frame(in: .scrollView).minY
-				return content
-					.scaleEffect(y > 0 ? 1 + y / 400 : 1, anchor: .bottom)
-					.offset(y: y > 0 ? 0 : -y * 0.5)
-			}
 			.overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, p.bg], startPoint: .top, endPoint: .bottom))
 			.overlay(alignment: .bottomLeading) {
 				VStack(alignment: .leading, spacing: 10) {
@@ -97,7 +100,7 @@ struct AlbumView: View {
 						let range = Trips.range(start, end)
 						if !range.isEmpty { Sticker(text: range) }
 						if let album {
-							NavigationLink(value: Route.members(albumID)) {
+							Button { showMembers = true } label: {
 								Sticker(text: album.memberCount == 1 ? "1 pessoa ›" : "\(album.memberCount) pessoas ›", fill: Ink.peach, edge: Ink.peachEdge, ink: Ink.peachInk, tilt: 2)
 							}
 							.buttonStyle(.plain)
@@ -124,6 +127,8 @@ struct AlbumView: View {
 				}
 				.padding(.horizontal, 20).padding(.bottom, 6)
 			}
+			// A fixed height: a horizontal scroll view's height is flexible, and the grid measures the header.
+			.frame(height: 72)
 			.task(id: day) { withAnimation { proxy.scrollTo(day ?? 0, anchor: UnitPoint(x: 0.3, y: 0.5)) } }
 		}
 	}
@@ -170,18 +175,6 @@ struct AlbumView: View {
 		f.locale = Locale(identifier: "pt_BR")
 		f.dateFormat = "EEE, d MMM"
 		return "Dia \(day) · \(f.string(from: date).replacingOccurrences(of: ".", with: ""))"
-	}
-
-	@ViewBuilder private func grid(_ proxy: ScrollViewProxy) -> some View {
-		Gallery(items: shown, level: $level, zoom: zoom, palette: p,
-			dayOf: { isTrip ? Trips.dayNumber(start, end, moment: $0.moment) : nil },
-			open: { opened = $0 },
-			anchor: { id in proxy.scrollTo(id, anchor: .center) })
-		if repo.feeds[albumID] != nil && shown.isEmpty {
-			Text(day == nil ? "Nenhuma foto ainda. Toque em + para enviar as suas." : "Nenhuma foto neste dia.")
-				.font(Type.text(15, .medium)).foregroundStyle(p.muted).multilineTextAlignment(.center)
-				.frame(maxWidth: .infinity).padding(.horizontal, 40).padding(.top, 30)
-		}
 	}
 
 	private var backButton: some View {
@@ -249,5 +242,20 @@ struct AlbumView: View {
 			if files.count < items.count { error = "Alguns arquivos não puderam ser lidos." }
 			if !files.isEmpty { uploader.add(albumID, files: files) }
 		}
+	}
+}
+
+/// The cover, stretching when pulled down and moving at half speed when scrolled. Only this view
+/// watches the scroll position.
+private struct ParallaxCover: View {
+	@ObservedObject var scroll: ScrollState
+	let kind: AlbumKind
+	let url: String?
+
+	var body: some View {
+		let y = scroll.y
+		Cover(kind: kind, url: url, pixelSize: 1600)
+			.scaleEffect(y < 0 ? 1 - y / 400 : 1, anchor: .bottom)
+			.offset(y: y > 0 ? y * 0.5 : 0)
 	}
 }
