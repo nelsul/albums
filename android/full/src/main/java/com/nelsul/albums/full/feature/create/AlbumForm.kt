@@ -3,6 +3,7 @@ package com.nelsul.albums.full.feature.create
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -128,7 +129,7 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 						Box(
 							Modifier.size(112.dp, 84.dp).clip(RoundedCornerShape(18.dp)).background(com.nelsul.albums.full.ui.kindBrush(k))
 								.border(if (on) 3.dp else 1.dp, if (on) kp.pick else p.line, RoundedCornerShape(18.dp))
-								.clickable(role = Role.RadioButton, onClickLabel = k.label) { kind = k }.padding(10.dp),
+								.selectable(on, role = Role.RadioButton) { kind = k }.padding(10.dp),
 							contentAlignment = Alignment.BottomStart,
 						) {
 							Text(k.label, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = androidx.compose.ui.graphics.Color.White, maxLines = 2)

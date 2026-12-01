@@ -203,7 +203,13 @@ object Hours {
 		"Thursday" to "Quinta", "Friday" to "Sexta", "Saturday" to "Sábado", "Sunday" to "Domingo")
 	private val clock = Regex("""(\d{1,2})(?::(\d{2}))?\s?([AaPp])\.?[Mm]\.?""")
 
+	private val osmDays = mapOf("Mo" to "seg", "Tu" to "ter", "We" to "qua", "Th" to "qui", "Fr" to "sex", "Sa" to "sáb", "Su" to "dom", "PH" to "feriados")
+	private val osmDay = Regex("""\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b""")
+	private val osmTime = Regex("""(\d{1,2}):(\d{2})""")
+
 	fun portuguese(s: String): String {
+		// OpenStreetMap's way (what the place search saves): "Tu-Su 10:00-18:00; Mo off".
+		if (osmDay.containsMatchIn(s) || s.trim() == "24/7") return osm(s)
 		var out = s
 		for ((en, pt) in words) out = out.replace(en, pt)
 		return clock.replace(out) { m ->
@@ -214,5 +220,15 @@ object Hours {
 			if (!pm && h == 12) h = 0
 			Stops.label(h * 60 + min)
 		}
+	}
+
+	/** "Tu-Su 10:00-18:00; Mo off" → "ter–dom 10h–18h · seg fechado"; "24/7" → "Aberto 24 horas". */
+	private fun osm(s: String): String {
+		if (s.trim() == "24/7") return "Aberto 24 horas"
+		var out = osmDay.replace(s) { osmDays.getValue(it.value) }
+		out = osmTime.replace(out) { m -> Stops.label(m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()) }
+		out = out.replace(Regex("""\s*;\s*"""), " · ").replace(Regex("""\b(off|closed)\b"""), "fechado")
+		// Ranges of days and hours with a dash, as written in Portuguese.
+		return out.replace(Regex("""(?<=\p{L}|h|\d)-(?=\p{L}|\d)"""), "–").replace(",", ", ").replace(Regex(""",\s+"""), ", ")
 	}
 }

@@ -4,6 +4,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -214,7 +215,7 @@ private fun Tabs(nav: NavHostController, initial: Int, expired: () -> Unit) {
 
 @Composable
 private fun TabButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, badge: Int, onClick: () -> Unit) {
-	Box(Modifier.height(52.dp).clip(CircleShape).background(if (on) Color(0x26FFFFFF) else Color.Transparent).clickable(role = Role.Tab, onClickLabel = label, onClick = onClick)
+	Box(Modifier.height(52.dp).clip(CircleShape).background(if (on) Color(0x26FFFFFF) else Color.Transparent).selectable(on, role = Role.Tab, onClick = onClick)
 		.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
 		Column(horizontalAlignment = Alignment.CenterHorizontally) {
 			Box {
@@ -223,7 +224,8 @@ private fun TabButton(label: String, icon: androidx.compose.ui.graphics.vector.I
 					Text(if (badge > 9) "9+" else "$badge", style = Type.small.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold), color = AppColors.pillInk)
 				}
 			}
-			Text(label, style = Type.small.copy(fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), color = if (on) AppColors.text else AppColors.muted)
+			// Grows with the text size up to a point: the bar's height is fixed.
+			Text(label, style = Type.small.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(11f, 1.3f), fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), color = if (on) AppColors.text else AppColors.muted, maxLines = 1)
 		}
 	}
 }

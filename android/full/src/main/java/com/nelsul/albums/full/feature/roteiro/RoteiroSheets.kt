@@ -288,7 +288,8 @@ internal fun PlaceSheet(
 				Text(listOf(place.categoryLabel, place.address).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.small, color = p.muted)
 				if (place.hours.isNotEmpty()) Text("Horário: ${com.nelsul.albums.core.Hours.portuguese(place.hours)}", style = Type.small, color = p.muted)
 			}
-			Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+			// Wraps on a small screen or with big text, instead of cutting the second button.
+			androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 				Text("Como chegar", style = Type.button, color = p.accentInk, modifier = Modifier.height(48.dp).clip(CircleShape).background(p.accent)
 					.clickable(role = Role.Button) { open(ctx, "https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}") }.padding(horizontal = 20.dp, vertical = 13.dp))
 				Text("Ver no Google Maps", style = Type.button, color = p.text, modifier = Modifier.height(48.dp).clip(CircleShape).background(p.bg)

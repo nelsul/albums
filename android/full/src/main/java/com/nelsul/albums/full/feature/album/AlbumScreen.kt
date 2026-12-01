@@ -8,6 +8,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -219,6 +220,8 @@ fun AlbumScreen(
 	val standInPx = tilePixels(3, screenPx)
 	val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 120.dp
 	val emptyHere = feed != null && items.isEmpty() && mine.isEmpty()
+	// A shorter cover on a short phone, so the photos (and the size button) start above the bottom bar.
+	val heroHeight = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 700) 340.dp else 400.dp
 	val batch = remember(jobs) { Uploads.batch(albumId, jobs) }
 	fun saveNow(picked: List<com.nelsul.albums.core.Media>) {
 		android.widget.Toast.makeText(ctx, Saver.message(Saver.save(ctx, picked), picked.size), android.widget.Toast.LENGTH_LONG).show()
@@ -258,7 +261,7 @@ fun AlbumScreen(
 					},
 				) { slot ->
 					item(span = { GridItemSpan(maxLineSpan) }, key = "hero", contentType = "hero") {
-						Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else 400.dp, live = slot.live)
+						Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else heroHeight, live = slot.live)
 					}
 					if (isTrip) item(span = { GridItemSpan(maxLineSpan) }, key = "days", contentType = "days") {
 						DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it }
@@ -351,13 +354,16 @@ fun AlbumScreen(
 					val picked = items.filter { it.id in sel }
 					if (picked.size > 50) confirmSave = picked else saveNow(picked)
 				}, Modifier.weight(1f), fill = p.pick, edge = p.pickEdge, ink = p.pickInk, icon = Icons.download)
-			} else if ((isTrip || tab == AlbumTab.Map) && !choosingCover) TabBar(tab, if (isTrip) AlbumTab.entries else listOf(AlbumTab.Photos, AlbumTab.Map), p) { tab = it }
+			} else if ((isTrip || tab == AlbumTab.Map) && !choosingCover) Box(Modifier.fillMaxWidth().padding(end = if (tab == AlbumTab.Photos) 64.dp else 0.dp), contentAlignment = Alignment.Center) {
+				TabBar(tab, if (isTrip) AlbumTab.entries else listOf(AlbumTab.Photos, AlbumTab.Map), p) { tab = it }
+			}
 		}
 
 		// Adding photos: a round key in the corner, out of the way of the grid.
 		if (!choosingCover && selection == null && tab == AlbumTab.Photos) TactileCircle(
 			Icons.plus, "Adicionar fotos", addPhotos,
-			Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp).padding(bottom = if (isTrip) 64.dp else 0.dp),
+			// On the same line as a trip's bar (above it, it covered the grid's size button on a small phone).
+			Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
 			fill = p.accent, edge = p.accentEdge, ink = p.accentInk,
 		)
 		com.nelsul.albums.full.feature.people.AvatarCropHost(coverPicker)
@@ -403,7 +409,7 @@ private fun TabBar(tab: AlbumTab, tabs: List<AlbumTab>, p: AlbumPalette, onTab: 
 			tabs.forEach { t ->
 				val on = t == tab
 				Box(Modifier.height(44.dp).clip(CircleShape).background(if (on) p.text.copy(alpha = 0.16f) else Color.Transparent)
-					.clickable(role = Role.Tab) { onTab(t) }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+					.selectable(on, role = Role.Tab) { onTab(t) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
 					Text(t.label, style = Type.label.copy(fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold), color = if (on) p.text else p.muted)
 				}
 			}

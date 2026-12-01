@@ -98,7 +98,8 @@ fun NotificationsScreen(onBack: (() -> Unit)?, onPhoto: (albumId: String, mediaI
 		}
 		error?.let { Text(it, style = Type.label, color = AppColors.error, modifier = Modifier.padding(20.dp)) }
 		val list = items
-		LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp)) {
+		// As a tab, the last row scrolls clear of the floating tab bar.
+		LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (onBack == null) 96.dp else 24.dp)) {
 			when {
 				list == null -> if (error == null) item { Hint("Carregando…") }
 				list.isEmpty() -> item { Hint("Nada por aqui ainda. Quando alguém curtir, comentar ou enviar fotos nos seus álbuns, aparece aqui.") }

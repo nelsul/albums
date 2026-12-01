@@ -169,11 +169,14 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 	val a11y = remember { ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java) }
 	var touchedAt by remember { mutableLongStateOf(0L) }
 	var rendered by remember { mutableStateOf(false) }
+	var videoFailed by remember { mutableStateOf(false) }
+	val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 	// The video's own shape (the API's width and height can be the file's, before rotation).
 	var videoAspect by remember { mutableStateOf<Float?>(null) }
 	DisposableEffect(player) {
 		val l = object : Player.Listener {
 			override fun onRenderedFirstFrame() { rendered = true }
+			override fun onPlayerError(error: androidx.media3.common.PlaybackException) { videoFailed = true }
 			override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
 				if (size.width > 0 && size.height > 0) videoAspect = size.width * size.pixelWidthHeightRatio / size.height
 			}
@@ -183,6 +186,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 	}
 	LaunchedEffect(current.id) {
 		rendered = false
+		videoFailed = false
 		videoAspect = null
 		if (current.isVideo && current.playUrl.isNotEmpty()) {
 			player.setMediaItem(MediaItem.fromUri(current.playUrl))
@@ -219,13 +223,17 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 				})
 			}, contentAlignment = Alignment.Center) {
 				val aspect = (if (m.isVideo && i == pager.currentPage) videoAspect else null) ?: m.aspect ?: 1f
-				Box(Modifier.fillMaxWidth().aspectRatio(aspect).sharedMedia(m.id, enabled = i == startIndex)) {
+				// Upright, as wide as the screen; sideways, whole within the screen (a portrait photo was cut).
+				Box((if (landscape) Modifier.aspectRatio(aspect) else Modifier.fillMaxWidth().aspectRatio(aspect)).sharedMedia(m.id, enabled = i == startIndex)) {
 					if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize(), ContentScale.Crop)
 					if (m.gridUrl.isNotEmpty()) MediaImage(m.gridUrl, Modifier.fillMaxSize(), sizePx = 480, contentScale = ContentScale.Crop)
 					if (m.fullUrl.isNotEmpty()) MediaImage(m.fullUrl, Modifier.fillMaxSize(), sizePx = 1600, contentScale = ContentScale.Crop, description = "Foto de ${m.uploader.name}")
 					if (m.isVideo && i == pager.currentPage && m.playUrl.isNotEmpty()) {
 						PlayerSurface(player, Modifier.fillMaxSize().graphicsLayer { alpha = if (rendered) 1f else 0f })
 					}
+				}
+				if (m.isVideo && i == pager.currentPage && videoFailed) Glass(Modifier.clip(CircleShape), CircleShape) {
+					Text("Não deu para tocar este vídeo.", style = Type.label, color = Color.White, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
 				}
 				if (m.isVideo && m.playUrl.isEmpty()) Glass(Modifier.clip(CircleShape), CircleShape) {
 					Text(if (m.processing == "failed") "Não deu para preparar este vídeo" else "Preparando o vídeo…",
@@ -282,7 +290,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 							error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C)) }
 						}
 					}
-					Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+					val actions: @Composable () -> Unit = {
 						Action(if (current.liked) Icons.heartFilled else Icons.heart, "${current.likeCount}", if (current.liked) heartRed else Color.White,
 							if (current.liked) "Descurtir" else "Curtir", onLong = { likesFor = current.id },
 							onCount = if (current.likeCount > 0) ({ likesFor = current.id }) else null) { toggleLike(current) }
@@ -292,12 +300,17 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 							android.widget.Toast.makeText(ctx, Saver.message(Saver.save(ctx, listOf(current)), 1), android.widget.Toast.LENGTH_SHORT).show()
 						}
 					}
+					// Sideways the screen is short: in a row, clear of the top bar's menu.
+					if (landscape) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) { actions() }
+					else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) { actions() }
 				}
 				if (current.isVideo && current.playUrl.isNotEmpty()) VideoControls(player, p) { touchedAt = android.os.SystemClock.uptimeMillis() }
 			}
 		}
 		LaunchedEffect(current.id, chrome, touchedAt) {
 			if (!chrome || !current.isVideo || a11y?.isTouchExplorationEnabled == true) return@LaunchedEffect
+			// Counted from when it plays (a video still loading keeps its controls).
+			while (!player.isPlaying) delay(300)
 			delay(3500)
 			if (player.isPlaying) chrome = false
 		}
@@ -378,14 +391,14 @@ private fun VideoControls(player: ExoPlayer, p: AlbumPalette, onTouch: () -> Uni
 	Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
 		Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (playing) "Pausar" else "Tocar") {
 			if (player.playWhenReady) player.pause() else player.play(); playing = player.playWhenReady; onTouch()
-		}, contentAlignment = Alignment.Center) { Icon(if (playing) Icons.pause else Icons.play, null, Modifier.size(20.dp), tint = Color.White) }
+		}, contentAlignment = Alignment.Center) { Icon(if (playing) Icons.pause else Icons.play, if (playing) "Pausar" else "Tocar", Modifier.size(20.dp), tint = Color.White) }
 		Slider(pos, { dragging = true; pos = it; onTouch() }, Modifier.weight(1f).height(44.dp), onValueChangeFinished = {
 			if (player.duration > 0) player.seekTo((pos * player.duration).toLong()); dragging = false
 		}, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = p.accent, inactiveTrackColor = Color(0x55FFFFFF)))
 		Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (muted) "Ligar o som" else "Tirar o som") {
 			player.volume = if (muted) 1f else 0f; muted = !muted; onTouch()
 			ctx.getSharedPreferences("video", 0).edit().putBoolean("muted", muted).apply()
-		}, contentAlignment = Alignment.Center) { Icon(if (muted) Icons.mute else Icons.sound, null, Modifier.size(20.dp), tint = Color.White) }
+		}, contentAlignment = Alignment.Center) { Icon(if (muted) Icons.mute else Icons.sound, if (muted) "Som desligado" else "Som ligado", Modifier.size(20.dp), tint = Color.White) }
 	}
 }
 

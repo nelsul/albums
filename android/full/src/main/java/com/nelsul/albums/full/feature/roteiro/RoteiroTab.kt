@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -222,11 +223,11 @@ private fun DayRow(days: List<LocalDate>, selected: LocalDate?, p: AlbumPalette,
 			val on = d == selected
 			Column(
 				Modifier.width(62.dp).height(54.dp).clip(RoundedCornerShape(14.dp)).background(if (on) p.pick else p.text.copy(alpha = 0.08f))
-					.clickable(role = Role.Tab) { onDay(d) },
+					.selectable(on, role = Role.Tab) { onDay(d) },
 				horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
 			) {
-				Text(if (d == today) "HOJE" else d.weekdayShort, style = Type.small.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp), color = if (on) p.pickInk else p.text)
-				Text(d.short, style = Type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.ExtraBold), color = if (on) p.pickInk else p.text)
+				Text(if (d == today) "HOJE" else d.weekdayShort, style = Type.small.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(10f, 1.3f), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp), color = if (on) p.pickInk else p.text, maxLines = 1)
+				Text(d.short, style = Type.label.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(15f, 1.2f), fontWeight = FontWeight.ExtraBold), color = if (on) p.pickInk else p.text, maxLines = 1)
 			}
 		}
 	}
@@ -253,7 +254,7 @@ private fun StopRow(
 			val parts = buildList {
 				if (s.visitedAt != null) add("Fomos!")
 				place?.let { add(it.categoryLabel) }
-				if (s.transport.isNotEmpty()) add(s.transport)
+				if (s.transport.isNotEmpty()) add(transportLabel(s.transport))
 				place?.photos?.size?.takeIf { it > 0 }?.let { add(if (it == 1) "1 foto" else "$it fotos") }
 			}
 			Text(parts.joinToString(" · "), style = Type.small, color = if (s.visitedAt != null) mint.fill else p.muted, maxLines = 1)
@@ -305,3 +306,10 @@ internal fun open(ctx: android.content.Context, url: String) {
 	runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
+
+/** How a stop's transport reads: "a pé" → "A pé", "uber" → "Uber". */
+internal fun transportLabel(t: String) = when (t) {
+	"a pé" -> "A pé"
+	"ônibus" -> "Ônibus"
+	else -> t.replaceFirstChar { it.uppercase() }
+}

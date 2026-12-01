@@ -262,3 +262,10 @@ fun Confirm(title: String, text: String, action: String, onConfirm: () -> Unit, 
 		dismissButton = { androidx.compose.material3.TextButton(onDismiss) { Text("Cancelar") } },
 	)
 }
+
+/** A font size that grows with the person's text size only up to [max] times (labels in fixed-size boxes). */
+@Composable
+fun cappedSp(size: Float, max: Float): androidx.compose.ui.unit.TextUnit {
+	val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+	return (size * kotlin.math.min(scale, max) / scale).sp
+}

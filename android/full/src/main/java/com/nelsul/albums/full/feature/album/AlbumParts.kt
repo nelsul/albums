@@ -170,8 +170,8 @@ private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded
 			contentAlignment = Alignment.Center,
 		) {
 			Column(horizontalAlignment = Alignment.CenterHorizontally) {
-				Text(top, style = Type.small.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp), color = ink.copy(alpha = 0.75f))
-				Text(big, style = Type.title.copy(fontSize = 21.sp, lineHeight = 24.sp), color = ink)
+				Text(top, style = Type.small.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(11f, 1.3f), fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp), color = ink.copy(alpha = 0.75f), maxLines = 1)
+				Text(big, style = Type.title.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(21f, 1.2f), lineHeight = com.nelsul.albums.full.ui.cappedSp(24f, 1.2f)), color = ink, maxLines = 1)
 			}
 		}
 	}

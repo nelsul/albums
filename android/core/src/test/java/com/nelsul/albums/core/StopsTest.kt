@@ -30,4 +30,10 @@ class StopsTest {
 		assertEquals("Domingo: Fechado", Hours.portuguese("Sunday: Closed"))
 		assertEquals("12h30–0h", Hours.portuguese("12:30 PM–12 AM"))
 	}
+
+	@Test fun openStreetMapHoursAreMadeBrazilian() {
+		assertEquals("ter–dom 10h–18h · seg fechado", Hours.portuguese("Tu-Su 10:00-18:00; Mo off"))
+		assertEquals("seg–sex 8h–17h30, sáb 9h–12h", Hours.portuguese("Mo-Fr 08:00-17:30, Sa 09:00-12:00"))
+		assertEquals("Aberto 24 horas", Hours.portuguese("24/7"))
+	}
 }
