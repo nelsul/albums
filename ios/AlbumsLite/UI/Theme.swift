@@ -103,13 +103,22 @@ struct AlbumPalette {
 	/// Photo tiles and cards.
 	let tile: Color
 	let line: Color
+	/// What's chosen: the day ticket, the photos picked to download. Trips: butter, so blue stays the
+	/// main button's.
+	let pick, pickEdge, pickInk: Color
+	/// Word buttons (Selecionar, Todas, Cancelar) and the "Foto" square.
+	let link: Color
+	/// Saying yes to someone (Aprovar).
+	let ok, okInk: Color
 
 	static let trip = AlbumPalette(bg: TripColors.bg, surface: TripColors.surface2, text: TripColors.text, muted: TripColors.muted, dashed: TripColors.dashed,
 		accent: TripColors.accent, accentInk: TripColors.accentInk, accentEdge: TripColors.accentShadow, ticketEdge: TripColors.pressedShadow,
-		glass: TripColors.glass, soft: TripColors.soft, tile: TripColors.surface, line: TripColors.line)
+		glass: TripColors.glass, soft: TripColors.soft, tile: TripColors.surface, line: TripColors.line,
+		pick: Stickers.butter.fill, pickEdge: Stickers.butter.edge, pickInk: Stickers.butter.ink, link: Stickers.peach.fill, ok: Stickers.mint.fill, okInk: Stickers.mint.ink)
 	static let plain = AlbumPalette(bg: AppColors.bg, surface: Color(hex: 0x1C1C22), text: AppColors.text, muted: AppColors.muted, dashed: Color(hex: 0x3A3A44),
 		accent: AppColors.pill, accentInk: AppColors.pillInk, accentEdge: Color(hex: 0x9A9AA4), ticketEdge: Color(hex: 0x0E0E12),
-		glass: AppColors.glass, soft: Color(hex: 0xD1D1D6), tile: Color(hex: 0x16161C), line: Color(hex: 0x2A2A32))
+		glass: AppColors.glass, soft: Color(hex: 0xD1D1D6), tile: Color(hex: 0x16161C), line: Color(hex: 0x2A2A32),
+		pick: AppColors.pill, pickEdge: Color(hex: 0x9A9AA4), pickInk: AppColors.pillInk, link: AppColors.text, ok: AppColors.pill, okInk: AppColors.pillInk)
 
 	static func of(_ kind: AlbumKind) -> AlbumPalette { kind == .trip ? .trip : .plain }
 }

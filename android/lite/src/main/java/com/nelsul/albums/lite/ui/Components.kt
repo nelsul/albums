@@ -128,6 +128,18 @@ fun TactileButton(
 	}
 }
 
+/** The tactile button as a round key with an icon: the album's add button, in the corner. 60 dp. */
+@Composable
+fun TactileCircle(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, fill: Color = TripColors.accent, edge: Color = TripColors.accentShadow, ink: Color = TripColors.accentInk) {
+	Box(modifier.size(width = 60.dp, height = 64.dp)) {
+		Box(Modifier.size(60.dp).offset(y = 4.dp).clip(CircleShape).background(edge))
+		Box(
+			Modifier.size(60.dp).clip(CircleShape).background(fill).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+			contentAlignment = Alignment.Center,
+		) { Icon(icon, label, Modifier.size(28.dp), tint = ink) }
+	}
+}
+
 /** A pastel sticker, slightly tilted, with its pressed edge. */
 @Composable
 fun Sticker(text: String, color: StickerColor, modifier: Modifier = Modifier, rotation: Float = -3f) {

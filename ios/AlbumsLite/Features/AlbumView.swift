@@ -98,16 +98,16 @@ struct AlbumView: View {
 									.opacity(selecting && !m.canSave ? 0.4 : 1)
 									.overlay {
 										if (choosingCover && m.id == album.coverMediaID) || (selecting && picked) {
-											RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.accent, lineWidth: 3)
+											RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.pick, lineWidth: 3)
 										}
 									}
 									.overlay(alignment: .topTrailing) {
 										// Choosing: a ring that fills with a check.
 										if selecting && m.canSave {
 											ZStack {
-												Circle().fill(picked ? p.accent : Color(argb: 0x59000000))
+												Circle().fill(picked ? p.pick : Color(argb: 0x59000000))
 												Circle().strokeBorder(.white, lineWidth: 2)
-												if picked { Image(systemName: "checkmark").font(.app(size: 11, weight: .heavy)).foregroundStyle(p.accentInk) }
+												if picked { Image(systemName: "checkmark").font(.app(size: 11, weight: .heavy)).foregroundStyle(p.pickInk) }
 											}
 											.frame(width: 24, height: 24).padding(6)
 										}
@@ -150,7 +150,7 @@ struct AlbumView: View {
 					HStack {
 						Text("Toque na foto que vai ser a capa").font(Type.label).foregroundStyle(p.text)
 						Spacer()
-						Button("Cancelar") { choosingCover = false }.font(.app(size: 13, weight: .heavy)).foregroundStyle(p.accent).touchTarget()
+						Button("Cancelar") { choosingCover = false }.font(.app(size: 13, weight: .heavy)).foregroundStyle(p.link).touchTarget()
 					}
 					.padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 4)
 					.glass(RoundedRectangle(cornerRadius: 22, style: .continuous), tint: Color(argb: 0xF00E141E))
@@ -174,18 +174,28 @@ struct AlbumView: View {
 				}
 				if selecting {
 					TactileButton(title: chosen.isEmpty ? "Toque nas fotos" : "Baixar \(chosen.count) \(chosen.count == 1 ? "item" : "itens")",
-						systemImage: "arrow.down.to.line", fill: p.accent, edge: p.accentEdge, ink: p.accentInk, enabled: !chosen.isEmpty) {
+						systemImage: "arrow.down.to.line", fill: p.pick, edge: p.pickEdge, ink: p.pickInk, enabled: !chosen.isEmpty) {
 						guard !chosen.isEmpty else { return }
 						saver.save(items.filter { chosen.contains($0.id) })
 						selecting = false
 						chosen = []
 					}
 				} else {
-					TactileButton(title: selected.map { "Adicionar ao dia \($0)" } ?? "Adicionar fotos", systemImage: "plus",
-						fill: p.accent, edge: p.accentEdge, ink: p.accentInk) { picking = true }
+					// Room for the round add button, so a pill above never sits under it.
+					Color.clear.frame(height: 56)
 				}
 			}
 			.padding(16) }
+
+			// Adding photos: a round key in the corner, out of the way of the grid.
+			if !choosingCover && !selecting {
+				HStack {
+					Spacer()
+					TactileCircle(systemImage: "plus", label: selected.map { "Adicionar fotos ao dia \($0)" } ?? "Adicionar fotos",
+						fill: p.accent, edge: p.accentEdge, ink: p.accentInk) { picking = true }
+				}
+				.padding(16)
+			}
 		}
 		.confirmationDialog("Capa do álbum", isPresented: $coverMenu, titleVisibility: .visible) {
 			Button("Escolher uma foto do álbum") { choosingCover = true }
@@ -240,7 +250,7 @@ struct AlbumView: View {
 	/// A small word-button in the grid's header, 44 pt tall to tap.
 	private func headerAction(_ text: String, _ p: AlbumPalette, action: @escaping () -> Void) -> some View {
 		Button(action: action) {
-			Text(text).font(.app(size: 13, weight: .heavy)).foregroundStyle(p.accent).padding(.horizontal, 10).frame(height: 44).contentShape(Rectangle())
+			Text(text).font(.app(size: 13, weight: .heavy)).foregroundStyle(p.link).padding(.horizontal, 10).frame(height: 44).contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
 	}
@@ -383,13 +393,13 @@ private struct Ticket: View {
 				Text(top).font(.app(size: 10, weight: .heavy)).kerning(0.8).opacity(0.75)
 				if !big.isEmpty { Text(big).font(.app(size: 20, weight: .heavy)) }
 			}
-			.foregroundStyle(on ? palette.accentInk : palette.text)
+			.foregroundStyle(on ? palette.pickInk : palette.text)
 			.frame(width: big.isEmpty ? 64 : 58, height: 58)
-			.background(on ? palette.accent : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+			.background(on ? palette.pick : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 			// The notches of a boarding pass: two holes in the background color.
 			.overlay(HStack { Circle().frame(width: 10, height: 10).offset(x: -5); Spacer(); Circle().frame(width: 10, height: 10).offset(x: 5) }
 				.foregroundStyle(palette.bg))
-			.background(on ? palette.accentEdge : palette.ticketEdge, in: RoundedRectangle(cornerRadius: 16, style: .continuous).offset(y: 4))
+			.background(on ? palette.pickEdge : palette.ticketEdge, in: RoundedRectangle(cornerRadius: 16, style: .continuous).offset(y: 4))
 		}
 		.buttonStyle(PressDownStyle())
 		.padding(.bottom, 4)
@@ -456,7 +466,7 @@ private struct AddTile: View {
 						Image(systemName: "camera").font(.app(size: 20, weight: .semibold))
 						Text("Foto").font(.app(size: 13, weight: .heavy))
 					}
-					.foregroundStyle(palette.accent)
+					.foregroundStyle(palette.link)
 				}
 				.overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(palette.dashed, style: StrokeStyle(lineWidth: 2, dash: [8, 6])))
 				.contentShape(Rectangle())

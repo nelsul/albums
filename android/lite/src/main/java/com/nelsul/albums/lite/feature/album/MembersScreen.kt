@@ -116,7 +116,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 					items(waiting.requests, key = { "r" + it.id }) { w ->
 						WaitingRow(w, p, "Pediu pelo código", { open = PersonRef(w.name, w.handle, w.avatarUrl, w.id) }) {
 							SmallAction("Recusar", p.surface, p.text, answering == null) { act(w.id) { Api.decline(albumId, w.id) } }
-							SmallAction("Aprovar", p.accent, p.accentInk, answering == null) { act(w.id) { Api.approve(albumId, w.id) } }
+							SmallAction("Aprovar", p.ok, p.okInk, answering == null) { act(w.id) { Api.approve(albumId, w.id) } }
 						}
 					}
 				}
