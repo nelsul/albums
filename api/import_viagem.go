@@ -29,8 +29,9 @@ import (
 //   - Photos and videos: the originals are copied bucket to bucket, with who sent them, when they
 //     were taken and sent, the caption and the location. Viagem's thumbnail becomes the preview, so
 //     the album shows everything at once while the media worker makes the Albums versions.
-//   - Likes and comments on photos come too. Check-ins, favorites, the itinerary and Cotinha don't
-//     (Albums has none).
+//   - Likes and comments on photos come too, and the itinerary (Roteiro): places, each day's title
+//     and stops with "Fomos!", and the stays with who slept where (import_viagem_roteiro.go).
+//     Check-ins, favorites, places' own photos and Cotinha don't (Albums has none).
 //
 // Input: the JSON from viagem/export.sql (VIAGEM_EXPORT), the accounts from viagem/accounts.sql
 // (VIAGEM_ACCOUNTS) and Viagem's bucket (VIAGEM_S3_BUCKET).
@@ -64,6 +65,7 @@ type viagemExport struct {
 		Body      string    `json:"body"`
 		CreatedAt time.Time `json:"created_at"`
 	} `json:"comments"`
+	Roteiro viagemRoteiro `json:"roteiro"`
 }
 
 // knownAccount is an account's id and email, from the account service's database.
@@ -104,6 +106,7 @@ type importReport struct {
 	Photos, Videos, Skipped, Missing, Already       int
 	Bytes                                           int64
 	Captions, Located, Likes, Comments, CommentsCut int
+	Places, Days, Stops, Stays, Guests              int
 	Failed                                          []string // media ids that failed to import
 }
 
@@ -111,7 +114,8 @@ func (r importReport) log(log *slog.Logger, apply bool) {
 	log.Info("viagem import", "apply", apply, "people", r.People, "with_account", r.Matched, "without_account", strings.Join(r.Unmatched, ","), "without_account_with_content", strings.Join(r.Blocking, ","),
 		"photos", r.Photos, "videos", r.Videos, "gb", fmt.Sprintf("%.1f", float64(r.Bytes)/1e9), "already_in_albums", r.Already,
 		"skipped_unknown_type", r.Skipped, "missing_in_bucket", r.Missing, "captions", r.Captions, "with_location", r.Located,
-		"likes", r.Likes, "comments", r.Comments, "comments_shortened", r.CommentsCut, "failed", strings.Join(r.Failed, ","))
+		"likes", r.Likes, "comments", r.Comments, "comments_shortened", r.CommentsCut,
+		"places", r.Places, "days", r.Days, "stops", r.Stops, "stays", r.Stays, "stay_guests", r.Guests, "failed", strings.Join(r.Failed, ","))
 }
 
 func (a *App) importViagem(ctx context.Context, exp viagemExport, known []knownAccount, cp objectCopier, ownerEmail string, apply bool) (importReport, error) {
@@ -208,6 +212,8 @@ func (a *App) importViagem(ctx context.Context, exp viagemExport, known []knownA
 		}
 	}
 
+	countRoteiro(exp.Roteiro, account, &rep)
+
 	already, err := a.existingMedia(ctx, todo)
 	if err != nil {
 		return rep, err
@@ -296,6 +302,9 @@ func (a *App) importViagem(ctx context.Context, exp viagemExport, known []knownA
 			SELECT $1, $2, $3, $4, $5 WHERE EXISTS (SELECT 1 FROM media WHERE id = $2) ON CONFLICT DO NOTHING`, c.ID, c.MediaID, userID[c.UserID], body, c.CreatedAt); err != nil {
 			return rep, err
 		}
+	}
+	if err := a.importRoteiro(ctx, exp.Roteiro, userID); err != nil {
+		return rep, fmt.Errorf("roteiro: %w", err)
 	}
 	a.wakeWorker("photo")
 	a.wakeWorker("video")

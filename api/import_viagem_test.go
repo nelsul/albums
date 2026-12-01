@@ -59,7 +59,22 @@ const viagemSample = `{
             {"user_id": "22222222-2222-4222-8222-222222222222", "media_id": "aaaaaaaa-0000-4000-8000-000000000001", "created_at": "2026-11-14T20:01:00+00:00"},
             {"user_id": "22222222-2222-4222-8222-222222222222", "media_id": "aaaaaaaa-0000-4000-8000-000000000003", "created_at": "2026-11-15T20:00:00+00:00"}],
   "comments": [{"id": "cccccccc-0000-4000-8000-000000000001", "user_id": "11111111-1111-4111-8111-111111111111",
-                "media_id": "aaaaaaaa-0000-4000-8000-000000000001", "body": "LONG", "created_at": "2026-11-14T21:00:00+00:00"}]
+                "media_id": "aaaaaaaa-0000-4000-8000-000000000001", "body": "LONG", "created_at": "2026-11-14T21:00:00+00:00"}],
+  "roteiro": {
+    "places": [{"id": "jardim-botanico", "name": "Jardim Botânico", "category": "passeio", "lat": -25.4419, "lng": -49.2399,
+                "address": "R. Eng. Ostoja Roguski", "hours": "6h–20h", "price": "grátis", "description": "A estufa", "link": "https://maps.app.goo.gl/x"},
+               {"id": "madalosso", "name": "Madalosso", "category": "comer", "lat": -25.38, "lng": -49.29,
+                "address": "", "hours": "", "price": "", "description": "", "link": "http://insecure"}],
+    "days": [{"date": "2026-11-14", "title": "Parques", "lead": "Dia dos parques"}, {"date": "2026-11-15", "title": "", "lead": ""}],
+    "stops": [{"id": "dddddddd-0000-4000-8000-000000000001", "day": "2026-11-14", "position": 0, "time": "9h", "place_id": "jardim-botanico",
+               "label": "", "transport": "turismo", "note": "", "visited_at": "2026-11-14T12:00:00+00:00", "visited_by": "22222222-2222-4222-8222-222222222222"},
+              {"id": "dddddddd-0000-4000-8000-000000000002", "day": "2026-11-14", "position": 1, "time": "20h", "place_id": null,
+               "label": "Jantar em casa", "transport": "pe", "note": "", "visited_at": null, "visited_by": null}],
+    "stays": [{"id": "eeeeeeee-0000-4000-8000-000000000001", "name": "Airbnb do Batel", "kind": "airbnb", "lat": -25.44, "lng": -49.29,
+               "address": "Batel", "link": "", "check_in": "2026-11-11", "check_out": "2026-11-18"}],
+    "stay_guests": [{"stay_id": "eeeeeeee-0000-4000-8000-000000000001", "user_id": "11111111-1111-4111-8111-111111111111"},
+                    {"stay_id": "eeeeeeee-0000-4000-8000-000000000001", "user_id": "22222222-2222-4222-8222-222222222222"}]
+  }
 }`
 
 func sampleExport(t *testing.T) viagemExport {
@@ -95,11 +110,12 @@ func TestImportViagemDryRunChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rep.People != 2 || rep.Matched != 2 || rep.Photos != 1 || rep.Videos != 1 || rep.Skipped != 1 || rep.Missing != 1 ||
-		rep.Captions != 1 || rep.Located != 1 || rep.Likes != 2 || rep.Comments != 1 || rep.CommentsCut != 1 || rep.Bytes != 93000 {
+		rep.Captions != 1 || rep.Located != 1 || rep.Likes != 2 || rep.Comments != 1 || rep.CommentsCut != 1 || rep.Bytes != 93000 ||
+		rep.Places != 2 || rep.Days != 1 || rep.Stops != 2 || rep.Stays != 1 || rep.Guests != 2 {
 		t.Fatalf("report: %+v", rep)
 	}
 	var n int
-	ta.db.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM albums) + (SELECT count(*) FROM media)`).Scan(&n)
+	ta.db.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM albums) + (SELECT count(*) FROM media) + (SELECT count(*) FROM trip_places) + (SELECT count(*) FROM trip_stops)`).Scan(&n)
 	if n != 0 || cp.copies != 0 {
 		t.Fatalf("dry run wrote: %d rows, %d copies", n, cp.copies)
 	}
@@ -144,6 +160,33 @@ func TestImportViagem(t *testing.T) {
 		t.Fatalf("comments: %d", len(comments))
 	}
 
+	// The roteiro: places (the photo taken there shows up), the day's title, the stops with "Fomos!"
+	// by Bruno, and the stay with both of them.
+	var rt Roteiro
+	if code := ta.as("bruno").do("GET", "/api/albums/"+viagemAlbumID+"/roteiro", nil, &rt); code != 200 {
+		t.Fatalf("roteiro: %d", code)
+	}
+	if len(rt.Places) != 2 || len(rt.Stops) != 2 || len(rt.Stays) != 1 || len(rt.Days) != 1 || rt.Days[0].Title != "Parques" {
+		t.Fatalf("roteiro: %+v", rt)
+	}
+	var jb TripPlace
+	for _, p := range rt.Places {
+		if p.Name == "Jardim Botânico" {
+			jb = p
+		} else if p.Link != "" || p.Category != "comer" {
+			t.Fatalf("madalosso: %+v", p)
+		}
+	}
+	if jb.Note != "A estufa\ngrátis" || jb.Link == "" || len(jb.Photos) != 1 {
+		t.Fatalf("place: %+v", jb)
+	}
+	if s0 := rt.Stops[0]; s0.PlaceID == nil || *s0.PlaceID != jb.ID || s0.VisitedAt == nil || s0.Transport != "Linha Turismo" || rt.Stops[1].Label != "Jantar em casa" {
+		t.Fatalf("stops: %+v", rt.Stops)
+	}
+	if st := rt.Stays[0]; len(st.Guests) != 2 || *st.CheckIn != "2026-11-11" {
+		t.Fatalf("stay: %+v", st)
+	}
+
 	// The worker makes the Albums versions, keeping the location from Viagem.
 	ta.App.proc.(*fakeProcessor).gps = &[2]float64{1, 2}
 	drain(t, ta)
@@ -163,6 +206,10 @@ func TestImportViagem(t *testing.T) {
 	ta.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM media) * 100 + (SELECT count(*) FROM media_likes) * 10 + (SELECT count(*) FROM media_comments)`).Scan(&n)
 	if n != 221 {
 		t.Fatalf("rows after the second run: %d", n)
+	}
+	ta.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM trip_places) * 1000 + (SELECT count(*) FROM trip_stops) * 100 + (SELECT count(*) FROM trip_stays) * 10 + (SELECT count(*) FROM trip_stay_guests)`).Scan(&n)
+	if n != 2212 {
+		t.Fatalf("roteiro rows after the second run: %d", n)
 	}
 }
 
