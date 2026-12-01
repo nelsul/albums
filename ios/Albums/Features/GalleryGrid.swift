@@ -51,6 +51,7 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 		cv.addGestureRecognizer(drag)
 		cv.panGestureRecognizer.require(toFail: drag)
 		c.dragGesture = drag
+		drag.isEnabled = selection != nil
 		let refresh = UIRefreshControl()
 		refresh.tintColor = .white
 		refresh.addTarget(c, action: #selector(GalleryCoordinator.refresh(_:)), for: .valueChanged)
@@ -65,10 +66,10 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 
 	func updateUIView(_ cv: UICollectionView, context: Context) {
 		let c = context.coordinator
-		let oldItems = c.items
+		let oldItems = c.items, oldSelection = c.selection
 		apply(to: c)
-		let selectionChanged = c.selection != selection
 		c.selection = selection
+		c.dragGesture?.isEnabled = selection != nil
 		if c.headerKey != headerKey {
 			c.headerKey = headerKey
 			c.headerView = AnyView(header())
@@ -79,16 +80,19 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 		if oldItems != items {
 			if oldItems.count == items.count, zip(oldItems, items).allSatisfy({ $0.id == $1.id }) {
 				// The same photos in the same order (a like, a caption, a version that arrived): only
-				// the tiles that changed are drawn again, and the layout only if a shape changed.
-				let changed = items.indices.filter { oldItems[$0] != items[$0] }
-				let visible = Set(cv.indexPathsForVisibleItems)
-				cv.reconfigureItems(at: changed.map { IndexPath(item: $0, section: 1) }.filter(visible.contains))
+				// the tiles that changed are drawn again (on screen or prepared just off it: UIKit skips
+				// the rest), and the layout only if a shape changed.
+				let changed = items.indices.filter { oldItems[$0] != items[$0] || c.selectionChanged(items[$0].id, from: oldSelection) }
+				cv.reconfigureItems(at: changed.map { IndexPath(item: $0, section: 1) })
 				if changed.contains(where: { oldItems[$0].aspect != items[$0].aspect }) { cv.collectionViewLayout.invalidateLayout() }
 			} else {
 				cv.reloadData()
 			}
-		} else if selectionChanged {
-			cv.reconfigureItems(at: cv.indexPathsForVisibleItems.filter { $0.section == 1 })
+		} else if oldSelection != selection {
+			// Into or out of selecting: every tile (its circle); a drag or a tap: only the tiles it changed.
+			let paths = (oldSelection == nil || selection == nil) ? Array(items.indices)
+				: items.indices.filter { c.selectionChanged(items[$0].id, from: oldSelection) }
+			cv.reconfigureItems(at: paths.map { IndexPath(item: $0, section: 1) })
 		}
 		// The level changed from the menu (a pinch has already moved the layout).
 		if c.transition == nil, GalleryCoordinator.columns(of: cv.collectionViewLayout) != level.rawValue {
@@ -113,6 +117,8 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 /// stops changing once the cover is off screen.
 final class ScrollState: ObservableObject {
 	@Published var y: CGFloat = 0
+	/// How tall the cover is (shorter over an empty day).
+	var cover: CGFloat = 400
 	/// The cover has scrolled away: the bar over the status bar shows. Changes only when it flips.
 	let edge = ScrollEdge()
 }
@@ -134,6 +140,11 @@ final class GridLayout: UICollectionViewFlowLayout {
 	}
 
 	required init?(coder: NSCoder) { fatalError("not used") }
+
+	/// A new width (the iPad turning, a photo seen sideways on the iPhone): tiles are sized again.
+	override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
+		newBounds.width != collectionView?.bounds.width || super.shouldInvalidateLayout(forBoundsChange: newBounds)
+	}
 }
 
 final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UICollectionViewDataSourcePrefetching, UIGestureRecognizerDelegate {
@@ -162,6 +173,16 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 	private var dragStart: Int?
 	private var dragOn = true
 	private var dragBase: Set<String> = []
+	/// The pinch's layout change is finishing or going back: a second pinch waits (UIKit aborts when
+	/// an interactive transition is finished twice).
+	private var settling = false
+	/// The width the header and tiles were sized for.
+	private var sizedWidth: CGFloat = 0
+
+	/// Did this item's picked state change since `old`?
+	func selectionChanged(_ id: String, from old: Set<String>?) -> Bool {
+		(old?.contains(id) ?? false) != (selection?.contains(id) ?? false) || (old == nil) != (selection == nil)
+	}
 
 	/// The columns a layout shows. During a pinch the collection view's layout is the transition between
 	/// two levels: tiles that appear then are set up for the level being reached.
@@ -226,6 +247,13 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 
 	func collectionView(_ cv: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt path: IndexPath) -> CGSize {
 		let width = cv.bounds.width
+		if width != sizedWidth {
+			// Turned: the header is measured again at the new width, and the tiles ask for pictures
+			// of their new size.
+			sizedWidth = width
+			headerHeight = nil
+			DispatchQueue.main.async { cv.reconfigureItems(at: cv.indexPathsForVisibleItems.filter { $0.section == 1 }) }
+		}
 		if path.section == 0 {
 			if headerHeight == nil {
 				// Measured the way the cell lays it out: the hosting configuration in a sizing cell.
@@ -273,7 +301,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		guard let scroll else { return }
 		let y = sv.contentOffset.y
 		// The cover moves only while it's on screen: once it's gone, nothing redraws per frame.
-		let cover: CGFloat = 400
+		let cover = scroll.cover
 		if y < cover || scroll.y < cover { scroll.y = min(y, cover) }
 		let past = y > cover - sv.safeAreaInsets.top - 40
 		if scroll.edge.past != past { scroll.edge.past = past }
@@ -335,10 +363,12 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		guard let cv = collectionView else { return }
 		switch g.state {
 		case .began:
+			guard !settling else { return }
 			let point = g.location(in: cv)
 			let path = cv.indexPathForItem(at: point).flatMap { $0.section == 1 ? $0 : nil } ?? middle(cv)?.path
 			anchor = path.map { ($0, point.y - cv.contentOffset.y) }
 		case .changed:
+			guard !settling else { return }
 			if transition == nil {
 				let from = level
 				let next = g.scale > 1 ? from.closer : from.farther
@@ -348,6 +378,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 					guard let self else { return }
 					let keep = self.anchor
 					self.transition = nil
+					self.settling = false
 					if finished, let t = self.target { self.setLevel(t) }
 					self.target = nil
 					self.land(keep)
@@ -357,9 +388,10 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 			let progress = g.scale > 1 ? (g.scale - 1) : (1 - g.scale) * 2
 			transition?.transitionProgress = min(max(progress, 0), 1)
 		case .ended, .cancelled, .failed:
-			guard let t = transition else { anchor = nil; return }
+			guard let t = transition, !settling else { if transition == nil { anchor = nil }; return }
 			// A quick flick finishes even a short pinch.
 			let flick = abs(g.velocity) > 1.5
+			settling = true
 			if t.transitionProgress > 0.3 || flick { cv.finishInteractiveTransition() } else { cv.cancelInteractiveTransition() }
 		default: break
 		}
@@ -427,8 +459,16 @@ final class HeaderCell: UICollectionViewCell {
 /// A tile: the placeholder at once, then the version for its size. One photo per row adds who sent it,
 /// when, and the likes and comments under it; three per row shows them as a small pill.
 final class PhotoCell: UICollectionViewCell {
-	/// The strip under a photo at one per row: grows with the text size.
-	static var infoHeight: CGFloat { UIFontMetrics(forTextStyle: .subheadline).scaledValue(for: 40, compatibleWith: nil).rounded(.up) }
+	/// The strip under a photo at one per row: grows with the text size (worked out once per text size,
+	/// not per tile).
+	static var infoHeight: CGFloat {
+		let category = UIApplication.shared.preferredContentSizeCategory
+		if let hit = strip, hit.category == category { return hit.height }
+		let h = UIFontMetrics(forTextStyle: .subheadline).scaledValue(for: 40, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)).rounded(.up)
+		strip = (category, h)
+		return h
+	}
+	private static var strip: (category: UIContentSizeCategory, height: CGFloat)?
 	private let image = UIImageView()
 	private let dim = UIView()
 	private let spinner = UIActivityIndicatorView(style: .medium)
@@ -528,7 +568,9 @@ final class PhotoCell: UICollectionViewCell {
 		}
 		accessibilityTraits = selected == true ? [.button, .selected] : .button
 		let who = m.uploader.name.isEmpty ? "alguém" : m.uploader.name
-		accessibilityLabel = (m.isVideo ? "Vídeo de " : "Foto de ") + who + ", " + Labels.moment(m.moment) + ", \(m.likeCount) curtidas, \(m.commentCount) comentários"
+		let likes = m.likeCount == 1 ? "1 curtida" : "\(m.likeCount) curtidas"
+		let comments = m.commentCount == 1 ? "1 comentário" : "\(m.commentCount) comentários"
+		accessibilityLabel = (m.isVideo ? "Vídeo de " : "Foto de ") + who + ", " + Labels.moment(m.moment) + ", " + likes + ", " + comments
 		accessibilityHint = selected == nil ? nil : (selected == true ? "Toque duas vezes para desmarcar" : "Toque duas vezes para selecionar")
 		// The pill and the duration change width: lay them out again (a reused cell kept the old width
 		// and showed "…").

@@ -127,8 +127,9 @@ struct RoteiroView: View {
 			}
 		}
 		.mapStyle(.standard(pointsOfInterest: .excludingAll))
-		.overlay(alignment: .bottomTrailing) {
-			Text("Lugares © OpenStreetMap").font(Type.text(11, .medium)).foregroundStyle(.secondary).padding(6)
+		// At the top: at the bottom it covered Maps' "Legal" once the text grew.
+		.overlay(alignment: .topTrailing) {
+			Text("Lugares © OpenStreetMap").font(Type.text(11, .medium, maxScale: 1.0)).foregroundStyle(.secondary).padding(6)
 		}
 	}
 
@@ -156,8 +157,15 @@ struct RoteiroView: View {
 		let key = routeKey
 		guard pts.count > 1 else {
 			routes = []
-			// One place: the neighborhood around it, not a street.
-			if let one = pts.first { camera = .region(MKCoordinateRegion(center: one, latitudinalMeters: 8000, longitudinalMeters: 8000)) } else { camera = .automatic }
+			// One place: the neighborhood around it, not a street. None: the trip's places and stays (not
+			// the whole continent).
+			if let one = pts.first {
+				camera = .region(MKCoordinateRegion(center: one, latitudinalMeters: 8000, longitudinalMeters: 8000))
+			} else if let r = tripRegion {
+				camera = .region(r)
+			} else {
+				camera = .automatic
+			}
 			return
 		}
 		camera = .automatic
@@ -194,6 +202,14 @@ struct RoteiroView: View {
 		c.queryItems = [.init(name: "api", value: "1"), .init(name: "origin", value: s(pts.first!)), .init(name: "destination", value: s(pts.last!))]
 		if pts.count > 2 { c.queryItems!.append(.init(name: "waypoints", value: pts.dropFirst().dropLast().map(s).joined(separator: "|"))) }
 		return c.url
+	}
+
+	/// Around all the trip's places and stays, for a day without stops.
+	private var tripRegion: MKCoordinateRegion? {
+		let all = (roteiro?.places.map { ($0.lat, $0.lng) } ?? []) + (roteiro?.stays.map { ($0.lat, $0.lng) } ?? [])
+		guard let lat0 = all.map(\.0).min(), let lat1 = all.map(\.0).max(), let lng0 = all.map(\.1).min(), let lng1 = all.map(\.1).max() else { return nil }
+		return MKCoordinateRegion(center: .init(latitude: (lat0 + lat1) / 2, longitude: (lng0 + lng1) / 2),
+			span: MKCoordinateSpan(latitudeDelta: max((lat1 - lat0) * 1.4, 0.05), longitudeDelta: max((lng1 - lng0) * 1.4, 0.05)))
 	}
 
 	/// Where to look for places: the trip's places and stays, or the middle of Brazil.
@@ -312,7 +328,8 @@ struct RoteiroView: View {
 		}
 		// A full swipe no longer removes a stop by accident: the button asks first.
 		.swipeActions(edge: .trailing, allowsFullSwipe: false) {
-			if isOwner { Button("Tirar", role: .destructive) { removing = s } }
+			// Red like the system's delete (the app's white tint made it white on white).
+			if isOwner { Button("Tirar", role: .destructive) { removing = s }.tint(.red) }
 		}
 		// The same actions without swiping (holding the row).
 		.contextMenu {

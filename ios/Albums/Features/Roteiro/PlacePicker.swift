@@ -177,7 +177,8 @@ struct AddStopSheet: View {
 			}
 			.scrollContentBackground(.hidden)
 			.environment(\.locale, Locale(identifier: "pt_BR"))
-			.navigationTitle("Parada no dia \(day - (Day(repo.album(albumID)?.startsOn) ?? day) + 1)")
+			// Short: "Parada no dia N" was cut between Cancelar and Adicionar on a 4.7" iPhone.
+			.navigationTitle("Dia \(day - (Day(repo.album(albumID)?.startsOn) ?? day) + 1)")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }

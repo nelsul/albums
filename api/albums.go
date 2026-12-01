@@ -33,8 +33,9 @@ type Album struct {
 	CoverURL     string  `json:"cover_url,omitempty"`
 	CoverMediaID *string `json:"cover_media_id"`
 	// AutoCoverURL is the automatic cover (the newest ready photo, signed), so the apps don't ask for
-	// a feed page per album to show it. Omitted when the album has no picture yet.
-	AutoCoverURL string `json:"auto_cover_url,omitempty"`
+	// a feed page per album to show it. Always sent, empty when there's no picture yet (or the owner
+	// chose a cover): an app tells an empty album from an older server that doesn't send it.
+	AutoCoverURL string `json:"auto_cover_url"`
 
 	coverObject     string // the bucket key to sign for CoverURL
 	coverKey        string // a photo of its own, to delete when replaced

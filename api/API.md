@@ -46,7 +46,7 @@ An album is one event. `kind` is one of `trip`, `wedding`, `birthday`, `day_out`
 
 `role` is the viewer's: `owner` (who created it) or `member`. `starts_on` and `ends_on` may be null.
 
-`cover_url` (signed, omitted when unset) is the cover the owner chose, and `cover_media_id` is set when it's one of the album's photos. Without them, the apps show the newest photo: `auto_cover_url` (signed, omitted when the album has no picture yet, or when the owner chose a cover) is that photo's screen-sized version, so the apps don't need a feed page per album.
+`cover_url` (signed, omitted when unset) is the cover the owner chose, and `cover_media_id` is set when it's one of the album's photos. Without them, the apps show the newest photo: `auto_cover_url` (signed) is that photo's screen-sized version, so the apps don't need a feed page per album; it's always sent, `""` when the album has no picture yet or the owner chose a cover.
 
 | | |
 |---|---|

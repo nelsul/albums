@@ -4,6 +4,8 @@ import SwiftUI
 /// What happened in my albums: new photos, likes, comments, invites, friend requests. What's new stays
 /// highlighted while the tab is open, and counts as read once it's left.
 struct ActivityView: View {
+	/// The tab is the one showing: leaving it marks what's new as read (opening a notification doesn't).
+	var active = true
 	@EnvironmentObject private var repo: Repo
 	@State private var items: [AppNotification]?
 	@State private var error: String?
@@ -39,7 +41,7 @@ struct ActivityView: View {
 		.personSheet($person)
 		.refreshable { await load() }
 		.task { await load() }
-		.onDisappear { markRead() }
+		.onChange(of: active) { _, now in if !now { markRead() } }
 	}
 
 	private func row(_ n: AppNotification) -> some View {
@@ -66,7 +68,7 @@ struct ActivityView: View {
 		} catch { if let msg = repo.handle(error) { self.error = msg } }
 	}
 
-	/// Read once the person leaves the tab (not the moment it opens, before anything was seen).
+	/// Read once the person leaves the tab (not the moment it opens, nor when one is opened).
 	private func markRead() {
 		guard repo.unread > 0 || items?.contains(where: { !$0.read }) == true else { return }
 		repo.unread = 0

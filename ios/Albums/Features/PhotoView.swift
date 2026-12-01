@@ -20,6 +20,8 @@ struct PhotoView: View {
 	@EnvironmentObject private var repo: Repo
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.displayScale) private var scale
+	@Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+	@Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 	@State private var chrome = true
 	@State private var commenting: Media?
 	@State private var liking: Media?
@@ -90,7 +92,9 @@ struct PhotoView: View {
 		}
 		// On a small screen the controls step aside after a few seconds of video; a tap brings them back.
 		.task(id: "\(chrome)\(video.url?.absoluteString ?? "")\(compact)") {
-			guard compact, chrome, video.url != nil else { return }
+			// Never with VoiceOver or Switch Control (the buttons would vanish mid-way), nor under a sheet.
+			guard compact, chrome, video.url != nil, !voiceOver, !switchControl,
+				commenting == nil, liking == nil, mapping == nil, person == nil, captioning == nil, deleting == nil else { return }
 			try? await Task.sleep(for: .seconds(3))
 			if !Task.isCancelled, video.playing, !video.scrubbing { withAnimation(.easeInOut(duration: 0.25)) { chrome = false } }
 		}
@@ -294,18 +298,20 @@ struct PhotoView: View {
 			Text(text).font(Type.text(13, .bold, maxScale: 1.3)).monospacedDigit().foregroundStyle(Ink.text).frame(minWidth: 44, minHeight: 22)
 		}
 		.buttonStyle(.plain)
+		// 44 pt to touch, reaching down into the room under the number (not up into the button above).
+		.contentShape(Rectangle().size(width: 52, height: 44).offset(x: -4, y: 0))
 		.accessibilityHidden(label == nil)
 		.accessibilityLabel(label ?? "")
 	}
 
 	private func undoPill(_ m: Media) -> some View {
 		HStack(spacing: 12) {
-			Label("Curtido", systemImage: "heart.fill").font(Type.text(15, .semibold)).foregroundStyle(Ink.text)
+			Label("Curtido", systemImage: "heart.fill").font(Type.text(15, .semibold, maxScale: 1.3)).foregroundStyle(Ink.text).lineLimit(1).fixedSize()
 			Button("Desfazer") {
 				if let fresh = live(m.id), fresh.liked { toggleLike(fresh) }
 				withAnimation { undoLike = nil }
 			}
-			.font(Type.text(15, .bold)).foregroundStyle(Ink.butter).frame(minHeight: 44)
+			.font(Type.text(15, .bold, maxScale: 1.3)).foregroundStyle(Ink.butter).lineLimit(1).fixedSize().frame(minHeight: 44)
 		}
 		.padding(.horizontal, 18)
 		.glassEffect(.regular, in: Capsule())

@@ -39,18 +39,23 @@ final class Repo: ObservableObject {
 	/// Albums, me, the bell and the waiting list at once (they don't depend on each other), then the
 	/// automatic covers an older server doesn't send with the albums, all published together.
 	func loadHome() async throws {
+		// What comes back after a sign-out (or another account) is dropped: never shown, never cached.
+		let session = TokenStore.shared.token
+		func current() -> Bool { signedIn && TokenStore.shared.token == session }
 		async let meNow = try? API.me()
 		async let unreadNow = try? API.unreadNotifications()
 		async let waitingNow = try? API.waiting()
 		let list = try await API.albums()
+		guard current() else { return }
 		albums = list
-		if let m = await meNow { me = m }
-		if let n = await unreadNow { unread = n }
-		if let w = await waitingNow { waiting = w }
+		if let m = await meNow, current() { me = m }
+		if let n = await unreadNow, current() { unread = n }
+		if let w = await waitingNow, current() { waiting = w }
 		// Fresh every time (cached links expire in a day): from the albums, else one request per album.
 		var found: [String: String] = [:]
 		await withTaskGroup(of: (String, String)?.self) { group in
-			for a in list where found[a.id] == nil && a.coverURL.isEmpty && a.autoCoverURL.isEmpty {
+			// Only an older server, which doesn't send `auto_cover_url`, needs a request per album.
+			for a in list where a.coverURL.isEmpty && a.autoCoverURL == nil {
 				group.addTask {
 					guard let url = try? await API.feed(a.id, limit: 1).items.first?.coverURL, !url.isEmpty else { return nil }
 					return (a.id, url)
@@ -58,7 +63,8 @@ final class Repo: ObservableObject {
 			}
 			for await hit in group { if let (id, url) = hit { found[id] = url } }
 		}
-		for a in list where !a.autoCoverURL.isEmpty { found[a.id] = a.autoCoverURL }
+		for a in list { if let auto = a.autoCoverURL, !auto.isEmpty { found[a.id] = auto } }
+		guard current() else { return }
 		if found != covers { covers = found }
 		HomeCache.write(.init(albums: list, covers: found, me: me))
 	}
@@ -103,13 +109,24 @@ final class Repo: ObservableObject {
 	func refreshFeed(_ albumID: String, items: [String] = []) async throws {
 		guard let old = feeds[albumID] else { return try await loadFeed(albumID) }
 		let page = try await API.feed(albumID, limit: 100)
-		var merged = page.next == nil ? page.items : Feeds.mergeTop(old, page.items)
-		for id in items where merged.first(where: { $0.id == id })?.isPending != false {
+		// Merged off the main thread (tens of ms for thousands of photos).
+		let top = page.items, complete = page.next == nil
+		var merged = complete ? top : await Task.detached(priority: .userInitiated) { Feeds.mergeTop(old, top) }.value
+		for id in items {
+			// Asked one by one only when missing (its date puts it past the first page), or still
+			// pending and not asked in the last 30 s: every arrival used to ask again for every
+			// pending upload (N² requests for N photos).
+			let present = merged.first(where: { $0.id == id })
+			if let present, !present.isPending { continue }
+			if present != nil, let t = lookedAt[id], Date().timeIntervalSince(t) < 30 { continue }
+			lookedAt[id] = Date()
 			guard let fresh = try? await API.media(id) else { continue }
 			if let i = merged.firstIndex(where: { $0.id == id }) { merged[i] = fresh } else { merged = Feeds.inserting(fresh, into: merged) }
 		}
 		if merged != old { feeds[albumID] = merged }
 	}
+	/// When each upload was last asked for by itself (`refreshFeed`).
+	private var lookedAt: [String: Date] = [:]
 
 	/// Changes one item of an album's feed in place (a like, a new comment count).
 	func patch(_ albumID: String, _ mediaID: String, _ change: (inout Media) -> Void) {
@@ -127,7 +144,7 @@ final class Repo: ObservableObject {
 	/// The cover to show: the one the owner chose, else the newest photo.
 	func coverOf(_ a: Album) -> String? {
 		if !a.coverURL.isEmpty { return a.coverURL }
-		return covers[a.id] ?? (a.autoCoverURL.isEmpty ? nil : a.autoCoverURL)
+		return covers[a.id] ?? a.autoCoverURL.flatMap { $0.isEmpty ? nil : $0 }
 	}
 
 	/// Replaces one album as the server now has it (after changing its cover).

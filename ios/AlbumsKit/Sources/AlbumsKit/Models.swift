@@ -58,8 +58,8 @@ public struct Album: Codable, Hashable, Sendable, Identifiable {
 	public var coverURL: String
 	public var coverMediaID: String?
 	/// The automatic cover (the newest ready photo, signed), so the home needs no request per album.
-	/// Empty when there's none yet, or from an older server.
-	public var autoCoverURL: String
+	/// Empty when there's no picture yet; nil from an older server that doesn't send it.
+	public var autoCoverURL: String?
 
 	enum CodingKeys: String, CodingKey {
 		case id, kind, title, place, role
@@ -81,7 +81,7 @@ public struct Album: Codable, Hashable, Sendable, Identifiable {
 		createdBy = try c.decodeIfPresent(String.self, forKey: .createdBy) ?? ""
 		coverURL = try c.decodeIfPresent(String.self, forKey: .coverURL) ?? ""
 		coverMediaID = try c.decodeIfPresent(String.self, forKey: .coverMediaID)
-		autoCoverURL = try c.decodeIfPresent(String.self, forKey: .autoCoverURL) ?? ""
+		autoCoverURL = try c.decodeIfPresent(String.self, forKey: .autoCoverURL)
 	}
 
 	public var albumKind: AlbumKind { .of(kind) }

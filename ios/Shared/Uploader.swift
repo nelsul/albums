@@ -217,7 +217,8 @@ final class Uploader: ObservableObject {
 		save()
 	}
 
-	/// Finished uploads whose photo the album now shows from the server: their row and local tile can go.
+	/// Finished uploads whose photo the album now has from the server (even if still being optimized):
+	/// their row and preview can go.
 	func forgetArrived(_ mediaIDs: Set<String>) {
 		let gone = jobs.filter { $0.state == .done && $0.mediaID.map(mediaIDs.contains) == true }
 		guard !gone.isEmpty else { return }
@@ -450,7 +451,8 @@ final class Uploader: ObservableObject {
 	/// Bytes sent per part, a batch at most 4 times a second (the delegate holds the rest back).
 	fileprivate func progress(_ sent: [String: Int64]) {
 		for (desc, bytes) in sent {
-			guard let (id, n) = parse(desc), let n, jobs.contains(where: { $0.id == id }) else { continue }
+			// A batch can arrive after its part finished: a finished part counts once, from its etag.
+			guard let (id, n) = parse(desc), let n, let job = jobs.first(where: { $0.id == id }), job.state == .uploading, job.etags[n] == nil else { continue }
 			inflight[id, default: [:]][n] = bytes
 		}
 		progressTick += 1

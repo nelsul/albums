@@ -58,15 +58,23 @@ struct HomeView: View {
 		.background(Ink.bg.ignoresSafeArea())
 		// Cards scrolling up fade under the clock instead of running into it.
 		.overlay(alignment: .top) {
-			LinearGradient(colors: [Ink.bg.opacity(0.92), Ink.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
-				.frame(height: 14).ignoresSafeArea(edges: .top).allowsHitTesting(false).accessibilityHidden(true)
+			// The status bar's height plus a fade (a fixed height that ignores the safe area stays that
+			// height: 14 pt covered nothing).
+			Color.clear.frame(height: 22)
+				.background(alignment: .top) {
+					LinearGradient(stops: [.init(color: Ink.bg.opacity(0.94), location: 0), .init(color: Ink.bg.opacity(0.8), location: 0.7), .init(color: Ink.bg.opacity(0), location: 1)],
+						startPoint: .top, endPoint: .bottom)
+						.ignoresSafeArea(edges: .top)
+				}
+				.allowsHitTesting(false).accessibilityHidden(true)
 		}
 		.toolbar(.hidden, for: .navigationBar)
 		.refreshable { await load() }
 		.sheet(isPresented: $creating) { NewAlbumView() }
 		.sheet(isPresented: $joining) { JoinSheet().presentationDetents([.medium]) }
-		// Always once per launch: what the last launch saw shows meanwhile.
-		.task { if !loaded { loaded = true; await load() } }
+		// Once per launch: what the last launch saw shows meanwhile. Marked done only when it worked, so a
+		// load cut short (an album opened at once) runs again when the home shows.
+		.task { if !loaded { await load() } }
 	}
 
 	/// Loading the first time, or why it didn't load, with a way to try again.
@@ -182,7 +190,7 @@ struct HomeView: View {
 	}
 
 	private func load() async {
-		do { try await repo.loadHome(); error = nil } catch { if let msg = repo.handle(error) { self.error = msg } }
+		do { try await repo.loadHome(); error = nil; loaded = true } catch { if let msg = repo.handle(error) { self.error = msg } }
 	}
 }
 

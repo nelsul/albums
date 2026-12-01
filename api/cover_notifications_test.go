@@ -54,6 +54,12 @@ func TestCover(t *testing.T) {
 	if code := ta.as("ana").do("PUT", "/api/albums/"+other.ID+"/cover", map[string]any{"media_id": md.ID}, nil); code != 400 {
 		t.Fatalf("photo of another album: %d", code)
 	}
+	// An album without pictures still says so (an older server wouldn't send the field at all).
+	var raw map[string]any
+	ta.as("ana").do("GET", "/api/albums/"+other.ID, nil, &raw)
+	if v, ok := raw["auto_cover_url"]; !ok || v != "" {
+		t.Fatalf("empty album's auto cover: %v %v", v, ok)
+	}
 	// A photo of its own.
 	if code := ta.as("ana").raw("PUT", al+"/cover", "image/jpeg", []byte("jpeg")); code != 200 {
 		t.Fatalf("own cover: %d", code)

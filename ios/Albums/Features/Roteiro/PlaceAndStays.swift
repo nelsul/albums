@@ -311,7 +311,7 @@ struct StaysSheet: View {
 					}
 				}
 			}
-			.navigationTitle("Onde vamos dormir")
+			.navigationTitle("Hospedagens")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } }

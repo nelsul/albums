@@ -11,9 +11,10 @@ struct AlbumsApp: App {
 	init() {
 		// Photos on disk by their path (signed URLs change daily). Newer iPhones get a bigger cache than Lite.
 		var images = ImagePipeline.Configuration.withDataCache(name: "com.nelsul.albums.images", sizeLimit: 600 * 1024 * 1024)
-		// Keep on disk the small versions as shown (a 5-column tile, a map pin), not only the downloaded
-		// file: scrolling back or pinching to a level already seen doesn't download or shrink again.
-		images.dataCachePolicy = .storeAll
+		// Only the downloaded files go on disk. Tiles and full screens are decoded from them at their
+		// size by ImageIO (a thumbnail, cheap), and the grid's levels share three sizes kept in memory:
+		// storing every decoded size too wrote a JPEG copy per size (full screen ones bigger than the file).
+		images.dataCachePolicy = .storeOriginalData
 		// Decoded pictures in memory: a clear ceiling (Nuke's default is 15% of the RAM, up to 768 MB),
 		// so a long scroll of full-width photos doesn't get the app closed in the background.
 		images.imageCache = ImageCache(costLimit: 320 * 1024 * 1024)
@@ -94,19 +95,20 @@ struct MainView: View {
 	@Environment(\.scenePhase) private var phase
 	@State private var inbox: [InboxItem] = []
 	@State private var offeringPush = false
+	@State private var tab = 0
 
 	var body: some View {
-		TabView {
-			Tab("Álbuns", systemImage: "rectangle.stack.fill") {
+		TabView(selection: $tab) {
+			Tab("Álbuns", systemImage: "rectangle.stack.fill", value: 0) {
 				NavigationStack(path: $repo.path) {
 					HomeView().appDestinations()
 				}
 			}
-			Tab("Atividade", systemImage: "bell.fill") {
-				NavigationStack { ActivityView() }
+			Tab("Atividade", systemImage: "bell.fill", value: 1) {
+				NavigationStack { ActivityView(active: tab == 1) }
 			}
 			.badge(repo.unread)
-			Tab("Amigos", systemImage: "person.2.fill") {
+			Tab("Amigos", systemImage: "person.2.fill", value: 2) {
 				NavigationStack { FriendsView().appDestinations() }
 			}
 			.badge(repo.requests.incoming.count)

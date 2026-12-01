@@ -180,7 +180,8 @@ struct PhotoCluster: Identifiable {
 			guard let region, let lat = m.lat, let lng = m.lng else { return true }
 			return abs(lat - region.center.latitude) <= region.span.latitudeDelta * 1.5 && abs(lng - region.center.longitude) <= region.span.longitudeDelta * 1.5
 		}
-		let cellLat = max(span.latitudeDelta / 9, 0.00005), cellLng = max(span.longitudeDelta / 5, 0.00005)
+		// Cells of about a pin and a half: pins of neighboring groups no longer stack.
+		let cellLat = max(span.latitudeDelta / 7, 0.00005), cellLng = max(span.longitudeDelta / 4, 0.00005)
 		var cells: [String: [Media]] = [:]
 		var order: [String] = []
 		for m in visible { // newest first already
