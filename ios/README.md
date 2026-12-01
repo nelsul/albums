@@ -14,7 +14,7 @@ The iOS Albums Lite: SwiftUI, **iOS 16 and later**, made to run well on an iPhon
 |---|---|
 | `AlbumsKit/` | Swift package with everything that isn't UI: the API's shapes, the HTTP clients (Albums and the account service), the session in the Keychain, trip dates and labels. `swift test`, no simulator |
 | `Shared/` | The app layer both apps compile: `Repo`, `Uploader` (background uploads, `PickedFile`, `AppDelegate`), `Saver` |
-| `Albums/` | The full app (iOS 26): `App/`, `UI/` (theme, images), `Features/` |
+| `Albums/` | The full app (iOS 26): `App/`, `UI/` (theme, images), `Features/`. `Resources/Welcome/` holds the welcome cards' photos (real people): git-ignored, only on Nelson's Mac; without it the cards show gradients |
 | `AlbumsLite/` | The app: `App/` (entry, `Repo`, navigation), `UI/` (theme and components), `Features/` (screens) |
 | `AlbumsLiteTests/` | App tests (Swift Testing) |
 | `project.yml` | The Xcode project, for XcodeGen. The `.xcodeproj` is generated and not in git |
