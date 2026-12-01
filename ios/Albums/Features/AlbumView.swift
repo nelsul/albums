@@ -134,11 +134,13 @@ struct AlbumView: View {
 		}
 	}
 
-	/// Everything the header shows: it's hosted and measured again only when this changes.
+	/// Everything the header shows: it's hosted and measured again only when this changes. (The size
+	/// menu's level isn't here: the grid hosts the header again for it without measuring, once a pinch
+	/// lands.)
 	private func headerKey(items: [Media], all: [Media]) -> AnyHashable {
 		let a = album
 		return [a?.title ?? "", a.flatMap(repo.coverOf) ?? "", "\(a?.memberCount ?? 0)", a?.startsOn ?? "", a?.endsOn ?? "",
-			"\(day ?? 0)", "\(items.count)", "\(all.count)", error ?? "", "\(repo.feeds[albumID] == nil)", "\(level.rawValue)",
+			"\(day ?? 0)", "\(items.count)", "\(all.count)", error ?? "", "\(repo.feeds[albumID] == nil)",
 			"\(Trips.today(start, end) ?? 0)", "\(reduceMotion)", "\(typeSize)", "\(loading != nil)",
 			// The days' photo counts (VoiceOver reads them on the tickets).
 			"\(byDay.signature(all, start: start, end: end))"] as [String]
