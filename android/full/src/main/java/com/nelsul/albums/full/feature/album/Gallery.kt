@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -167,10 +168,9 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 			i.contentType == "tile" && p.x >= i.offset.x && p.x < i.offset.x + i.size.width && p.y >= i.offset.y && p.y < i.offset.y + i.size.height
 		}
 
-	private fun middle(state: LazyGridState): LazyGridItemInfo? {
-		val mid = Offset(size.width / 2f, size.height / 2f)
-		return state.layoutInfo.visibleItemsInfo.filter { it.contentType == "tile" }.minByOrNull { (center(it) - mid).getDistanceSquared() }
-	}
+	/** The photo nearest a point (the fingers in a gap between tiles, or the middle of the screen from the menu). */
+	private fun nearest(state: LazyGridState, p: Offset): LazyGridItemInfo? =
+		state.layoutInfo.visibleItemsInfo.filter { it.contentType == "tile" }.minByOrNull { (center(it) - p).getDistanceSquared() }
 
 	private fun center(i: LazyGridItemInfo) = Offset(i.offset.x + i.size.width / 2f, i.offset.y + i.size.height / 2f)
 
@@ -189,7 +189,7 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 		scope.launch { fromSlot.grid.stopScroll(androidx.compose.foundation.MutatePriority.PreventUserInput) }
 		val info = fromSlot.grid.layoutInfo
 		val anchor = if (motion == Motion.Still) null else
-			carried?.let { k -> info.visibleItemsInfo.firstOrNull { it.key == k } } ?: tileAt(fromSlot.grid, point) ?: middle(fromSlot.grid)
+			carried?.let { k -> info.visibleItemsInfo.firstOrNull { it.key == k } } ?: tileAt(fromSlot.grid, point) ?: nearest(fromSlot.grid, point)
 		val at = anchor?.let { center(it) }
 		val target = slots[1 - front]
 		target.grid = if (motion == Motion.Still || anchor == null || at == null) {
@@ -363,6 +363,8 @@ fun ZoomGrid(
 	selecting: Boolean = false,
 	onDragSelect: (start: Any, end: Any) -> Unit = { _, _ -> },
 	onDragEnd: () -> Unit = {},
+	/** Each layer's own background: the level underneath doesn't show through the one on top. */
+	background: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent,
 	content: LazyGridScope.(SlotInfo) -> Unit,
 ) {
 	val ctx = LocalContext.current
@@ -432,7 +434,8 @@ fun ZoomGrid(
 							scaleX = k / s.zoom; scaleY = k / s.zoom
 							alpha = if (pivot == null) 0f else 1f
 						}
-					},
+					}
+					.background(background),
 				slot.grid,
 				contentPadding = contentPadding,
 				horizontalArrangement = Arrangement.spacedBy(gapOf(columns)),

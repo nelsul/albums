@@ -225,7 +225,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 				val aspect = (if (m.isVideo && i == pager.currentPage) videoAspect else null) ?: m.aspect ?: 1f
 				// Upright, as wide as the screen; sideways, whole within the screen (a portrait photo was cut).
 				Box((if (landscape) Modifier.aspectRatio(aspect) else Modifier.fillMaxWidth().aspectRatio(aspect)).sharedMedia(m.id, enabled = i == startIndex)) {
-					if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize(), ContentScale.Crop)
+					if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize(), ContentScale.Crop, blur = true)
 					if (m.gridUrl.isNotEmpty()) MediaImage(m.gridUrl, Modifier.fillMaxSize(), sizePx = 480, contentScale = ContentScale.Crop)
 					if (m.fullUrl.isNotEmpty()) MediaImage(m.fullUrl, Modifier.fillMaxSize(), sizePx = 1600, contentScale = ContentScale.Crop, description = "Foto de ${m.uploader.name}")
 					if (m.isVideo && i == pager.currentPage && m.playUrl.isNotEmpty()) {

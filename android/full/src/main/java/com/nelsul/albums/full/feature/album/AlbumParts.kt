@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -98,7 +99,8 @@ internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState
 			if (p.confetti) Confetti(Modifier.fillMaxSize())
 		}
 		Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.62f to Color.Transparent, 1f to p.bg)))
-		Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+		// Below the back and menu buttons, however short the cover.
+		Column(Modifier.align(Alignment.BottomStart).statusBarsPadding().padding(top = 56.dp).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 			Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
 				Trips.range(start, end).takeIf { it.isNotEmpty() }?.let { Sticker(it, StickerColor(p.pick, p.pickEdge, p.pickInk), rotation = -3f) }
 				Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Ver pessoas", onClick = onPeople), contentAlignment = Alignment.Center) {
@@ -106,7 +108,10 @@ internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState
 				}
 			}
 			val glow = p.glow
-			Text(a.title, style = p.display(if (a.title.length > 26) 36 else 46).let { s -> if (glow != null) s.copy(shadow = Shadow(glow, Offset.Zero, 36f)) else s }, color = p.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+			// A short cover (an empty day) has room for two lines of a smaller title, below the buttons.
+			val short = height < 300.dp
+			Text(a.title, style = p.display(if (short) 30 else if (a.title.length > 26) 36 else 46).let { s -> if (glow != null) s.copy(shadow = Shadow(glow, Offset.Zero, 36f)) else s },
+				color = p.text, maxLines = if (short) 2 else 3, overflow = TextOverflow.Ellipsis)
 			if (a.place.isNotEmpty()) Text(a.place, style = Type.label.copy(fontWeight = FontWeight.Medium), color = p.soft)
 		}
 	}

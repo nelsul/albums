@@ -93,7 +93,7 @@ enum class AlbumTab(val label: String) { Photos("Fotos"), Roteiro("Roteiro"), Ma
 
 /**
  * An album in its kind's look: the cover with parallax, its dates and people as stickers, a trip's days as
- * tickets (today in the pick color), and the photos at the pinch level (1 to 15 per row). A photo opens by
+ * tickets (today in the pick color), and the photos at the pinch level (1, 3, 5, 7 or 9 per row). A photo opens by
  * growing out of its tile. Trips also have the Roteiro and the map, in a glass bar at the bottom.
  */
 @Composable
@@ -237,6 +237,12 @@ fun AlbumScreen(
 	val tileMenu = remember { TileMenu { m -> latestMenu(m) } }
 	zoom.hasPhotos = items.isNotEmpty() || mine.isNotEmpty()
 	WarmFullWidth(zoom) { key -> feedById[key] }
+	// Another day: only what it shows stays picked ("Salvar 250" with nothing ticked otherwise).
+	LaunchedEffect(day, items.size) {
+		val sel = selection ?: return@LaunchedEffect
+		val shownIds = items.mapTo(HashSet()) { it.id }
+		if (sel.any { it !in shownIds }) { selection = sel.filterTo(HashSet()) { it in shownIds }; dragBase = null }
+	}
 
 	Box(Modifier.fillMaxSize().background(p.bg)) {
 		when (tab) {
@@ -249,6 +255,7 @@ fun AlbumScreen(
 					contentPadding = PaddingValues(bottom = bottomPad),
 					selecting = selection != null,
 					onDragEnd = { dragBase = null },
+				background = p.bg,
 					onDragSelect = { a, b ->
 						val i = items.indexOfFirst { it.id == a }
 						val j = items.indexOfFirst { it.id == b }

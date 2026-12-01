@@ -210,15 +210,28 @@ fun Backdrop(kind: AlbumKind, url: String?, modifier: Modifier = Modifier, scrim
 
 /** The ~24 px placeholder from the API (a data: URI), stretched smoothly; blurred where Android can (12+). */
 @Composable
-fun Placeholder(dataUri: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
-	val bitmap = androidx.compose.runtime.remember(dataUri) {
-		runCatching {
+fun Placeholder(dataUri: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop, blur: Boolean = false) {
+	val bitmap = PlaceholderCache.image(dataUri) ?: return
+	// A blur per tile is a render effect per tile (a whole level of them in one frame during a pinch): the
+	// tiny picture stretched smoothly is soft enough there. One photo full screen gets the blur.
+	androidx.compose.foundation.Image(bitmap, null, if (blur) modifier.blur(14.dp) else modifier, contentScale = contentScale,
+		filterQuality = if (blur) androidx.compose.ui.graphics.FilterQuality.Low else androidx.compose.ui.graphics.FilterQuality.Medium)
+}
+
+/** Decoded placeholders (~1 KB each), kept while the app runs: a level change composes hundreds of tiles at once. */
+object PlaceholderCache {
+	private val cache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(2000)
+
+	fun image(dataUri: String): androidx.compose.ui.graphics.ImageBitmap? {
+		if (dataUri.isEmpty()) return null
+		cache.get(dataUri)?.let { return it }
+		val img = runCatching {
 			val bytes = android.util.Base64.decode(dataUri.substringAfter("base64,"), android.util.Base64.DEFAULT)
 			android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-		}.getOrNull()
-	} ?: return
-	val blur = Modifier.blur(14.dp)
-	androidx.compose.foundation.Image(bitmap, null, modifier.then(blur), contentScale = contentScale, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+		}.getOrNull() ?: return null
+		cache.put(dataUri, img)
+		return img
+	}
 }
 
 /**
