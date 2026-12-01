@@ -232,7 +232,14 @@ struct RoteiroView: View {
 				}
 				if let s = dayStays.night { stayRow(s, prefix: s.id == dayStays.morning?.id ? "Volta" : "Dormir") }
 			} header: {
-				if let day { Text(dayTitle(day)).font(Type.heading).foregroundStyle(p.text).textCase(nil) }
+				if let day {
+					VStack(alignment: .leading, spacing: 2) {
+						let title = roteiro?.title(of: day) ?? ""
+						Text(title.isEmpty ? dayTitle(day) : title).font(Type.heading).foregroundStyle(p.text)
+						if !title.isEmpty { Text(dayTitle(day)).font(Type.small).foregroundStyle(p.muted) }
+					}
+					.textCase(nil)
+				}
 			}
 	}
 

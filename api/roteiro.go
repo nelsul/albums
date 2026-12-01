@@ -52,10 +52,18 @@ type TripStay struct {
 	Guests   []string `json:"guests"` // user ids
 }
 
+// TripDay is a day's own title and note; days without one aren't listed.
+type TripDay struct {
+	Day   string `json:"day"`
+	Title string `json:"title"`
+	Note  string `json:"note"`
+}
+
 type Roteiro struct {
 	Places []TripPlace `json:"places"`
 	Stops  []TripStop  `json:"stops"`
 	Stays  []TripStay  `json:"stays"`
+	Days   []TripDay   `json:"days"`
 }
 
 // nearbyMeters: an album photo taken this close to a place shows up in the place's photos.
@@ -75,7 +83,7 @@ func (a *App) handleGetRoteiro(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) loadRoteiro(ctx context.Context, albumID string) (Roteiro, error) {
-	out := Roteiro{Places: []TripPlace{}, Stops: []TripStop{}, Stays: []TripStay{}}
+	out := Roteiro{Places: []TripPlace{}, Stops: []TripStop{}, Stays: []TripStay{}, Days: []TripDay{}}
 	rows, err := a.db.Query(ctx, `SELECT id, name, category, address, lat, lng, hours, note, link
 		FROM trip_places WHERE album_id = $1 ORDER BY created_at`, albumID)
 	if err != nil {
@@ -122,8 +130,22 @@ func (a *App) loadRoteiro(ctx context.Context, albumID string) (Roteiro, error) 
 		var s TripStay
 		return s, row.Scan(&s.ID, &s.Kind, &s.Name, &s.Address, &s.Lat, &s.Lng, &s.Link, &s.CheckIn, &s.CheckOut, &s.Guests)
 	})
+	if err != nil {
+		return out, err
+	}
 	if out.Stays == nil {
 		out.Stays = []TripStay{}
+	}
+	rows, err = a.db.Query(ctx, `SELECT day::text, title, note FROM trip_days WHERE album_id = $1 AND (title <> '' OR note <> '') ORDER BY day`, albumID)
+	if err != nil {
+		return out, err
+	}
+	out.Days, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (TripDay, error) {
+		var d TripDay
+		return d, row.Scan(&d.Day, &d.Title, &d.Note)
+	})
+	if out.Days == nil {
+		out.Days = []TripDay{}
 	}
 	return out, err
 }
@@ -435,6 +457,9 @@ func (a *App) handlePutDay(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Stops []stopIn `json:"stops"`
+		// The day's title and note; left out, they stay as they are.
+		Title *string `json:"title"`
+		Note  *string `json:"note"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
@@ -474,6 +499,13 @@ func (a *App) handlePutDay(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 		if _, err := tx.Exec(ctx, `DELETE FROM trip_stops WHERE album_id = $1 AND day = $2`, al.ID, day); err != nil {
 			return err
+		}
+		if in.Title != nil || in.Note != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO trip_days (album_id, day, title, note) VALUES ($1, $2, coalesce($3, ''), coalesce($4, ''))
+				ON CONFLICT (album_id, day) DO UPDATE SET title = coalesce($3, trip_days.title), note = coalesce($4, trip_days.note)`,
+				al.ID, day, trimPtr(in.Title), trimPtr(in.Note)); err != nil {
+				return err
+			}
 		}
 		for i, s := range in.Stops {
 			var place *string
@@ -734,4 +766,12 @@ func (a *App) writeStay(w http.ResponseWriter, r *http.Request, albumID, stayID 
 		}
 	}
 	writeError(w, 404, "Hospedagem não encontrada.")
+}
+
+func trimPtr(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	t := strings.TrimSpace(*s)
+	return &t
 }

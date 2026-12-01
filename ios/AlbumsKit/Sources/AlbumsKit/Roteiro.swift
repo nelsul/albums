@@ -5,10 +5,24 @@ public struct Roteiro: Codable, Sendable, Equatable {
 	public var places: [TripPlace]
 	public var stops: [TripStop]
 	public var stays: [TripStay]
+	/// Days with their own title (older servers don't send them).
+	public var days: [TripDay]
 
-	public init(places: [TripPlace] = [], stops: [TripStop] = [], stays: [TripStay] = []) {
-		self.places = places; self.stops = stops; self.stays = stays
+	public init(places: [TripPlace] = [], stops: [TripStop] = [], stays: [TripStay] = [], days: [TripDay] = []) {
+		self.places = places; self.stops = stops; self.stays = stays; self.days = days
 	}
+
+	public init(from d: Decoder) throws {
+		let c = try d.container(keyedBy: CodingKeys.self)
+		places = try c.decode([TripPlace].self, forKey: .places)
+		stops = try c.decode([TripStop].self, forKey: .stops)
+		stays = try c.decode([TripStay].self, forKey: .stays)
+		days = try c.decodeIfPresent([TripDay].self, forKey: .days) ?? []
+	}
+
+	enum CodingKeys: String, CodingKey { case places, stops, stays, days }
+
+	public func title(of day: Day) -> String { days.first { $0.day == day.iso }?.title ?? "" }
 
 	public func place(_ id: String?) -> TripPlace? { id.flatMap { id in places.first { $0.id == id } } }
 	public func stops(on day: Day) -> [TripStop] { stops.filter { $0.day == day.iso } }
@@ -23,6 +37,12 @@ public struct Roteiro: Codable, Sendable, Equatable {
 		let yesterday = day.adding(days: -1)
 		return (mine.first { sleeps($0, yesterday) } ?? mine.first { sleeps($0, day) }, mine.first { sleeps($0, day) } ?? mine.first { sleeps($0, yesterday) })
 	}
+}
+
+public struct TripDay: Codable, Sendable, Hashable {
+	public var day: String
+	public var title: String
+	public var note: String
 }
 
 public struct TripPlace: Codable, Sendable, Identifiable, Hashable {
