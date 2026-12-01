@@ -76,7 +76,15 @@ object Repo {
 
 	/** The home screen as last seen, so a launch shows it at once (refreshed behind). */
 	@Serializable
-	private data class HomeSnapshot(val me: Person? = null, val albums: List<Album> = emptyList(), val covers: Map<String, String> = emptyMap(), val waiting: List<InvitePreview> = emptyList())
+	private data class HomeSnapshot(
+		val me: Person? = null, val albums: List<Album> = emptyList(), val covers: Map<String, String> = emptyMap(), val waiting: List<InvitePreview> = emptyList(),
+		/** Whose home it is (a hash of the session): another person's is never shown. */
+		val owner: String = "",
+	)
+
+	private fun fingerprint(session: String?) = session?.let {
+		java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).take(12).joinToString("") { b -> "%02x".format(b) }
+	}.orEmpty()
 
 	private var homeFile: File? = null
 
@@ -86,7 +94,7 @@ object Repo {
 		if (TokenStore.token == null || !f.exists()) return
 		runCatching { Http.json.decodeFromString<HomeSnapshot>(f.readText()) }
 			.onFailure { Log.w("Repo", "unreadable home cache", it); f.delete() }
-			.getOrNull()?.let { h ->
+			.getOrNull()?.takeIf { it.owner == fingerprint(TokenStore.token) }?.let { h ->
 				if (albums.value == null) albums.value = h.albums
 				if (me.value == null) me.value = h.me
 				covers.update { h.covers + it }
@@ -94,10 +102,13 @@ object Repo {
 			}
 	}
 
-	private suspend fun saveHome() {
+	private suspend fun saveHome(session: String?) {
 		val f = homeFile ?: return
-		val h = HomeSnapshot(me.value, albums.value ?: return, covers.value, waiting.value)
-		withContext(Dispatchers.IO) { runCatching { f.writeText(Http.json.encodeToString(h)) } }
+		val h = HomeSnapshot(me.value, albums.value ?: return, covers.value, waiting.value, fingerprint(session))
+		withContext(Dispatchers.IO) {
+			// Not after a sign-out that happened meanwhile (it deleted the file).
+			if (same(session)) runCatching { f.writeText(Http.json.encodeToString(h)) }
+		}
 	}
 
 	/** Answers from a session that ended meanwhile (signed out, or another person signed in) are dropped. */
@@ -117,7 +128,7 @@ object Repo {
 			async { runCatching { Api.feed(a.id, limit = 1).items.firstOrNull()?.coverUrl?.takeIf { it.isNotEmpty() } }.getOrNull()?.let { a.id to it } }
 		}.awaitAll().filterNotNull().let { found -> if (found.isNotEmpty() && same(session)) covers.update { it + found } }
 		waitingJob.await()?.let { if (same(session)) waiting.value = it }
-		if (same(session)) saveHome()
+		if (same(session)) saveHome(session)
 	}
 
 	suspend fun loadAlbum(id: String): Album {
@@ -161,7 +172,19 @@ object Repo {
 	 * once complete (not page by page: each change redraws the grid). When the album is already on screen,
 	 * the new list replaces it once complete.
 	 */
+	/** Feeds being loaded: a second load of the same album waits for the first instead of asking again. */
+	private val loading = mutableMapOf<String, kotlinx.coroutines.Deferred<Unit>>()
+
 	suspend fun loadFeed(albumId: String) {
+		loading[albumId]?.takeIf { it.isActive }?.let { return it.await() }
+		val job = kotlinx.coroutines.CompletableDeferred<Unit>()
+		loading[albumId] = job
+		try { loadFeedNow(albumId); job.complete(Unit) }
+		catch (e: Throwable) { job.completeExceptionally(e); throw e }
+		finally { if (loading[albumId] === job) loading.remove(albumId) }
+	}
+
+	private suspend fun loadFeedNow(albumId: String) {
 		val session = TokenStore.token
 		val showing = feeds.value[albumId] != null
 		val all = mutableListOf<Media>()
@@ -189,7 +212,8 @@ object Repo {
 		val now = SystemClock.elapsedRealtime()
 		if (!force && items.isEmpty() && lookedAt[albumId]?.let { now - it < 30_000 } == true) return
 		val session = TokenStore.token
-		val p = feedPage(albumId)
+		// A light look: the top 100 (new photos land there), not a whole page of 500 every few seconds.
+		val p = Api.feed(albumId, limit = 100)
 		val extra = coroutineScope {
 			items.filter { id -> p.items.none { it.id == id && !it.isPending } }
 				.map { id -> async { runCatching { Api.media(id) }.getOrNull() } }.awaitAll().filterNotNull()

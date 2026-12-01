@@ -160,8 +160,10 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	}
 	// This phone's finished uploads that the album now shows ready: their rows can go.
 	fun forgetArrived() = Repo.feeds.value[albumId]?.let { f -> Uploads.forgetArrived(f.filter { !it.isPending }.mapTo(HashSet()) { it.id }) }
+	// Files that arrive while the album is open (the ones before are in the feed it loads when it opens).
+	val arrivedBefore = remember(albumId) { arrivals }
 	LaunchedEffect(albumId, arrivals) {
-		if (arrivals > 0) runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }) }
+		if (arrivals > arrivedBefore) runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }) }
 		forgetArrived()
 	}
 

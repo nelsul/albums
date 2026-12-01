@@ -123,7 +123,8 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 		Box(Modifier.fillMaxSize().background(Color.Black))
 		LaunchedEffect(albumId) {
 			runCatching { Repo.loadAlbum(albumId) }
-			if (runCatching { Repo.openFeed(albumId) }.isFailure) onBack()
+			// Only a real failure goes back (not the screen leaving while it loads).
+			try { Repo.openFeed(albumId) } catch (e: com.nelsul.albums.core.ApiError) { onBack() }
 		}
 		return
 	}

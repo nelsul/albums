@@ -101,6 +101,8 @@ fun NotificationsScreen(onBack: () -> Unit, onPhoto: (albumId: String, mediaId: 
 							Modifier.fillMaxWidth().clickable(role = Role.Button) {
 								val m = n.mediaId
 								when {
+									// Not about an album (a friend request): nowhere in the albums to go.
+									n.albumId.isEmpty() -> Unit
 									n.kind == "invite" -> onInvites()
 									n.kind == "request" -> onPeople(n.albumId)
 									m != null && n.kind != "media" -> onPhoto(n.albumId, m)
