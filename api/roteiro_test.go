@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -183,5 +184,48 @@ func TestRoteiro(t *testing.T) {
 	}
 	if code := ana.do("DELETE", rt+"/stays/"+s.ID, nil, nil); code != 204 {
 		t.Fatalf("delete stay: %d", code)
+	}
+}
+
+func TestPlaceImages(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno")
+	al := newSharedAlbum(t, ta)
+	ana, bruno := ta.as("ana"), ta.as("bruno")
+	rt := al + "/roteiro"
+	var p TripPlace
+	ana.do("POST", rt+"/places", map[string]any{"name": "Ópera de Arame", "lat": -25.38, "lng": -49.27}, &p)
+	path := rt + "/places/" + p.ID + "/images"
+
+	if code := bruno.raw("POST", path, "image/jpeg", []byte("jpeg")); code != 403 {
+		t.Fatalf("member adds image: %d", code)
+	}
+	if code := ana.raw("POST", path, "image/png", []byte("png")); code != 400 {
+		t.Fatalf("png: %d", code)
+	}
+	if code := ana.raw("POST", path, "image/jpeg", []byte("jpeg")); code != 201 {
+		t.Fatalf("add image: %d", code)
+	}
+	var got Roteiro
+	bruno.do("GET", rt, nil, &got)
+	if len(got.Places) != 1 || len(got.Places[0].Images) != 1 || got.Places[0].Images[0].URL == "" {
+		t.Fatalf("images: %+v", got.Places)
+	}
+	img := got.Places[0].Images[0]
+	key := strings.TrimSuffix(strings.TrimPrefix(img.URL, "https://bucket.test/"), "?signed")
+	if !ta.store.has(key) {
+		t.Fatalf("file not stored: %s", key)
+	}
+	if code := bruno.do("DELETE", path+"/"+img.ID, nil, nil); code != 403 {
+		t.Fatalf("member deletes image: %d", code)
+	}
+	if code := ana.do("DELETE", path+"/"+img.ID, nil, nil); code != 204 || ta.store.has(key) {
+		t.Fatalf("delete image: %d", code)
+	}
+	// Deleting the place takes its pictures with it.
+	ana.raw("POST", path, "image/webp", []byte("webp"))
+	bruno.do("GET", rt, nil, &got)
+	key = strings.TrimSuffix(strings.TrimPrefix(got.Places[0].Images[0].URL, "https://bucket.test/"), "?signed")
+	if code := ana.do("DELETE", rt+"/places/"+p.ID, nil, nil); code != 204 || ta.store.has(key) {
+		t.Fatalf("place deleted, image kept: %d", code)
 	}
 }

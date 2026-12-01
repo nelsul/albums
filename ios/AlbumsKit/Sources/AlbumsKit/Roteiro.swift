@@ -56,8 +56,32 @@ public struct TripPlace: Codable, Sendable, Identifiable, Hashable {
 	public var note: String
 	public var link: String
 	public var photos: [String]
+	/// Pictures the owner added to the place (older servers don't send them).
+	public var images: [PlaceImage]
+
+	enum CodingKeys: String, CodingKey { case id, name, category, address, lat, lng, hours, note, link, photos, images }
+
+	public init(from d: Decoder) throws {
+		let c = try d.container(keyedBy: CodingKeys.self)
+		id = try c.decode(String.self, forKey: .id)
+		name = try c.decode(String.self, forKey: .name)
+		category = try c.decode(String.self, forKey: .category)
+		address = try c.decode(String.self, forKey: .address)
+		lat = try c.decode(Double.self, forKey: .lat)
+		lng = try c.decode(Double.self, forKey: .lng)
+		hours = try c.decode(String.self, forKey: .hours)
+		note = try c.decode(String.self, forKey: .note)
+		link = try c.decode(String.self, forKey: .link)
+		photos = try c.decodeIfPresent([String].self, forKey: .photos) ?? []
+		images = try c.decodeIfPresent([PlaceImage].self, forKey: .images) ?? []
+	}
 
 	public var categoryLabel: String { ["comer": "Comer", "passeio": "Passeio"][category] ?? "Outro" }
+}
+
+public struct PlaceImage: Codable, Sendable, Hashable, Identifiable {
+	public var id: String
+	public var url: String
 }
 
 public struct TripStop: Codable, Sendable, Identifiable, Hashable {
@@ -160,6 +184,12 @@ extension API {
 	public static func roteiro(_ albumID: String) async throws -> Roteiro { try await get("/api/albums/\(albumID)/roteiro") }
 	public static func addPlace(_ albumID: String, _ p: PlaceInput) async throws -> TripPlace { try await send("POST", "/api/albums/\(albumID)/roteiro/places", p) }
 	public static func updatePlace(_ albumID: String, _ placeID: String, _ p: PlaceInput) async throws -> TripPlace { try await send("PATCH", "/api/albums/\(albumID)/roteiro/places/\(placeID)", p) }
+	public static func addPlaceImage(_ albumID: String, _ placeID: String, jpeg: Data) async throws -> TripPlace {
+		try await HTTP.json(TripPlace.self, HTTP.request(base, "POST", "/api/albums/\(albumID)/roteiro/places/\(placeID)/images", body: jpeg, contentType: "image/jpeg"))
+	}
+	public static func deletePlaceImage(_ albumID: String, _ placeID: String, imageID: String) async throws {
+		try await call("DELETE", "/api/albums/\(albumID)/roteiro/places/\(placeID)/images/\(imageID)")
+	}
 	public static func deletePlace(_ albumID: String, _ placeID: String) async throws { try await call("DELETE", "/api/albums/\(albumID)/roteiro/places/\(placeID)") }
 	public static func addPlacePhoto(_ albumID: String, _ placeID: String, mediaID: String) async throws {
 		try await HTTP.send(HTTP.request(base, "POST", "/api/albums/\(albumID)/roteiro/places/\(placeID)/photos", body: HTTP.body(["media_id": mediaID])))

@@ -296,11 +296,13 @@ func (a *App) handleDeleteAlbum(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, r, err)
 		return
 	}
+	placeImages := a.placeImageKeys(ctx, al.ID, "")
 	if _, err := a.db.Exec(ctx, `DELETE FROM albums WHERE id = $1`, al.ID); err != nil {
 		a.serverError(w, r, err)
 		return
 	}
 	a.removeObjects(ctx, items)
+	a.removeKeys(ctx, placeImages)
 	a.dropOldCover(r, al.coverKey)
 	w.WriteHeader(204)
 }

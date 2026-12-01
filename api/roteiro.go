@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"regexp"
@@ -26,6 +28,13 @@ type TripPlace struct {
 	Note     string   `json:"note"`
 	Link     string   `json:"link"`
 	Photos   []string `json:"photos"` // media ids: added by hand first, then the album's photos taken nearby
+	// Pictures the owner added to the place (not album photos), oldest first; signed URLs.
+	Images []PlaceImage `json:"images"`
+}
+
+type PlaceImage struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
 }
 
 type TripStop struct {
@@ -90,7 +99,7 @@ func (a *App) loadRoteiro(ctx context.Context, albumID string) (Roteiro, error) 
 		return out, err
 	}
 	out.Places, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (TripPlace, error) {
-		p := TripPlace{Photos: []string{}}
+		p := TripPlace{Photos: []string{}, Images: []PlaceImage{}}
 		return p, row.Scan(&p.ID, &p.Name, &p.Category, &p.Address, &p.Lat, &p.Lng, &p.Hours, &p.Note, &p.Link)
 	})
 	if err != nil {
@@ -100,6 +109,9 @@ func (a *App) loadRoteiro(ctx context.Context, albumID string) (Roteiro, error) 
 		out.Places = []TripPlace{}
 	}
 	if err := a.fillPlacePhotos(ctx, albumID, out.Places); err != nil {
+		return out, err
+	}
+	if err := a.fillPlaceImages(ctx, albumID, out.Places); err != nil {
 		return out, err
 	}
 
@@ -321,6 +333,7 @@ func (a *App) handleDeletePlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	images := a.placeImageKeys(ctx, al.ID, pid)
 	// Stops that used it keep its name as their label.
 	if _, err := a.db.Exec(ctx, `UPDATE trip_stops s SET label = p.name FROM trip_places p
 		WHERE s.place_id = p.id AND p.id = $1 AND p.album_id = $2 AND s.label = ''`, pid, al.ID); err != nil {
@@ -336,6 +349,7 @@ func (a *App) handleDeletePlace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "Lugar não encontrado.")
 		return
 	}
+	a.removeKeys(ctx, images)
 	w.WriteHeader(204)
 }
 
@@ -774,4 +788,148 @@ func trimPtr(s *string) *string {
 	}
 	t := strings.TrimSpace(*s)
 	return &t
+}
+
+// ── Pictures of a place (owner) ──
+
+const (
+	maxPlaceImageBytes = 4 << 20
+	maxPlaceImages     = 12
+)
+
+func (a *App) fillPlaceImages(ctx context.Context, albumID string, places []TripPlace) error {
+	if len(places) == 0 {
+		return nil
+	}
+	index := map[string]int{}
+	for i, p := range places {
+		index[p.ID] = i
+	}
+	rows, err := a.db.Query(ctx, `SELECT i.id, i.place_id, i.key FROM trip_place_images i JOIN trip_places p ON p.id = i.place_id
+		WHERE p.album_id = $1 ORDER BY i.created_at, i.id`, albumID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, pid, key string
+		if err := rows.Scan(&id, &pid, &key); err != nil {
+			return err
+		}
+		u, err := a.store.GetURL(ctx, key)
+		if err != nil {
+			return err
+		}
+		i := index[pid]
+		places[i].Images = append(places[i].Images, PlaceImage{ID: id, URL: u})
+	}
+	return rows.Err()
+}
+
+// POST /albums/{id}/roteiro/places/{placeId}/images, body: a JPEG or WEBP (≤ 4 MB) → the place.
+func (a *App) handleAddPlaceImage(w http.ResponseWriter, r *http.Request) {
+	al, ok := a.ownerAlbum(w, r)
+	if !ok {
+		return
+	}
+	pid, ok := pathID(w, r, "placeId")
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	ctype := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
+	ext := map[string]string{"image/jpeg": "jpg", "image/webp": "webp"}[ctype]
+	if ext == "" {
+		writeError(w, 400, "A imagem deve ser JPEG ou WEBP.")
+		return
+	}
+	var n int
+	if err := a.db.QueryRow(ctx, `SELECT count(*) FROM trip_place_images i JOIN trip_places p ON p.id = i.place_id
+		WHERE p.id = $1 AND p.album_id = $2`, pid, al.ID).Scan(&n); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	var exists bool
+	if err := a.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM trip_places WHERE id = $1 AND album_id = $2)`, pid, al.ID).Scan(&exists); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	if !exists {
+		writeError(w, 404, "Lugar não encontrado.")
+		return
+	}
+	if n >= maxPlaceImages {
+		writeError(w, 400, "Um lugar tem no máximo 12 imagens.")
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPlaceImageBytes+1))
+	if err != nil || len(data) == 0 || len(data) > maxPlaceImageBytes {
+		writeError(w, 400, "A imagem pode ter até 4 MB.")
+		return
+	}
+	var id string
+	if err := a.db.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&id); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	key := fmt.Sprintf("places/%s/%s/%s.%s", al.ID, pid, id, ext)
+	if err := a.store.PutBytes(ctx, key, data, ctype); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	if _, err := a.db.Exec(ctx, `INSERT INTO trip_place_images (id, place_id, key) VALUES ($1, $2, $3)`, id, pid, key); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	a.writePlace(w, r, al.ID, pid, 201)
+}
+
+// DELETE /albums/{id}/roteiro/places/{placeId}/images/{imageId} → 204.
+func (a *App) handleDeletePlaceImage(w http.ResponseWriter, r *http.Request) {
+	al, ok := a.ownerAlbum(w, r)
+	if !ok {
+		return
+	}
+	pid, ok := pathID(w, r, "placeId")
+	if !ok {
+		return
+	}
+	iid, ok := pathID(w, r, "imageId")
+	if !ok {
+		return
+	}
+	var key string
+	err := a.db.QueryRow(r.Context(), `DELETE FROM trip_place_images i USING trip_places p
+		WHERE i.place_id = p.id AND p.id = $1 AND p.album_id = $2 AND i.id = $3 RETURNING i.key`, pid, al.ID, iid).Scan(&key)
+	if isNoRows(err) {
+		writeError(w, 404, "Imagem não encontrada.")
+		return
+	}
+	if err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	a.removeKeys(r.Context(), []string{key})
+	w.WriteHeader(204)
+}
+
+// placeImageKeys are the bucket files of a place's pictures (or of every place of an album).
+func (a *App) placeImageKeys(ctx context.Context, albumID, placeID string) []string {
+	rows, err := a.db.Query(ctx, `SELECT i.key FROM trip_place_images i JOIN trip_places p ON p.id = i.place_id
+		WHERE p.album_id = $1 AND ($2 = '' OR p.id::text = $2)`, albumID, placeID)
+	if err != nil {
+		return nil
+	}
+	keys, _ := pgx.CollectRows(rows, pgx.RowTo[string])
+	return keys
+}
+
+// removeKeys deletes files from the bucket; a failure only leaves garbage, so it's logged.
+func (a *App) removeKeys(ctx context.Context, keys []string) {
+	if len(keys) == 0 {
+		return
+	}
+	if err := a.store.Remove(ctx, keys); err != nil {
+		a.log.Warn("remove files", "n", len(keys), "err", err)
+	}
 }

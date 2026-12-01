@@ -112,7 +112,7 @@ struct RoteiroView: View {
 			}
 			ForEach(Array(numbered.enumerated()), id: \.offset) { _, item in
 				Annotation(item.place.name, coordinate: .init(latitude: item.place.lat, longitude: item.place.lng)) {
-					pin(item.n, visited: item.stop.visitedAt != nil)
+					PlaceThumb(url: thumb(item.place), size: 44) { pin(item.n, visited: item.stop.visitedAt != nil).scaleEffect(0.8) }
 				}
 			}
 		}
@@ -201,11 +201,11 @@ struct RoteiroView: View {
 							let on = d == day
 							Button { withAnimation(.snappy) { day = d } } label: {
 								VStack(spacing: 2) {
-									Text(d == Day(Date(), in: .current) ? "HOJE" : "DIA").font(Type.text(9, .heavy)).tracking(1)
-									Text("\(i + 1)").font(Type.text(18, .heavy))
+									Text(d == Day(Date(), in: .current) ? "HOJE" : d.weekdayShort).font(Type.text(9, .heavy)).tracking(1)
+									Text(d.short).font(Type.text(15, .heavy)).monospacedDigit()
 								}
 								.foregroundStyle(on ? p.pickInk : p.text)
-								.frame(width: 52, height: 52)
+								.frame(width: 60, height: 52)
 								.background(on ? p.pick : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 							}
 							.buttonStyle(.plain)
@@ -256,7 +256,11 @@ struct RoteiroView: View {
 		let n = numbered.first { $0.stop.id == s.id }?.n
 		return Button { if let place { openPlace = place } } label: {
 			HStack(spacing: 12) {
-				if let n { pin(n, visited: s.visitedAt != nil) } else { Image(systemName: "circle.dotted").frame(width: 30) }
+				if let place {
+					PlaceThumb(url: thumb(place), size: 54) { if let n { pin(n, visited: s.visitedAt != nil).scaleEffect(0.8) } }
+				} else {
+					Image(systemName: "circle.dotted").frame(width: 54)
+				}
 				VStack(alignment: .leading, spacing: 2) {
 					Text(place?.name ?? s.label).font(Type.text(15, .bold)).foregroundStyle(p.text)
 					Text(subtitle(s, place)).font(Type.small).foregroundStyle(s.visitedAt != nil ? Ink.mint : p.muted).lineLimit(1)
@@ -296,6 +300,15 @@ struct RoteiroView: View {
 
 	private func load() async {
 		do { roteiro = try await API.roteiro(albumID); error = nil } catch { self.error = repo.handle(error) }
+		// The album's photos give places without their own pictures a thumbnail.
+		if repo.feeds[albumID] == nil { try? await repo.loadFeed(albumID) }
+	}
+
+	/// A place's picture: the first one the owner added, else the album's first photo taken there.
+	private func thumb(_ place: TripPlace) -> String? {
+		if let url = place.images.first?.url { return url }
+		let feed = repo.feeds[albumID] ?? []
+		return place.photos.lazy.compactMap { id in feed.first { $0.id == id }?.gridURL }.first
 	}
 
 	private func save(_ new: [TripStop]) {
@@ -324,5 +337,29 @@ struct RoteiroView: View {
 		Task {
 			do { try await API.setVisited(albumID, s.id, on); await load() } catch { self.error = repo.handle(error) }
 		}
+	}
+}
+
+/// A place's small picture with its stop number in the corner; a pin icon when it has no picture.
+struct PlaceThumb<Badge: View>: View {
+	let url: String?
+	let size: CGFloat
+	@ViewBuilder let badge: () -> Badge
+
+	var body: some View {
+		RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Color.white.opacity(0.1))
+			.overlay {
+				if let url, !url.isEmpty {
+					RemoteImage(url: url, pixelSize: size * 3).allowsHitTesting(false)
+				} else {
+					Image(systemName: "mappin").font(.system(size: size * 0.38, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+				}
+			}
+			.frame(width: size, height: size)
+			.clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+			.overlay(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).stroke(.white, lineWidth: 2.5))
+			.overlay(alignment: .topLeading) { badge().offset(x: -10, y: -10) }
+			.shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+			.padding(.top, 6).padding(.leading, 6)
 	}
 }
