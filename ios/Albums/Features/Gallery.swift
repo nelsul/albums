@@ -188,7 +188,8 @@ private struct MosaicCanvas: View {
 				if items.indices.contains(i) { tap(items[i]) }
 			}
 		}
-		.frame(height: CGFloat((items.count + columns - 1) / columns) * ((UIScreen.main.bounds.width - 2) / CGFloat(columns)))
+		// As tall as its rows of square cells, from the width it's given.
+		.aspectRatio(CGFloat(columns) / CGFloat(max((items.count + columns - 1) / columns, 1)), contentMode: .fit)
 		.accessibilityLabel("\(items.count) fotos e vídeos")
 		.accessibilityAddTraits(.isImage)
 	}

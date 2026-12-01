@@ -1,3 +1,4 @@
+import AlbumsKit
 import Foundation
 import Testing
 @testable import AlbumsLite
