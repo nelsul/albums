@@ -537,11 +537,11 @@ private struct Arrivals: View {
 			// Finished here, still being optimized on the server: looked at again every 30 s until the
 			// album has it ready (no arrival comes for that; the tile stayed black until reopening).
 			.task(id: sharpening.isEmpty) {
-				while !Task.isCancelled {
-					let waiting = sharpening
-					guard !waiting.isEmpty else { return }
+				while !Task.isCancelled, !sharpening.isEmpty {
 					try? await Task.sleep(for: .seconds(31))
-					guard !Task.isCancelled else { return }
+					// Read after the wait: a file that finished meanwhile is asked for now, not next time.
+					let waiting = sharpening
+					guard !Task.isCancelled, !waiting.isEmpty else { return }
 					try? await repo.refreshFeed(albumID, items: waiting)
 					if let feed = repo.feeds[albumID] { uploader.forgetArrived(Set(feed.filter { !$0.isPending }.map(\.id))) }
 				}
