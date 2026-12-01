@@ -305,6 +305,9 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 	private var asked: GalleryLevel?
 	/// Tiles set up while the grid switches level (the rest on screen still show the old one).
 	private var configured: Set<IndexPath>?
+	/// The level the grid is switching to while UIKit places its tiles: until the switch returns, the
+	/// collection view's layout is still the old one.
+	private var placing: GalleryLevel?
 	/// The header's height changed during a level change: the layout catches up when it lands.
 	private var needsRelayout = false
 
@@ -357,7 +360,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		}
 		let cell = cv.dequeueReusableCell(withReuseIdentifier: "p", for: path) as! PhotoCell
 		configured?.insert(path)
-		let columns = Self.columns(of: cv.collectionViewLayout)
+		let columns = placing?.rawValue ?? Self.columns(of: cv.collectionViewLayout)
 		let m = items[path.item]
 		// One per row: the same photo's tile from 3 per row (decoded in memory after a pinch) stands in
 		// for a square photo until the full-width version is ready; sharper than the placeholder.
@@ -368,14 +371,14 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 	}
 
 	func collectionView(_ cv: UICollectionView, prefetchItemsAt paths: [IndexPath]) {
-		let cols = level.rawValue
+		let cols = placing?.rawValue ?? level.rawValue
 		let reqs = paths.filter { $0.section == 1 && $0.item < items.count }
 			.compactMap { PhotoCell.request(items[$0.item], columns: cols, size: PhotoCell.pixels(columns: cols, in: cv)) }
 		(cols <= 5 ? nearPrefetcher : farPrefetcher).startPrefetching(with: reqs)
 	}
 
 	func collectionView(_ cv: UICollectionView, cancelPrefetchingForItemsAt paths: [IndexPath]) {
-		let cols = level.rawValue
+		let cols = placing?.rawValue ?? level.rawValue
 		let reqs = paths.filter { $0.section == 1 && $0.item < items.count }
 			.compactMap { PhotoCell.request(items[$0.item], columns: cols, size: PhotoCell.pixels(columns: cols, in: cv)) }
 		(cols <= 5 ? nearPrefetcher : farPrefetcher).stopPrefetching(with: reqs)
@@ -631,12 +634,14 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 			layout.landing = { GridLayout.landing($0, anchor: anchor, at: at, height: height, clear: clear) }
 		}
 		configured = []
+		placing = to
 		cv.setCollectionViewLayout(layout, animated: false)
 		if let y = layout.landing?(layout), abs(cv.contentOffset.y - y) > 0.5 { cv.contentOffset = CGPoint(x: 0, y: y) }
 		layout.landing = nil
 		cv.layoutIfNeeded()
 		let fresh = configured ?? []
 		configured = nil
+		placing = nil
 		var pivot = point
 		if let anchor, let old, let attrs = cv.layoutAttributesForItem(at: anchor) {
 			let new = cv.convert(attrs.center, to: host)
@@ -704,12 +709,14 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 			let layout = GridLayout(columns: s.from.rawValue)
 			layout.landing = GridLayout.kept(s.oldOffset.y, height: cv.bounds.height)
 			configured = []
+			placing = s.from
 			cv.setCollectionViewLayout(layout, animated: false)
 			if let y = layout.landing?(layout), abs(cv.contentOffset.y - y) > 0.5 { cv.contentOffset = CGPoint(x: 0, y: y) }
 			layout.landing = nil
 			cv.layoutIfNeeded()
 			let fresh = configured ?? []
 			configured = nil
+			placing = nil
 			cv.reconfigureItems(at: cv.indexPathsForVisibleItems.filter { $0.section == 1 && !fresh.contains($0) })
 		}
 		s.snapshot.removeFromSuperview()
