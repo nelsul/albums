@@ -157,7 +157,7 @@ struct AlbumView: View {
 			Text(shown.count == 1 ? "1 item" : "\(shown.count) itens").font(Type.text(14)).foregroundStyle(p.muted)
 			Menu {
 				Picker("Tamanho", selection: $level) {
-					ForEach(GalleryLevel.allCases, id: \.self) { Text($0 == .mosaic ? "Tudo" : "\($0.rawValue) por linha").tag($0) }
+					ForEach(GalleryLevel.allCases, id: \.self) { Text($0 == .one ? "1 por linha" : "\($0.rawValue) por linha").tag($0) }
 				}
 			} label: {
 				Image(systemName: "square.grid.3x3").font(.system(size: 15, weight: .semibold)).foregroundStyle(p.text).frame(width: 44, height: 44)
