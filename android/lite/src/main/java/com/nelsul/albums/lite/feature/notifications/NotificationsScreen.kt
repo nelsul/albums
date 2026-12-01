@@ -44,8 +44,8 @@ import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.Notification
 import com.nelsul.albums.core.NotificationCheck
-import com.nelsul.albums.lite.Repo
-import com.nelsul.albums.lite.formatAgo
+import com.nelsul.albums.core.Repo
+import com.nelsul.albums.core.formatAgo
 import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Avatar
 import com.nelsul.albums.lite.ui.GlassIconButton

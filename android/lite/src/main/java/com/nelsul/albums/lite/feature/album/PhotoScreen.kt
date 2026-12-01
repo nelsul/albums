@@ -54,8 +54,8 @@ import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.Media
 import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.Trips
-import com.nelsul.albums.lite.Repo
-import com.nelsul.albums.lite.formatMoment
+import com.nelsul.albums.core.Repo
+import com.nelsul.albums.core.formatMoment
 import com.nelsul.albums.lite.feature.people.PersonRef
 import com.nelsul.albums.lite.feature.people.PersonSheet
 import com.nelsul.albums.lite.ui.AppColors
@@ -219,7 +219,7 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 					// Anyone can save the original (full quality, as sent) to their gallery.
 					if (current.canSave) Box(
 						Modifier.padding(end = 8.dp).size(44.dp).clip(CircleShape).background(p.surface).clickable(role = Role.Button, onClickLabel = "Salvar na galeria") {
-							android.widget.Toast.makeText(ctx, com.nelsul.albums.lite.Saver.message(com.nelsul.albums.lite.Saver.save(ctx, listOf(current)), 1), android.widget.Toast.LENGTH_SHORT).show()
+							android.widget.Toast.makeText(ctx, com.nelsul.albums.core.Saver.message(com.nelsul.albums.core.Saver.save(ctx, listOf(current)), 1), android.widget.Toast.LENGTH_SHORT).show()
 						},
 						contentAlignment = Alignment.Center,
 					) { Icon(Icons.download, "Salvar na galeria", Modifier.size(20.dp), tint = p.text) }

@@ -9,7 +9,7 @@ Albums are shared photo and video albums for events: trips, weddings, birthdays,
 | Folder | What | Stack |
 |---|---|---|
 | `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17, S3-compatible storage (Cloudflare R2 in production) |
-| `android/` | `:core` (API, login, uploads) and `:lite`, Albums Lite for Android 11+. See [android/README.md](android/README.md) | Kotlin, Jetpack Compose, OkHttp, kotlinx.serialization, Coil 3, WorkManager |
+| `android/` | `:core` (API, login, uploads, `Repo`), `:lite` (Albums Lite, Android 11+) and `:full` (Albums, Android 16+). See [android/README.md](android/README.md) | Kotlin, Jetpack Compose, OkHttp, kotlinx.serialization, Coil 3, WorkManager; the full app adds Media3 and MapLibre |
 | `ios/` | Albums Lite for iOS 16+, 1:1 with Android Lite, and the full Albums for iOS 26+ (`ios/Albums/`, being built). `AlbumsKit` (Swift package: API, login, Keychain), `Shared/` (app layer for both) and the SwiftUI apps. See [ios/README.md](ios/README.md) | Swift 6, SwiftUI, Nuke, XcodeGen |
 | `.github/workflows/` | `ci.yml` (`check` for the API, `android` for the apps) | GitHub Actions |
 | `docs/research/` | Why the stack is what it is | |

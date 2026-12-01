@@ -1,0 +1,283 @@
+package com.nelsul.albums.full.feature.album
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nelsul.albums.core.Album
+import com.nelsul.albums.core.Media
+import com.nelsul.albums.core.Trips
+import com.nelsul.albums.core.short
+import com.nelsul.albums.core.upload.LocalThumbs
+import com.nelsul.albums.core.upload.UploadJob
+import com.nelsul.albums.core.weekdayShort
+import com.nelsul.albums.full.ui.AlbumPalette
+import com.nelsul.albums.full.ui.Cover
+import com.nelsul.albums.full.ui.Icons
+import com.nelsul.albums.full.ui.MediaImage
+import com.nelsul.albums.full.ui.Placeholder
+import com.nelsul.albums.full.ui.Sticker
+import com.nelsul.albums.full.ui.StickerColor
+import com.nelsul.albums.full.ui.Stickers
+import com.nelsul.albums.full.ui.Type
+import com.nelsul.albums.full.ui.sharedMedia
+import com.nelsul.albums.full.ui.sharedCover
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+/** The cover moves at half speed while the grid scrolls (parallax); confetti for birthdays, a glow for nights out. */
+@Composable
+internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState, onPeople: () -> Unit) {
+	val start = Trips.parse(a.startsOn)
+	val end = Trips.parse(a.endsOn)
+	Box(Modifier.fillMaxWidth().height(400.dp).clipToBounds()) {
+		Box(Modifier.fillMaxSize().sharedCover(a.id).graphicsLayer {
+			// Only while the hero is the first item: half the scroll, so the photo drifts behind the title.
+			val off = if (grid.firstVisibleItemIndex == 0) grid.firstVisibleItemScrollOffset.toFloat() else 0f
+			translationY = off * 0.5f
+		}) {
+			Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 1200)
+			if (p.confetti) Confetti(Modifier.fillMaxSize())
+		}
+		Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.62f to Color.Transparent, 1f to p.bg)))
+		Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+			Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+				Trips.range(start, end).takeIf { it.isNotEmpty() }?.let { Sticker(it, StickerColor(p.pick, p.pickEdge, p.pickInk), rotation = -3f) }
+				Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Ver pessoas", onClick = onPeople), contentAlignment = Alignment.Center) {
+					Sticker("${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"} ›", Stickers.peach, rotation = 2f)
+				}
+			}
+			val glow = p.glow
+			Text(a.title, style = p.display(if (a.title.length > 26) 36 else 46).let { s -> if (glow != null) s.copy(shadow = Shadow(glow, Offset.Zero, 36f)) else s }, color = p.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+			if (a.place.isNotEmpty()) Text(a.place, style = Type.label.copy(fontWeight = FontWeight.Medium), color = p.soft)
+		}
+	}
+}
+
+/** Falling confetti over a birthday's cover: a fixed pattern drawn once, not animated (cheap). */
+@Composable
+private fun Confetti(modifier: Modifier) {
+	val colors = listOf(Color(0xFFFFD36E), Color(0xFFFF5FA2), Color(0xFF7EE0B0), Color(0xFF9CCBFF), Color(0xFFFFB08A))
+	Canvas(modifier) {
+		for (i in 0 until 70) {
+			val x = ((i * 73) % 1000) / 1000f * size.width
+			val y = ((i * 151) % 1000) / 1000f * size.height * 0.8f
+			val w = if (i % 3 == 0) 10.dp.toPx() else 6.dp.toPx()
+			rotate((i * 37 % 360).toFloat(), Offset(x, y)) {
+				drawRoundRect(colors[i % colors.size].copy(alpha = 0.9f), Offset(x - w / 2, y - 3.dp.toPx()), Size(w, 6.dp.toPx()), CornerRadius(1.5f.dp.toPx()))
+			}
+		}
+	}
+}
+
+/** The days of the trip as boarding passes: "TUDO" with the count, then QUA 11/11, HOJE 12/11… */
+@Composable
+internal fun DayTickets(days: List<LocalDate>, selected: LocalDate?, total: Int, grouped: Map<LocalDate, List<Media>>, p: AlbumPalette, onPick: (LocalDate?) -> Unit) {
+	val state = rememberLazyListState()
+	val today = LocalDate.now()
+	LaunchedEffect(selected) { state.animateScrollToItem(((selected?.let { days.indexOf(it) + 1 } ?: 0) - 1).coerceAtLeast(0)) }
+	LazyRow(Modifier.fillMaxWidth().padding(top = 18.dp), state, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 4.dp)) {
+		item { Ticket("TUDO", "$total", selected == null, p) { onPick(null) } }
+		items(days) { d -> Ticket(if (d == today) "HOJE" else d.weekdayShort, d.short, selected == d, p, faded = grouped[d].isNullOrEmpty()) { onPick(d) } }
+	}
+}
+
+@Composable
+private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded: Boolean = false, onClick: () -> Unit) {
+	val fill = if (on) p.pick else p.surface
+	val edge = if (on) p.pickEdge else p.ticketEdge
+	val ink = if (on) p.pickInk else p.text
+	val shape = RoundedCornerShape(16.dp)
+	Box(Modifier.width(76.dp).height(66.dp).graphicsLayer { alpha = if (faded && !on) 0.6f else 1f }) {
+		Box(Modifier.fillMaxWidth().height(62.dp).offset(y = 4.dp).clip(shape).background(edge))
+		Box(
+			Modifier.fillMaxWidth().height(62.dp).clip(shape).background(fill)
+				.drawBehind {
+					drawCircle(p.bg, 5.dp.toPx(), Offset(0f, size.height / 2))
+					drawCircle(p.bg, 5.dp.toPx(), Offset(size.width, size.height / 2))
+				}
+				.clickable(role = Role.Tab, onClick = onClick),
+			contentAlignment = Alignment.Center,
+		) {
+			Column(horizontalAlignment = Alignment.CenterHorizontally) {
+				Text(top, style = Type.small.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp), color = ink.copy(alpha = 0.75f))
+				Text(big, style = Type.title.copy(fontSize = 21.sp, lineHeight = 24.sp), color = ink)
+			}
+		}
+	}
+}
+
+/** "Todas as fotos" or the day, the count, and the zoom levels (the same as pinching). */
+@Composable
+internal fun SectionHeader(day: LocalDate?, n: Int, loaded: Boolean, selection: Set<String>?, p: AlbumPalette, level: GalleryLevel, onLevel: (GalleryLevel) -> Unit) {
+	var open by remember { mutableStateOf(false) }
+	Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+		Text(
+			when {
+				selection != null -> if (selection.isEmpty()) "Escolha o que salvar" else "${selection.size} ${if (selection.size == 1) "escolhido" else "escolhidos"}"
+				day != null -> day.weekdayShort.lowercase().replaceFirstChar { it.uppercase() } + ", " + day.short
+				else -> "Todas as fotos"
+			},
+			style = Type.heading.copy(fontSize = 24.sp), color = p.text, modifier = Modifier.weight(1f),
+		)
+		if (loaded) Text("$n ${if (n == 1) "item" else "itens"}", style = Type.body, color = p.muted)
+		Box {
+			Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Tamanho das fotos") { open = true }, contentAlignment = Alignment.Center) {
+				Icon(Icons.grid, "Tamanho das fotos", Modifier.size(22.dp), tint = p.text)
+			}
+			DropdownMenu(open, { open = false }, containerColor = p.surface, shape = RoundedCornerShape(18.dp)) {
+				GalleryLevel.entries.forEach { l ->
+					DropdownMenuItem({ Text(if (l.columns == 1) "1 por linha" else "${l.columns} por linha", style = Type.body.copy(fontWeight = if (l == level) FontWeight.Bold else FontWeight.Normal), color = p.text) },
+						{ open = false; onLevel(l) }, trailingIcon = { if (l == level) Icon(Icons.check, null, Modifier.size(18.dp), tint = p.text) })
+				}
+			}
+		}
+	}
+}
+
+/**
+ * A photo at the gallery's level. One per row: the whole photo, uncropped, with its likes and comments under it.
+ * Three per row or fewer: likes and comments on the tile. Each tile decodes at its own size in pixels, so every
+ * level stays sharp without decoding more than shows.
+ */
+@Composable
+internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: Boolean = false, picked: Boolean? = null, onClick: () -> Unit) {
+	val one = columns == 1
+	Column {
+		Box(
+			Modifier.fillMaxWidth().aspectRatio(if (one) (m.aspect ?: 1f).coerceIn(0.5f, 2.2f) else 1f).background(p.tile)
+				.then(if (chosen || picked == true) Modifier.border(3.dp, p.pick) else Modifier)
+				.graphicsLayer { alpha = if (picked != null && !m.canSave) 0.4f else 1f }
+				.clickable(role = if (picked != null) Role.Checkbox else Role.Image, onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir", onClick = onClick),
+		) {
+			Box(Modifier.fillMaxSize().sharedMedia(m.id, enabled = picked == null)) {
+				if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize())
+				val url = if (one) m.fullUrl else m.gridUrl.ifEmpty { m.fullUrl }
+				// Above 480 px (one or few per row on a big screen) the display version is sharper than the thumbnail.
+				val best = if (!one && tilePx > 480) m.fullUrl.ifEmpty { url } else url
+				if (best.isNotEmpty()) MediaImage(best, Modifier.fillMaxSize(), sizePx = tilePx, contentScale = ContentScale.Crop)
+			}
+			if (m.isVideo && columns <= 7) Row(
+				Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x8C000000)).padding(horizontal = 5.dp, vertical = 2.dp),
+				verticalAlignment = Alignment.CenterVertically,
+			) {
+				Icon(Icons.play, "Vídeo", Modifier.size(10.dp), tint = Color.White)
+				if (columns <= 5) m.durationS?.let { Text(duration(it), style = Type.small.copy(fontSize = 11.sp), color = Color.White, modifier = Modifier.padding(start = 3.dp)) }
+			}
+			if (columns == 3 && (m.likeCount > 0 || m.commentCount > 0)) Counts(m, Modifier.align(Alignment.BottomStart).padding(5.dp))
+			if (picked != null && m.canSave && columns <= 7) Box(
+				Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape)
+					.background(if (picked) p.pick else Color(0x59000000)).border(2.dp, Color.White, CircleShape),
+				contentAlignment = Alignment.Center,
+			) { if (picked) Icon(Icons.check, null, Modifier.size(15.dp), tint = p.pickInk) }
+		}
+		if (one) Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+			Text(m.uploader.name.ifEmpty { "Alguém" }, style = Type.label, color = p.text, modifier = Modifier.weight(1f))
+			Icon(if (m.liked) Icons.heartFilled else Icons.heart, "Curtidas", Modifier.size(16.dp), tint = if (m.liked) Color(0xFFFF5C7A) else p.muted)
+			Text("${m.likeCount}", style = Type.small, color = p.muted, modifier = Modifier.padding(start = 4.dp, end = 12.dp))
+			Icon(Icons.comment, "Comentários", Modifier.size(16.dp), tint = p.muted)
+			Text("${m.commentCount}", style = Type.small, color = p.muted, modifier = Modifier.padding(start = 4.dp))
+		}
+	}
+}
+
+@Composable
+private fun Counts(m: Media, modifier: Modifier) {
+	Row(modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x8C000000)).padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+		if (m.likeCount > 0) {
+			Icon(if (m.liked) Icons.heartFilled else Icons.heart, "Curtidas", Modifier.size(12.dp), tint = if (m.liked) Color(0xFFFF5C7A) else Color.White)
+			Text("${m.likeCount}", style = Type.small.copy(fontSize = 11.sp), color = Color.White, modifier = Modifier.padding(start = 3.dp))
+		}
+		if (m.commentCount > 0) {
+			Icon(Icons.comment, "Comentários", Modifier.padding(start = if (m.likeCount > 0) 6.dp else 0.dp).size(12.dp), tint = Color.White)
+			Text("${m.commentCount}", style = Type.small.copy(fontSize = 11.sp), color = Color.White, modifier = Modifier.padding(start = 3.dp))
+		}
+	}
+}
+
+/** A file still on this phone, on its way: the local picture, dimmed, with the progress around it. */
+@Composable
+internal fun LocalTile(job: UploadJob, sent: Long?, p: AlbumPalette, onClick: () -> Unit) {
+	val failed = job.state == UploadJob.State.Failed
+	val progress = when (job.state) {
+		UploadJob.State.Done, UploadJob.State.Finishing -> 1f
+		else -> ((sent ?: (job.etags.size * job.partSize)).toFloat() / job.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+	}
+	Box(Modifier.aspectRatio(1f).background(p.tile).clickable(role = Role.Button, onClickLabel = "Ver envio", onClick = onClick)) {
+		val ctx = LocalContext.current
+		val thumb by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, job.sourceUri) {
+			value = withContext(Dispatchers.IO) { LocalThumbs.load(ctx, android.net.Uri.parse(job.sourceUri), job.isVideo, 240) }?.asImageBitmap()
+		}
+		thumb?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+		// A video this phone can't decode a frame of (some HDR HEVC): a stand-in until the server's poster.
+		if (thumb == null && job.isVideo) {
+			Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF26445C), Color(0xFF14202C)))))
+			Icon(Icons.play, "Vídeo", Modifier.align(Alignment.TopEnd).padding(8.dp).size(14.dp), tint = Color.White)
+		}
+		Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+		if (failed) Icon(Icons.retry, "Falhou", Modifier.align(Alignment.Center).size(26.dp), tint = Color(0xFFFFB38A))
+		else CircularProgressIndicator(
+			progress = { progress }, modifier = Modifier.align(Alignment.Center).size(30.dp),
+			color = Color.White, trackColor = Color(0x40FFFFFF), strokeWidth = 3.dp,
+		)
+	}
+}
+
+private fun duration(seconds: Double): String {
+	val s = seconds.toInt()
+	return "%d:%02d".format(s / 60, s % 60)
+}
+

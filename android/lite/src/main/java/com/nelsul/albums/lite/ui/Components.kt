@@ -43,7 +43,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.nelsul.albums.core.AlbumKind
 import com.nelsul.albums.core.stableHash
-import com.nelsul.albums.lite.mediaKey
+import com.nelsul.albums.core.mediaKey
 
 /** A glass panel. Lite has no live blur (Android 11): a translucent tint over whatever is behind. */
 @Composable

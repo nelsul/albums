@@ -11,6 +11,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.nelsul.albums.core.Http
 import com.nelsul.albums.core.TokenStore
+import com.nelsul.albums.core.mediaKey
 import com.nelsul.albums.core.upload.Uploads
 
 class LiteApp : Application(), SingletonImageLoader.Factory {
@@ -35,5 +36,3 @@ class LiteApp : Application(), SingletonImageLoader.Factory {
 		.build()
 }
 
-/** A presigned URL without its signature: the same file all day and every day after. */
-fun mediaKey(url: String) = url.substringBefore('?')

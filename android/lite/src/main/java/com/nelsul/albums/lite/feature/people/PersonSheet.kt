@@ -36,7 +36,7 @@ import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.People
 import com.nelsul.albums.core.Relation
 import com.nelsul.albums.core.UserWithRelation
-import com.nelsul.albums.lite.Repo
+import com.nelsul.albums.core.Repo
 import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Avatar
 import com.nelsul.albums.lite.ui.GhostButton

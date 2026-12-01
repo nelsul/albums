@@ -71,12 +71,15 @@ object NotificationCheck {
 		if (fresh.isEmpty()) return
 		markShown(context, fresh.first().createdAt)
 		if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-		val open = launcher?.let {
-			PendingIntent.getActivity(context, 0, android.content.Intent(context, it).putExtra("open", "notifications")
-				.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-		}
 		val nm = NotificationManagerCompat.from(context)
 		fresh.take(5).forEach { n ->
+			// Lite opens the list; the full app opens the photo (or the album) the notification is about.
+			val open = launcher?.let {
+				val i = android.content.Intent(context, it).putExtra("open", "notifications").putExtra("album", n.albumId)
+					.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+				n.mediaId?.let { m -> i.putExtra("media", m) }
+				PendingIntent.getActivity(context, n.id.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+			}
 			nm.notify(n.id.hashCode(), NotificationCompat.Builder(context, CHANNEL)
 				.setSmallIcon(R.drawable.ic_notification)
 				.setContentTitle(n.albumTitle)

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three photo cards fanned out, the front one a sunset over the sea: an album of an event. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:aapt="http://schemas.android.com/aapt"
+	android:width="108dp"
+	android:height="108dp"
+	android:viewportWidth="108"
+	android:viewportHeight="108">
+	<group android:rotation="-16" android:pivotX="54" android:pivotY="76">
+		<path android:fillColor="#59FFFFFF" android:pathData="M41,32h26a5,5 0 0 1 5,5v34a5,5 0 0 1 -5,5h-26a5,5 0 0 1 -5,-5v-34a5,5 0 0 1 5,-5z" />
+	</group>
+	<group android:rotation="14" android:pivotX="54" android:pivotY="76">
+		<path android:fillColor="#8CFFFFFF" android:pathData="M41,32h26a5,5 0 0 1 5,5v34a5,5 0 0 1 -5,5h-26a5,5 0 0 1 -5,-5v-34a5,5 0 0 1 5,-5z" />
+	</group>
+	<group android:rotation="-2" android:pivotX="54" android:pivotY="76">
+		<path android:fillColor="#FFFAF7F2" android:pathData="M41,30h26a5,5 0 0 1 5,5v36a5,5 0 0 1 -5,5h-26a5,5 0 0 1 -5,-5v-36a5,5 0 0 1 5,-5z" />
+		<path android:pathData="M40,34h28v26h-28z">
+			<aapt:attr name="android:fillColor">
+				<gradient android:type="linear" android:startX="54" android:startY="34" android:endX="54" android:endY="52">
+					<item android:offset="0" android:color="#FF3B3F8F" />
+					<item android:offset="0.6" android:color="#FFE0684A" />
+					<item android:offset="1" android:color="#FFFFC27A" />
+				</gradient>
+			</aapt:attr>
+		</path>
+		<path android:fillColor="#FFFFE3A3" android:pathData="M54,52m-6,0a6,6 0 1 1 12,0z" />
+		<path android:fillColor="#FF1E3A5C" android:pathData="M40,52h28v8h-28z" />
+		<path android:fillColor="#66FFE3A3" android:pathData="M50,54h8v1.4h-8zM51.5,57h5v1.2h-5z" />
+	</group>
+</vector>

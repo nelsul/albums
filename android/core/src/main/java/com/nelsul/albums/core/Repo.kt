@@ -1,15 +1,6 @@
-package com.nelsul.albums.lite
+package com.nelsul.albums.core
 
-import com.nelsul.albums.core.Album
 import com.nelsul.albums.core.Feeds.mergeTop
-import com.nelsul.albums.core.FriendRequests
-import com.nelsul.albums.core.People
-import com.nelsul.albums.core.PublicUser
-import com.nelsul.albums.core.Relation
-import com.nelsul.albums.core.Api
-import com.nelsul.albums.core.Media
-import com.nelsul.albums.core.Person
-import com.nelsul.albums.core.Trips
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -30,14 +21,14 @@ object Repo {
 	/** Unread notifications, for the bell. */
 	val unread = MutableStateFlow(0)
 	/** Albums I'm invited to, and albums I asked to join: only their cover, name and owner. */
-	val waiting = MutableStateFlow<List<com.nelsul.albums.core.InvitePreview>>(emptyList())
+	val waiting = MutableStateFlow<List<InvitePreview>>(emptyList())
 
 	suspend fun loadWaiting() { waiting.value = Api.waiting() }
 	/** Each album's photos and videos, newest moment first. */
 	val feeds = MutableStateFlow<Map<String, List<Media>>>(emptyMap())
 
 	/** Me at the account service. A new account has only its email until it picks a name and an @. */
-	val account = MutableStateFlow<com.nelsul.albums.core.AccountMe?>(null)
+	val account = MutableStateFlow<AccountMe?>(null)
 
 	/** Who I am at the account service; answers whether the profile still needs setting up. */
 	suspend fun loadAccount(): Boolean {
@@ -180,3 +171,6 @@ fun today(): LocalDate = LocalDate.now()
 
 /** The cover to show: the one the owner chose, else the newest photo. */
 fun coverOf(a: Album, covers: Map<String, String>): String? = a.coverUrl.ifEmpty { covers[a.id] }
+
+/** A presigned URL without its signature: the same file all day and every day after. */
+fun mediaKey(url: String) = url.substringBefore('?')

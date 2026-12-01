@@ -64,4 +64,4 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
       - name: Unit tests and the Lite debug build
-        run: ./gradlew :core:testDebugUnitTest :lite:assembleDebug --no-configuration-cache
+        run: ./gradlew :core:testDebugUnitTest :lite:assembleDebug :full:assembleDebug --no-configuration-cache

@@ -1,4 +1,4 @@
-package com.nelsul.albums.lite
+package com.nelsul.albums.core
 
 import android.app.DownloadManager
 import android.content.Context
