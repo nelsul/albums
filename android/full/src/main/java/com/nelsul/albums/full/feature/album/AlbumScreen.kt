@@ -8,6 +8,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,13 +85,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import kotlin.math.max
+import kotlin.math.min
 
 /** What a trip album shows: its photos, its Roteiro, or its photos on the map. */
 enum class AlbumTab(val label: String) { Photos("Fotos"), Roteiro("Roteiro"), Map("Mapa") }
 
 /**
  * An album in its kind's look: the cover with parallax, its dates and people as stickers, a trip's days as
- * tickets (today in the pick color), and the photos at the pinch level (1 to 15 per row). A photo opens by
+ * tickets (today in the pick color), and the photos at the pinch level (1, 3, 5, 7 or 9 per row). A photo opens by
  * growing out of its tile. Trips also have the Roteiro and the map, in a glass bar at the bottom.
  */
 @Composable
@@ -108,20 +112,30 @@ fun AlbumScreen(
 	val covers by Repo.covers.collectAsState()
 	val jobs by Uploads.jobs.collectAsState()
 	val arrivals by Uploads.arrivals.collectAsState()
-	val sentBytes by Uploads.sent.collectAsState()
 	val album = albums?.firstOrNull { it.id == albumId }
 	val feed = feeds[albumId]
 	var error by remember { mutableStateOf<String?>(null) }
 	val ctx = LocalContext.current
 	val scope = rememberCoroutineScope()
 	var choosingCover by remember { mutableStateOf(false) }
+	var mapFocus by rememberSaveable { mutableStateOf<String?>(null) }
+	var refreshing by remember { mutableStateOf(false) }
 	var menu by remember { mutableStateOf(false) }
 	var selection by remember { mutableStateOf<Set<String>?>(null) }
+	/** Where a sideways drag began, and what was picked before it (it adds to that, or takes from it). */
+	var dragBase by remember { mutableStateOf<Pair<Set<String>, Boolean>?>(null) }
 	var tab by rememberSaveable { mutableStateOf(AlbumTab.Photos) }
-	val level = remember { mutableStateOf(GalleryLevel.saved(ctx)) }
-	val pinch = remember { Pinch() }
-	val grid = rememberLazyGridState()
-	BackHandler(enabled = selection != null || choosingCover) { selection = null; choosingCover = false }
+	var levelShown by remember { mutableStateOf(GalleryLevel.saved(ctx)) }
+	val zoom = rememberZoomState { levelShown = it }
+	var deleting by remember { mutableStateOf<com.nelsul.albums.core.Media?>(null) }
+	var confirmSave by remember { mutableStateOf<List<com.nelsul.albums.core.Media>?>(null) }
+	val me by Repo.me.collectAsState()
+	BackHandler(enabled = selection != null || choosingCover || tab == AlbumTab.Map) {
+		when {
+			selection != null || choosingCover -> { selection = null; choosingCover = false }
+			else -> tab = AlbumTab.Photos
+		}
+	}
 
 	fun changeCover(call: suspend () -> Album) {
 		error = null
@@ -133,10 +147,15 @@ fun AlbumScreen(
 		try { Repo.loadAlbum(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
 	}
 	LaunchedEffect(albumId) {
-		try { Repo.loadFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (feed == null) error = e.message }
+		try { Repo.openFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (feed == null) error = e.message }
 	}
+	// This phone's finished uploads that the album now shows ready: their rows can go.
+	fun forgetArrived() = Repo.feeds.value[albumId]?.let { f -> Uploads.forgetArrived(f.filter { !it.isPending }.mapTo(HashSet()) { it.id }) }
+	// Files that arrive while the album is open (the ones before are in the feed it loads when it opens).
+	val arrivedBefore = remember(albumId) { arrivals }
 	LaunchedEffect(albumId, arrivals) {
-		if (arrivals > 0) runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }) }
+		if (arrivals > arrivedBefore) runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }) }
+		forgetArrived()
 	}
 
 	val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(100)) { uris ->
@@ -151,7 +170,8 @@ fun AlbumScreen(
 		pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
 	}
 	val addPhotos = {
-		askThenPick.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.ACCESS_MEDIA_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
+		// Notifications are asked on the home screen, with what they're for; not here, without a word.
+		askThenPick.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.ACCESS_MEDIA_LOCATION))
 	}
 	// "Enviar fotos" (a shortcut, or the widget) opens the picker right away.
 	LaunchedEffect(pickNow) { if (pickNow) addPhotos() }
@@ -169,80 +189,124 @@ fun AlbumScreen(
 	val days = Trips.days(start, end)
 	val isTrip = album.albumKind == AlbumKind.Trip && days.isNotEmpty()
 	var day by rememberSaveable(albumId) { mutableStateOf(start?.let { s -> Trips.today(s, end)?.let { n -> s.plusDays(n - 1L) } }) }
+	/** The day was picked for the person (today), not by them: an empty today gives way to every day. */
+	var dayAuto by rememberSaveable(albumId) { mutableStateOf(true) }
 	val all = feed.orEmpty()
 	val grouped = remember(all, start, end) { byDay(all, start, end) }
+	LaunchedEffect(feed != null, grouped) {
+		if (dayAuto && feed != null && day != null && grouped[day].isNullOrEmpty()) day = null
+	}
 	val shown = if (day == null) all else grouped[day].orEmpty()
 	val feedById = remember(all) { all.associateBy { it.id } }
 	// This phone's own files on their way show from the local picture until the album has them sharp.
 	val mine = jobs.filter { j -> j.albumId == albumId && (j.state != UploadJob.State.Done || feedById[j.mediaId]?.isPending != false) }
-		.filter { day == null || localDay(it.takenAt) == day }
+		// Without a capture date: the day it was picked (it was left out of every day).
+		.filter { day == null || localDay(it.takenAt ?: java.time.Instant.ofEpochMilli(it.createdAt).takeIf { _ -> it.createdAt > 0 }?.toString()) == day }
 	val localIds = mine.mapNotNull { it.mediaId }.toSet()
 	val items = shown.filter { it.id !in localIds }
 	val sending = jobs.count { it.albumId == albumId && it.active }
 	val failed = jobs.count { it.albumId == albumId && it.state == UploadJob.State.Failed }
 	val waiting = all.take(100).any { it.isPending && it.processing != "failed" } || sending > 0 || localIds.isNotEmpty()
-	LaunchedEffect(albumId, waiting) {
+	// Photos still on their way or being optimized sharpen by themselves: this phone's every few seconds,
+	// other people's a little less often.
+	val own = localIds.isNotEmpty() || sending > 0
+	LaunchedEffect(albumId, waiting, own) {
 		while (waiting) {
-			kotlinx.coroutines.delay(4000)
-			runCatching { Repo.refreshFeed(albumId, localIds) }
+			kotlinx.coroutines.delay(if (own) 4000 else 15000)
+			runCatching { Repo.refreshFeed(albumId, localIds, force = true) }
+			forgetArrived()
 		}
 	}
 
-	val columns = level.value.columns
-	val gap = if (columns >= 5) 1.dp else 2.dp
 	val screenPx = LocalWindowInfo.current.containerSize.width
-	val tilePx = (screenPx / columns).coerceAtLeast(48)
+	val standInPx = tilePixels(3, screenPx)
 	val bottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 120.dp
+	val emptyHere = feed != null && items.isEmpty() && mine.isEmpty()
+	// A shorter cover on a short phone, so the photos (and the size button) start above the bottom bar.
+	val heroHeight = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 700) 340.dp else 400.dp
+	val batch = remember(jobs) { Uploads.batch(albumId, jobs) }
+	fun saveNow(picked: List<com.nelsul.albums.core.Media>) {
+		android.widget.Toast.makeText(ctx, Saver.message(Saver.save(ctx, picked), picked.size), android.widget.Toast.LENGTH_LONG).show()
+		selection = null
+		dragBase = null
+	}
+	val latestMenu by rememberUpdatedState<(com.nelsul.albums.core.Media) -> List<TileAction>>({ m -> buildList {
+		if (m.canSave) add(TileAction("Salvar na galeria", Icons.download) { saveNow(listOf(m)) })
+		if (m.lat != null && m.lng != null) add(TileAction("Ver no mapa", Icons.map) { mapFocus = m.id; tab = AlbumTab.Map })
+		add(TileAction("Selecionar", Icons.check) { tab = AlbumTab.Photos; selection = if (m.canSave) setOf(m.id) else emptySet() })
+		if (album.isOwner || m.uploader.id == me?.id) add(TileAction("Apagar", Icons.trash, destructive = true) { deleting = m })
+	} })
+	val tileMenu = remember { TileMenu { m -> latestMenu(m) } }
+	zoom.hasPhotos = items.isNotEmpty() || mine.isNotEmpty()
+	WarmFullWidth(zoom) { key -> feedById[key] }
+	// Another day: only what it shows stays picked ("Salvar 250" with nothing ticked otherwise).
+	LaunchedEffect(day, items.size) {
+		val sel = selection ?: return@LaunchedEffect
+		val shownIds = items.mapTo(HashSet()) { it.id }
+		if (sel.any { it !in shownIds }) { selection = sel.filterTo(HashSet()) { it in shownIds }; dragBase = null }
+	}
 
 	Box(Modifier.fillMaxSize().background(p.bg)) {
 		when (tab) {
-			AlbumTab.Photos -> LazyVerticalGrid(
-				GridCells.Fixed(columns),
-				Modifier.fillMaxSize().pinchLevels(level, pinch, grid) { next, under ->
-					level.value = next
-					GalleryLevel.save(ctx, next)
-					if (under != null) scope.launch { grid.scrollToItem(under) }
-				},
-				grid,
-				contentPadding = PaddingValues(bottom = bottomPad),
-				horizontalArrangement = Arrangement.spacedBy(gap),
-				verticalArrangement = Arrangement.spacedBy(gap),
+			AlbumTab.Photos -> androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+				refreshing, { refreshing = true; scope.launch { runCatching { Repo.loadAlbum(albumId); Repo.refreshFeed(albumId, force = true) }; refreshing = false } },
+				Modifier.fillMaxSize(),
 			) {
-				item(span = { GridItemSpan(maxLineSpan) }, key = "hero", contentType = "hero") {
-					Hero(album, coverOf(album, covers), p, grid, onPeople)
-				}
-				if (isTrip) item(span = { GridItemSpan(maxLineSpan) }, key = "days", contentType = "days") {
-					DayTickets(days, day, all.size, grouped, p) { day = it }
-				}
-				item(span = { GridItemSpan(maxLineSpan) }, key = "head", contentType = "head") {
-					SectionHeader(day, items.size + mine.size, feed != null, selection, p, level.value) { level.value = it; GalleryLevel.save(ctx, it) }
-				}
-				error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }, key = "error") { Text(e, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
-				if (selection == null) items(mine, key = { "local-" + it.id }) { j -> LocalTile(j, sentBytes[j.id], p, onClick = onUploads) }
-				items(items, key = { it.id }, contentType = { "tile" }) { m ->
-					Tile(m, p, columns, tilePx, chosen = choosingCover && m.id == album.coverMediaId, picked = selection?.let { m.id in it }, onClick = {
-						val sel = selection
-						when {
-							sel != null -> if (m.canSave) selection = if (m.id in sel) sel - m.id else sel + m.id
-							choosingCover -> { choosingCover = false; changeCover { Api.setCover(albumId, m.id) } }
-							else -> onPhoto(m.id, day)
+				ZoomGrid(
+					zoom, Modifier.fillMaxSize(),
+					contentPadding = PaddingValues(bottom = bottomPad),
+					selecting = selection != null,
+					onDragEnd = { dragBase = null },
+				background = p.bg,
+					onDragSelect = { a, b ->
+						val i = items.indexOfFirst { it.id == a }
+						val j = items.indexOfFirst { it.id == b }
+						if (i >= 0 && j >= 0) {
+							val base = dragBase ?: ((selection ?: emptySet()) to (items[i].id !in (selection ?: emptySet()))).also { dragBase = it }
+							val range = items.subList(min(i, j), max(i, j) + 1).filter { it.canSave }.mapTo(HashSet()) { it.id }
+							// Starting on a picked tile unpicks; on an empty one, picks.
+							selection = if (base.second) base.first + range else base.first - range
 						}
-					})
-				}
-				if (feed != null && items.isEmpty() && mine.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-					Text(if (day != null) "Nenhuma foto neste dia." else "Nenhuma foto ainda. Toque em + para enviar as suas.",
-						style = Type.body, color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 24.dp))
+					},
+				) { slot ->
+					item(span = { GridItemSpan(maxLineSpan) }, key = "hero", contentType = "hero") {
+						Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else heroHeight, live = slot.live)
+					}
+					if (isTrip) item(span = { GridItemSpan(maxLineSpan) }, key = "days", contentType = "days") {
+						DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it }
+					}
+					item(span = { GridItemSpan(maxLineSpan) }, key = "head", contentType = "head") {
+						SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) }
+					}
+					error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }, key = "error") { Text(e, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
+					if (selection == null) items(mine, key = { "local-" + it.id }, contentType = { "local" }) { j -> LocalTile(j, p, onClick = onUploads) }
+					items(items, key = { it.id }, contentType = { "tile" }) { m ->
+						Tile(m, p, slot.columns, slot.tilePx, chosen = choosingCover && m.id == album.coverMediaId, picked = selection?.let { m.id in it },
+							live = slot.live, standIn = m.gridUrl.takeIf { it.isNotEmpty() }?.let { com.nelsul.albums.core.mediaKey(it) + "@" + standInPx },
+							tileMenu = if (selection == null && !choosingCover) tileMenu else null, onClick = {
+							val sel = selection
+							when {
+								sel != null -> if (m.canSave) selection = if (m.id in sel) sel - m.id else sel + m.id
+								choosingCover -> { choosingCover = false; changeCover { Api.setCover(albumId, m.id) } }
+								else -> onPhoto(m.id, day)
+							}
+						})
+					}
+					if (emptyHere) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+						Text(if (day != null) "Nenhuma foto neste dia." else "Nenhuma foto ainda. Toque em + para enviar as suas.",
+							style = Type.body, color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 24.dp))
+					}
 				}
 			}
 			AlbumTab.Roteiro -> RoteiroTab(album, p, day, onDay = { day = it }, onPhoto = { onPhoto(it, null) }, onExpired = onExpired)
-			AlbumTab.Map -> PhotoMap(all, p, onPhoto = { onPhoto(it, null) })
+			AlbumTab.Map -> PhotoMap(feed, p, onPhoto = { onPhoto(it, null) }, focus = mapFocus)
 		}
 
 		// Behind the status bar, a soft shade: what scrolls under it never mixes with the clock.
 		Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Brush.verticalGradient(listOf(p.bg.copy(alpha = 0.7f), Color.Transparent))))
 
-		// Back and the album's menu, glass over the cover.
-		Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
+		// Back and the album's menu, glass over the cover (not while selecting: the selection has its own way out).
+		if (selection == null) Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
 			Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Voltar", onClick = onBack), CircleShape, color = p.glass) {
 				Icon(Icons.back, "Voltar", Modifier.align(Alignment.Center).size(22.dp), tint = p.text)
 			}
@@ -253,6 +317,7 @@ fun AlbumScreen(
 				}
 				AlbumMenu(menu, album, p, onClose = { menu = false },
 					select = { tab = AlbumTab.Photos; selection = emptySet() },
+					map = { mapFocus = null; tab = AlbumTab.Map },
 					uploads = onUploads, people = onPeople, invite = { share(ctx, album) }, edit = onEdit,
 					coverFromAlbum = { tab = AlbumTab.Photos; choosingCover = true },
 					coverPhoto = { coverPicker.pick() },
@@ -269,32 +334,75 @@ fun AlbumScreen(
 		}
 
 		Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-			if (selection == null && (sending > 0 || failed > 0)) {
-				Glass(Modifier.padding(bottom = 10.dp).heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onUploads), CircleShape, color = p.glass) {
-					Text(if (failed > 0) "$failed com erro · ver envios" else "Enviando $sending ${if (sending == 1) "arquivo" else "arquivos"}…",
-						style = Type.label, color = if (failed > 0) Color(0xFFFFB38A) else p.text, modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp))
+			val b = batch
+			if (selection == null && b != null) {
+				Glass(Modifier.padding(bottom = 10.dp).heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Ver envios", onClick = onUploads), CircleShape, color = p.glass) {
+					Row(Modifier.align(Alignment.Center).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+						if (b.sending) androidx.compose.material3.CircularProgressIndicator(Modifier.padding(end = 8.dp).size(14.dp), color = p.text, strokeWidth = 2.dp)
+						Text(when {
+							b.sending -> "Enviando ${b.done} de ${b.total}"
+							b.failed == 1 -> "1 envio com erro"
+							else -> "${b.failed} envios com erro"
+						}, style = Type.label, color = if (!b.sending) Color(0xFFFFB38A) else p.text)
+					}
 				}
 			}
 			val sel = selection
 			if (sel != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-				Glass(Modifier.height(52.dp).clip(CircleShape).clickable(role = Role.Button) { selection = null }, CircleShape, color = p.glass) {
-					Text("Cancelar", style = Type.button, color = p.text, modifier = Modifier.align(Alignment.Center).padding(horizontal = 22.dp))
+				Glass(Modifier.height(52.dp).clip(CircleShape).clickable(role = Role.Button) { selection = null; dragBase = null }, CircleShape, color = p.glass) {
+					Text("Cancelar", style = Type.button, color = p.text, modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp))
 				}
-				TactileButton(if (sel.isEmpty()) "Toque nas fotos" else "Salvar ${sel.size}", {
+				val saveable = items.filter { it.canSave }
+				val allPicked = saveable.isNotEmpty() && saveable.all { it.id in sel }
+				Glass(Modifier.height(52.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (allPicked) "Desmarcar todas" else "Selecionar todas") { selection = if (allPicked) emptySet() else saveable.mapTo(HashSet()) { it.id } }, CircleShape, color = p.glass) {
+					Text(if (allPicked) "Nenhuma" else "Todas", style = Type.button, color = p.text, modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp))
+				}
+				if (sel.isEmpty()) Glass(Modifier.weight(1f).height(52.dp), CircleShape, color = p.glass) {
+					Text("Escolha fotos", style = Type.button, color = p.muted, modifier = Modifier.align(Alignment.Center))
+				} else TactileButton("Salvar ${sel.size}", {
 					val picked = items.filter { it.id in sel }
-					android.widget.Toast.makeText(ctx, Saver.message(Saver.save(ctx, picked), picked.size), android.widget.Toast.LENGTH_LONG).show()
-					selection = null
-				}, Modifier.weight(1f), fill = p.pick, edge = p.pickEdge, ink = p.pickInk, icon = Icons.download, enabled = sel.isNotEmpty())
-			} else if (isTrip && !choosingCover) TabBar(tab, p) { tab = it }
+					if (picked.size > 50) confirmSave = picked else saveNow(picked)
+				}, Modifier.weight(1f), fill = p.pick, edge = p.pickEdge, ink = p.pickInk, icon = Icons.download)
+			} else if ((isTrip || tab == AlbumTab.Map) && !choosingCover) Box(Modifier.fillMaxWidth().padding(end = if (tab == AlbumTab.Photos) 64.dp else 0.dp), contentAlignment = Alignment.Center) {
+				TabBar(tab, if (isTrip) AlbumTab.entries else listOf(AlbumTab.Photos, AlbumTab.Map), p) { tab = it }
+			}
 		}
 
 		// Adding photos: a round key in the corner, out of the way of the grid.
 		if (!choosingCover && selection == null && tab == AlbumTab.Photos) TactileCircle(
 			Icons.plus, "Adicionar fotos", addPhotos,
-			Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp).padding(bottom = if (isTrip) 64.dp else 0.dp),
+			// On the same line as a trip's bar (above it, it covered the grid's size button on a small phone).
+			Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
 			fill = p.accent, edge = p.accentEdge, ink = p.accentInk,
 		)
 		com.nelsul.albums.full.feature.people.AvatarCropHost(coverPicker)
+	}
+
+	confirmSave?.let { picked ->
+		androidx.compose.material3.AlertDialog(
+			onDismissRequest = { confirmSave = null },
+			title = { Text("Salvar ${picked.size} itens?") },
+			text = { Text("Os originais vão para a galeria do celular (pasta Albums). Pode levar um tempo e ocupar espaço.") },
+			confirmButton = { androidx.compose.material3.TextButton({ confirmSave = null; saveNow(picked) }) { Text("Salvar") } },
+			dismissButton = { androidx.compose.material3.TextButton({ confirmSave = null }) { Text("Cancelar") } },
+		)
+	}
+	deleting?.let { m ->
+		androidx.compose.material3.AlertDialog(
+			onDismissRequest = { deleting = null },
+			title = { Text(if (m.isVideo) "Apagar este vídeo?" else "Apagar esta foto?") },
+			text = { Text("Some do álbum para todo mundo. Não dá para desfazer.") },
+			confirmButton = {
+				androidx.compose.material3.TextButton({
+					deleting = null
+					scope.launch {
+						try { Api.deleteMedia(m.id); Repo.forget(m.id, albumId) }
+						catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
+					}
+				}) { Text("Apagar", color = Color(0xFFE5484D)) }
+			},
+			dismissButton = { androidx.compose.material3.TextButton({ deleting = null }) { Text("Cancelar") } },
+		)
 	}
 }
 
@@ -302,16 +410,16 @@ fun AlbumScreen(
 private fun localDay(takenAt: String?): LocalDate? =
 	takenAt?.let { runCatching { java.time.Instant.parse(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }.getOrNull() }
 
-/** Fotos, Roteiro, Mapa: a glass bar at the bottom of a trip. */
+/** Fotos, Roteiro, Mapa: a glass bar at the bottom of a trip (Fotos and Mapa for other albums, while on the map). */
 @Composable
-private fun TabBar(tab: AlbumTab, p: AlbumPalette, onTab: (AlbumTab) -> Unit) {
+private fun TabBar(tab: AlbumTab, tabs: List<AlbumTab>, p: AlbumPalette, onTab: (AlbumTab) -> Unit) {
 	Glass(Modifier.height(52.dp), CircleShape, color = p.glass) {
 		Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-			AlbumTab.entries.forEach { t ->
+			tabs.forEach { t ->
 				val on = t == tab
 				Box(Modifier.height(44.dp).clip(CircleShape).background(if (on) p.text.copy(alpha = 0.16f) else Color.Transparent)
-					.clickable(role = Role.Tab) { onTab(t) }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-					Text(t.label, style = Type.label.copy(fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold), color = if (on) p.text else p.muted)
+					.selectable(on, role = Role.Tab) { onTab(t) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+					Text(t.label, style = Type.label.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(Type.label.fontSize.value, 1.3f), fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold), color = if (on) p.text else p.muted, maxLines = 1)
 				}
 			}
 		}
@@ -321,7 +429,7 @@ private fun TabBar(tab: AlbumTab, p: AlbumPalette, onTab: (AlbumTab) -> Unit) {
 @Composable
 private fun AlbumMenu(
 	open: Boolean, a: Album, p: AlbumPalette, onClose: () -> Unit,
-	select: () -> Unit, uploads: () -> Unit, people: () -> Unit, invite: () -> Unit, edit: () -> Unit,
+	select: () -> Unit, map: () -> Unit, uploads: () -> Unit, people: () -> Unit, invite: () -> Unit, edit: () -> Unit,
 	coverFromAlbum: () -> Unit, coverPhoto: () -> Unit, coverAuto: () -> Unit,
 ) {
 	@Composable fun row(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, run: () -> Unit) =
@@ -329,6 +437,7 @@ private fun AlbumMenu(
 			leadingIcon = { Icon(icon, null, Modifier.size(20.dp), tint = p.text) }, modifier = Modifier.heightIn(min = 48.dp))
 	DropdownMenu(open, onClose, containerColor = p.surface, shape = RoundedCornerShape(22.dp)) {
 		row("Selecionar para salvar", Icons.check, select)
+		row("Mapa das fotos", Icons.map, map)
 		row("Envios", Icons.share, uploads)
 		row("Pessoas", Icons.people, people)
 		row("Convidar", Icons.invite, invite)

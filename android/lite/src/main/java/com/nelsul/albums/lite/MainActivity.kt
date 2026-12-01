@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
 		super.onCreate(savedInstanceState)
 		// Debug builds only: start logged in as a local test person, e.g.
 		// adb shell am start -n com.nelsul.albums.lite.debug/com.nelsul.albums.lite.MainActivity --es devToken tok-ana
-		if (BuildConfig.DEBUG) intent.getStringExtra("devToken")?.let { TokenStore.save(it) }
+		if (BuildConfig.DEBUG) intent.getStringExtra("devToken")?.takeIf { it != TokenStore.token }?.let { com.nelsul.albums.core.Repo.clear(); TokenStore.save(it) }
 		// adb ... --ez checkNow true: the background notification check, now.
 		if (BuildConfig.DEBUG && intent.getBooleanExtra("checkNow", false)) com.nelsul.albums.core.NotificationCheck.runNow(this)
 		setContent {

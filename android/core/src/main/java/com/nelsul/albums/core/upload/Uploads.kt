@@ -20,7 +20,9 @@ import kotlinx.serialization.Serializable
 import java.io.File
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** One photo or video on its way to an album. Saved to disk so uploads survive the app being closed. */
 @Serializable
@@ -46,6 +48,9 @@ data class UploadJob(
 	val wifiOnly: Boolean = false,
 	/** The low-res preview went to the album (others see the photo while the original travels). */
 	val previewSent: Boolean = false,
+	/** When it was picked (epoch ms, the same for one pick), and when it finished: "Enviando 2 de 3" counts a pick. */
+	val createdAt: Long = 0,
+	val doneAt: Long? = null,
 ) {
 	enum class State { Waiting, Uploading, Finishing, Done, Failed }
 	val active get() = state == State.Waiting || state == State.Uploading || state == State.Finishing
@@ -73,13 +78,25 @@ object Uploads {
 		work = WorkManager.getInstance(context)
 		prefs = context.getSharedPreferences("uploads", Context.MODE_PRIVATE)
 		wifiOnly.value = prefs.getBoolean("wifi-only", false)
+		// Finished a day ago or more (or before `doneAt` existed): nothing left to show.
+		val old = System.currentTimeMillis() - 86_400_000
 		_jobs.value = runCatching { Http.json.decodeFromString<List<UploadJob>>(file.readText()) }.getOrDefault(emptyList())
+			.filterNot { it.state == UploadJob.State.Done && (it.doneAt ?: 0) < old }
 		context.getSystemService(NotificationManager::class.java)
 			.createNotificationChannel(NotificationChannel(CHANNEL, "Envios", NotificationManager.IMPORTANCE_LOW))
 	}
 
-	@Synchronized
-	private fun save() { runCatching { file.writeText(Http.json.encodeToString(_jobs.value)) } }
+	/** Writes go to one background thread, and a burst of changes (every part of every file) is one write. */
+	private val writer = Executors.newSingleThreadExecutor { Thread(it, "uploads-save").apply { priority = Thread.MIN_PRIORITY } }
+	private val saving = AtomicBoolean(false)
+
+	private fun save() {
+		if (!saving.compareAndSet(false, true)) return
+		writer.execute {
+			saving.set(false)
+			runCatching { file.writeText(Http.json.encodeToString(_jobs.value)) }
+		}
+	}
 
 	fun get(id: String) = _jobs.value.firstOrNull { it.id == id }
 
@@ -98,15 +115,44 @@ object Uploads {
 		prefs.edit().putBoolean("wifi-only", on).apply()
 	}
 
+	/**
+	 * The pick still going for an album: how many of it arrived, out of how many (what finished since the
+	 * oldest file on its way was picked; older finished rows don't count: "Enviando 2 de 3" for one photo),
+	 * and how many failed. Null when nothing is on its way and nothing failed.
+	 */
+	data class Batch(val done: Int, val total: Int, val failed: Int) { val sending get() = done < total }
+
+	fun batch(albumId: String, all: List<UploadJob> = _jobs.value): Batch? {
+		val mine = all.filter { it.albumId == albumId }
+		val failed = mine.count { it.state == UploadJob.State.Failed }
+		val active = mine.filter { it.active }
+		if (active.isEmpty()) return if (failed > 0) Batch(0, 0, failed) else null
+		val since = active.minOf { it.createdAt }
+		val done = mine.count { it.state == UploadJob.State.Done && it.createdAt >= since }
+		return Batch(done, done + active.size, failed)
+	}
+
+	/**
+	 * Finished uploads whose photo the album now has ready from the server: their rows can go, once their
+	 * whole pick is done (so "Enviando 2 de 3" never goes back to "0 de 1").
+	 */
+	fun forgetArrived(ready: Set<String>) {
+		val going = _jobs.value.filter { it.active }.mapTo(HashSet()) { it.albumId to it.createdAt }
+		fun gone(j: UploadJob) = j.state == UploadJob.State.Done && j.mediaId in ready && (j.albumId to j.createdAt) !in going
+		if (_jobs.value.none(::gone)) return
+		synchronized(this) { _jobs.update { l -> l.filterNot(::gone) }; save() }
+	}
+
 	/** Queues picked files for an album. The same gallery item already on its way is skipped. */
 	fun add(albumId: String, picked: List<PickedMedia>) {
 		val wifi = wifiOnly.value
+		val now = System.currentTimeMillis()
 		val fresh = picked.filter { p -> _jobs.value.none { it.albumId == albumId && it.assetId == p.assetId && it.state != UploadJob.State.Failed } }
 			.map { p ->
 				UploadJob(
 					id = UUID.randomUUID().toString(), albumId = albumId, sourceUri = p.sourceUri.toString(), assetId = p.assetId,
 					name = p.name, mime = p.mime, size = p.size, isVideo = p.isVideo, takenAt = p.takenAt?.let(Instant::toString),
-					wifiOnly = wifi,
+					wifiOnly = wifi, createdAt = now,
 				)
 			}
 		if (fresh.isEmpty()) return

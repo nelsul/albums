@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,6 +96,8 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 	var adding by remember { mutableStateOf(false) }
 	var stays by remember { mutableStateOf(false) }
 	var openPlace by remember { mutableStateOf<String?>(null) }
+	/** The day's stop the place was opened from: "Fomos!" right there. */
+	var openStop by remember { mutableStateOf<String?>(null) }
 	val scope = rememberCoroutineScope()
 	val ctx = LocalContext.current
 	val isOwner = album.isOwner
@@ -140,9 +143,11 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 	Box(Modifier.fillMaxSize().background(p.bg)) {
 		LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 140.dp)) {
 			item(key = "map") {
-				Box(Modifier.fillMaxWidth().height(360.dp)) {
+				// About a third of the screen: the day's list still shows under it on a small phone.
+				val mapHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.36f).coerceIn(200f, 360f).dp
+				Box(Modifier.fillMaxWidth().height(mapHeight)) {
 					if (pins.isNotEmpty()) PinMap(pins, Modifier.fillMaxSize(), route = points, accent = p.accent.toArgb(), padding = 70) { id ->
-						if (!id.startsWith("stay-")) openPlace = id else stays = true
+						if (!id.startsWith("stay-")) { openPlace = id; openStop = stops.firstOrNull { it.placeId == id }?.id } else stays = true
 					}
 					else Box(Modifier.fillMaxSize().background(p.surface), contentAlignment = Alignment.Center) {
 						Text(if (r == null) "Carregando…" else "Os lugares do dia aparecem aqui.", style = Type.body, color = p.muted)
@@ -180,7 +185,7 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 				val n = numbered.firstOrNull { it.second.id == s.id }?.first
 				val i = stops.indexOf(s)
 				StopRow(s, place, n, place?.let(::thumb).orEmpty(), p, isOwner,
-					onOpen = { place?.let { openPlace = it.id } },
+					onOpen = { place?.let { openPlace = it.id; openStop = s.id } },
 					onVisit = { visit(s) },
 					onUp = if (i > 0) ({ save(stops.toMutableList().apply { add(i - 1, removeAt(i)) }) }) else null,
 					onDown = if (i < stops.size - 1) ({ save(stops.toMutableList().apply { add(i + 1, removeAt(i)) }) }) else null,
@@ -200,7 +205,9 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 	if (adding && r != null && d != null) AddStopSheet(albumId, d, days.indexOf(d) + 1, r, p, onClose = { adding = false }) { roteiro = it }
 	if (stays && r != null) StaysSheet(album, r, p, onClose = { stays = false }) { roteiro = it }
 	openPlace?.let { id -> r?.place(id)?.let { pl ->
+		val stop = openStop?.let { sid -> r.stops.firstOrNull { it.id == sid } }
 		PlaceSheet(album, pl, p, feed, onClose = { openPlace = null }, onPhoto = { openPlace = null; onPhoto(it) },
+			visited = stop?.let { it.visitedAt != null }, onVisit = stop?.let { s -> { visit(s) } },
 			onChanged = { changed -> roteiro = r.copy(places = r.places.map { if (it.id == changed.id) changed else it }) },
 			onDeleted = { openPlace = null; scope.launch { load() } })
 	} }
@@ -216,11 +223,11 @@ private fun DayRow(days: List<LocalDate>, selected: LocalDate?, p: AlbumPalette,
 			val on = d == selected
 			Column(
 				Modifier.width(62.dp).height(54.dp).clip(RoundedCornerShape(14.dp)).background(if (on) p.pick else p.text.copy(alpha = 0.08f))
-					.clickable(role = Role.Tab) { onDay(d) },
+					.selectable(on, role = Role.Tab) { onDay(d) },
 				horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
 			) {
-				Text(if (d == today) "HOJE" else d.weekdayShort, style = Type.small.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp), color = if (on) p.pickInk else p.text)
-				Text(d.short, style = Type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.ExtraBold), color = if (on) p.pickInk else p.text)
+				Text(if (d == today) "HOJE" else d.weekdayShort, style = Type.small.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(10f, 1.3f), fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp), color = if (on) p.pickInk else p.text, maxLines = 1)
+				Text(d.short, style = Type.label.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(15f, 1.2f), fontWeight = FontWeight.ExtraBold), color = if (on) p.pickInk else p.text, maxLines = 1)
 			}
 		}
 	}
@@ -247,7 +254,7 @@ private fun StopRow(
 			val parts = buildList {
 				if (s.visitedAt != null) add("Fomos!")
 				place?.let { add(it.categoryLabel) }
-				if (s.transport.isNotEmpty()) add(s.transport)
+				if (s.transport.isNotEmpty()) add(transportLabel(s.transport))
 				place?.photos?.size?.takeIf { it > 0 }?.let { add(if (it == 1) "1 foto" else "$it fotos") }
 			}
 			Text(parts.joinToString(" · "), style = Type.small, color = if (s.visitedAt != null) mint.fill else p.muted, maxLines = 1)
@@ -299,3 +306,10 @@ internal fun open(ctx: android.content.Context, url: String) {
 	runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
+
+/** How a stop's transport reads: "a pé" → "A pé", "uber" → "Uber". */
+internal fun transportLabel(t: String) = when (t) {
+	"a pé" -> "A pé"
+	"ônibus" -> "Ônibus"
+	else -> t.replaceFirstChar { it.uppercase() }
+}

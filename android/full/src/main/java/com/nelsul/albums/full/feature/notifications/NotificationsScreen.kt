@@ -25,7 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,21 +68,26 @@ fun NotificationsScreen(onBack: (() -> Unit)?, onPhoto: (albumId: String, mediaI
 	var next by remember { mutableStateOf<String?>(null) }
 	var error by remember { mutableStateOf<String?>(null) }
 	val scope = rememberCoroutineScope()
-	// Android 13+: ask once, here, for system notifications (the background check needs it).
-	val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+	var person by remember { mutableStateOf<com.nelsul.albums.full.feature.people.PersonRef?>(null) }
+	var unread by remember { mutableIntStateOf(0) }
 
 	LaunchedEffect(Unit) {
-		if (Build.VERSION.SDK_INT >= 33) askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
 		try {
 			val list = Api.notifications()
 			items = list.items
 			next = list.next
+			unread = list.unread
 			list.items.firstOrNull()?.let { NotificationCheck.markShown(ctx, it.createdAt) }
-			if (list.unread > 0) {
-				runCatching { Api.readNotifications() }
-				Repo.unread.value = 0
-			}
 		} catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
+	}
+	// What's new stays marked while it's on screen; it's read once the person leaves the list.
+	DisposableEffect(Unit) {
+		onDispose {
+			if (unread > 0) {
+				Repo.unread.value = 0
+				kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { Api.readNotifications() } }
+			}
+		}
 	}
 
 	Column(Modifier.fillMaxSize().background(AppColors.bg).statusBarsPadding()) {
@@ -91,7 +98,8 @@ fun NotificationsScreen(onBack: (() -> Unit)?, onPhoto: (albumId: String, mediaI
 		}
 		error?.let { Text(it, style = Type.label, color = AppColors.error, modifier = Modifier.padding(20.dp)) }
 		val list = items
-		LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp)) {
+		// As a tab, the last row scrolls clear of the floating tab bar.
+		LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (onBack == null) 96.dp else 24.dp)) {
 			when {
 				list == null -> if (error == null) item { Hint("Carregando…") }
 				list.isEmpty() -> item { Hint("Nada por aqui ainda. Quando alguém curtir, comentar ou enviar fotos nos seus álbuns, aparece aqui.") }
@@ -101,6 +109,8 @@ fun NotificationsScreen(onBack: (() -> Unit)?, onPhoto: (albumId: String, mediaI
 							Modifier.fillMaxWidth().clickable(role = Role.Button) {
 								val m = n.mediaId
 								when {
+									// Not about an album (a friend request): the person's card.
+									n.albumId.isEmpty() -> person = n.actor.let { a -> com.nelsul.albums.full.feature.people.PersonRef(a.name, a.handle, a.avatarUrl, a.id) }
 									n.kind == "invite" -> onInvites()
 									n.kind == "request" -> onPeople(n.albumId)
 									m != null && n.kind != "media" -> onPhoto(n.albumId, m)
@@ -132,6 +142,7 @@ fun NotificationsScreen(onBack: (() -> Unit)?, onPhoto: (albumId: String, mediaI
 			}
 		}
 	}
+	person?.let { com.nelsul.albums.full.feature.people.PersonSheet(it, onClose = { person = null }, onProfile = { person = null }) }
 }
 
 @Composable

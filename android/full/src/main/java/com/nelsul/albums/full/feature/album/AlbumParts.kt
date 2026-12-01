@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -30,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +55,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,11 +89,11 @@ import java.time.LocalDate
 
 /** The cover moves at half speed while the grid scrolls (parallax); confetti for birthdays, a glow for nights out. */
 @Composable
-internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState, onPeople: () -> Unit) {
+internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState, onPeople: () -> Unit, height: androidx.compose.ui.unit.Dp = 400.dp, live: Boolean = true) {
 	val start = Trips.parse(a.startsOn)
 	val end = Trips.parse(a.endsOn)
-	Box(Modifier.fillMaxWidth().height(400.dp).clipToBounds()) {
-		Box(Modifier.fillMaxSize().sharedCover(a.id).graphicsLayer {
+	Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
+		Box(Modifier.fillMaxSize().then(if (live) Modifier.sharedCover(a.id) else Modifier).graphicsLayer {
 			// Only while the hero is the first item: half the scroll, so the photo drifts behind the title.
 			val off = if (grid.firstVisibleItemIndex == 0) grid.firstVisibleItemScrollOffset.toFloat() else 0f
 			translationY = off * 0.5f
@@ -93,7 +102,8 @@ internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState
 			if (p.confetti) Confetti(Modifier.fillMaxSize())
 		}
 		Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.62f to Color.Transparent, 1f to p.bg)))
-		Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+		// Below the back and menu buttons, however short the cover.
+		Column(Modifier.align(Alignment.BottomStart).statusBarsPadding().padding(top = 56.dp).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 			Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
 				Trips.range(start, end).takeIf { it.isNotEmpty() }?.let { Sticker(it, StickerColor(p.pick, p.pickEdge, p.pickInk), rotation = -3f) }
 				Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Ver pessoas", onClick = onPeople), contentAlignment = Alignment.Center) {
@@ -101,7 +111,10 @@ internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState
 				}
 			}
 			val glow = p.glow
-			Text(a.title, style = p.display(if (a.title.length > 26) 36 else 46).let { s -> if (glow != null) s.copy(shadow = Shadow(glow, Offset.Zero, 36f)) else s }, color = p.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+			// A short cover (an empty day) has room for two lines of a smaller title, below the buttons.
+			val short = height < 300.dp
+			Text(a.title, style = p.display(if (short) 30 else if (a.title.length > 26) 36 else 46).let { s -> if (glow != null) s.copy(shadow = Shadow(glow, Offset.Zero, 36f)) else s },
+				color = p.text, maxLines = if (short) 2 else 3, overflow = TextOverflow.Ellipsis)
 			if (a.place.isNotEmpty()) Text(a.place, style = Type.label.copy(fontWeight = FontWeight.Medium), color = p.soft)
 		}
 	}
@@ -126,17 +139,28 @@ private fun Confetti(modifier: Modifier) {
 /** The days of the trip as boarding passes: "TUDO" with the count, then QUA 11/11, HOJE 12/11… */
 @Composable
 internal fun DayTickets(days: List<LocalDate>, selected: LocalDate?, total: Int, grouped: Map<LocalDate, List<Media>>, p: AlbumPalette, onPick: (LocalDate?) -> Unit) {
-	val state = rememberLazyListState()
 	val today = LocalDate.now()
-	LaunchedEffect(selected) { state.animateScrollToItem(((selected?.let { days.indexOf(it) + 1 } ?: 0) - 1).coerceAtLeast(0)) }
+	val target = ((selected?.let { days.indexOf(it) + 1 } ?: 0) - 1).coerceAtLeast(0)
+	// Already on the day when it appears (the grid shows the strip again after a zoom level change: it used to
+	// slide in from the first day); scrolled there when the day changes.
+	val state = rememberLazyListState(initialFirstVisibleItemIndex = target)
+	var placed by remember { mutableStateOf(false) }
+	LaunchedEffect(selected) {
+		if (placed) state.animateScrollToItem(target) else placed = true
+	}
 	LazyRow(Modifier.fillMaxWidth().padding(top = 18.dp), state, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 4.dp)) {
-		item { Ticket("TUDO", "$total", selected == null, p) { onPick(null) } }
-		items(days) { d -> Ticket(if (d == today) "HOJE" else d.weekdayShort, d.short, selected == d, p, faded = grouped[d].isNullOrEmpty()) { onPick(d) } }
+		item { Ticket("TUDO", "$total", selected == null, p, spoken = "Todos os dias, ${if (total == 1) "1 foto" else "$total fotos"}") { onPick(null) } }
+		items(days) { d ->
+			val n = grouped[d]?.size ?: 0
+			val long = d.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", java.util.Locale.forLanguageTag("pt-BR")))
+			Ticket(if (d == today) "HOJE" else d.weekdayShort, d.short, selected == d, p, faded = n == 0,
+				spoken = "${if (d == today) "Hoje, dia" else "Dia"} ${days.indexOf(d) + 1}, $long, ${if (n == 1) "1 foto" else "$n fotos"}") { onPick(d) }
+		}
 	}
 }
 
 @Composable
-private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded: Boolean = false, onClick: () -> Unit) {
+private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded: Boolean = false, spoken: String? = null, onClick: () -> Unit) {
 	val fill = if (on) p.pick else p.surface
 	val edge = if (on) p.pickEdge else p.ticketEdge
 	val ink = if (on) p.pickInk else p.text
@@ -149,12 +173,14 @@ private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded
 					drawCircle(p.bg, 5.dp.toPx(), Offset(0f, size.height / 2))
 					drawCircle(p.bg, 5.dp.toPx(), Offset(size.width, size.height / 2))
 				}
-				.clickable(role = Role.Tab, onClick = onClick),
+				.clickable(role = Role.Tab, onClick = onClick)
+				// Read once, as a sentence (not the sentence and then "HOJE, 01/12" again).
+				.then(if (spoken != null) Modifier.clearAndSetSemantics { contentDescription = spoken; selected = on; role = Role.Tab; onClick { onClick(); true } } else Modifier),
 			contentAlignment = Alignment.Center,
 		) {
 			Column(horizontalAlignment = Alignment.CenterHorizontally) {
-				Text(top, style = Type.small.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp), color = ink.copy(alpha = 0.75f))
-				Text(big, style = Type.title.copy(fontSize = 21.sp, lineHeight = 24.sp), color = ink)
+				Text(top, style = Type.small.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(11f, 1.3f), fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp), color = ink.copy(alpha = 0.75f), maxLines = 1)
+				Text(big, style = Type.title.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(21f, 1.2f), lineHeight = com.nelsul.albums.full.ui.cappedSp(24f, 1.2f)), color = ink, maxLines = 1)
 			}
 		}
 	}
@@ -167,7 +193,7 @@ internal fun SectionHeader(day: LocalDate?, n: Int, loaded: Boolean, selection: 
 	Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
 		Text(
 			when {
-				selection != null -> if (selection.isEmpty()) "Escolha o que salvar" else "${selection.size} ${if (selection.size == 1) "escolhido" else "escolhidos"}"
+				selection != null -> if (selection.isEmpty()) "Escolha o que salvar" else "${selection.size} ${if (selection.size == 1) "selecionada" else "selecionadas"}"
 				day != null -> day.weekdayShort.lowercase().replaceFirstChar { it.uppercase() } + ", " + day.short
 				else -> "Todas as fotos"
 			},
@@ -188,27 +214,58 @@ internal fun SectionHeader(day: LocalDate?, n: Int, loaded: Boolean, selection: 
 	}
 }
 
+/** Something to do with a photo from its tile's menu (holding it). */
+internal class TileAction(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val destructive: Boolean = false, val run: () -> Unit)
+
+/**
+ * Builds a tile's menu when it's held. One instance for the screen (it reads the screen's latest state), so
+ * passing it to every tile doesn't make them all draw again on each change.
+ */
+internal class TileMenu(private val build: (Media) -> List<TileAction>) {
+	fun of(m: Media) = build(m)
+}
+
 /**
  * A photo at the gallery's level. One per row: the whole photo, uncropped, with its likes and comments under it.
- * Three per row or fewer: likes and comments on the tile. Each tile decodes at its own size in pixels, so every
- * level stays sharp without decoding more than shows.
+ * Three per row or fewer: likes and comments on the tile. Levels share decode sizes ([tilePixels]), so a pinch
+ * reuses what's decoded. At one per row, a near-square photo shows its 3-per-row tile ([standIn]) until the
+ * full width is ready. Only the grid at rest ([live]) takes part in the zoom into the photo. Holding a tile
+ * opens its [menu].
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: Boolean = false, picked: Boolean? = null, onClick: () -> Unit) {
+internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: Boolean = false, picked: Boolean? = null, live: Boolean = true, standIn: String? = null, tileMenu: TileMenu? = null, onClick: () -> Unit) {
 	val one = columns == 1
+	var menuOpen by remember { mutableStateOf(false) }
+	val menu = if (menuOpen && tileMenu != null) tileMenu.of(m) else emptyList()
 	Column {
 		Box(
 			Modifier.fillMaxWidth().aspectRatio(if (one) (m.aspect ?: 1f).coerceIn(0.5f, 2.2f) else 1f).background(p.tile)
 				.then(if (chosen || picked == true) Modifier.border(3.dp, p.pick) else Modifier)
 				.graphicsLayer { alpha = if (picked != null && !m.canSave) 0.4f else 1f }
-				.clickable(role = if (picked != null) Role.Checkbox else Role.Image, onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir", onClick = onClick),
+				.combinedClickable(
+					role = if (picked != null) Role.Checkbox else Role.Image,
+					onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir",
+					onLongClickLabel = if (tileMenu != null) "Mais opções" else null,
+					onLongClick = if (tileMenu != null) ({ menuOpen = true }) else null,
+					onClick = onClick,
+				),
 		) {
-			Box(Modifier.fillMaxSize().sharedMedia(m.id, enabled = picked == null)) {
+			Box(Modifier.fillMaxSize().sharedMedia(m.id, enabled = picked == null && live)) {
 				if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize())
 				val url = if (one) m.fullUrl else m.gridUrl.ifEmpty { m.fullUrl }
 				// Above 480 px (one or few per row on a big screen) the display version is sharper than the thumbnail.
 				val best = if (!one && tilePx > 480) m.fullUrl.ifEmpty { url } else url
-				if (best.isNotEmpty()) MediaImage(best, Modifier.fillMaxSize(), sizePx = tilePx, contentScale = ContentScale.Crop)
+				// A square crop of a wide photo would jump when the real one arrives: those keep the placeholder.
+				val stand = standIn?.takeIf { one && (m.aspect ?: 0f) in 0.85f..1.18f }
+				if (best.isNotEmpty()) MediaImage(best, Modifier.fillMaxSize(), sizePx = tilePx, contentScale = ContentScale.Crop, standIn = stand)
+			}
+			if (menuOpen) DropdownMenu(menuOpen, { menuOpen = false }, containerColor = p.surface, shape = RoundedCornerShape(18.dp)) {
+				menu.forEach { a ->
+					val tint = if (a.destructive) Color(0xFFFF6B6B) else p.text
+					DropdownMenuItem({ Text(a.label, style = Type.body, color = tint) }, { menuOpen = false; a.run() },
+						leadingIcon = { Icon(a.icon, null, Modifier.size(20.dp), tint = tint) }, modifier = Modifier.heightIn(min = 48.dp))
+				}
 			}
 			if (m.isVideo && columns <= 7) Row(
 				Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x8C000000)).padding(horizontal = 5.dp, vertical = 2.dp),
@@ -250,7 +307,10 @@ private fun Counts(m: Media, modifier: Modifier) {
 
 /** A file still on this phone, on its way: the local picture, dimmed, with the progress around it. */
 @Composable
-internal fun LocalTile(job: UploadJob, sent: Long?, p: AlbumPalette, onClick: () -> Unit) {
+internal fun LocalTile(job: UploadJob, p: AlbumPalette, onClick: () -> Unit) {
+	// Only these tiles follow the bytes in flight (several times a second while sending), not the whole album.
+	val sentBytes by com.nelsul.albums.core.upload.Uploads.sent.collectAsState()
+	val sent = sentBytes[job.id]
 	val failed = job.state == UploadJob.State.Failed
 	val progress = when (job.state) {
 		UploadJob.State.Done, UploadJob.State.Finishing -> 1f

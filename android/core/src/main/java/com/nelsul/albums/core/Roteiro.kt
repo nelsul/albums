@@ -166,3 +166,69 @@ suspend fun Api.searchPlaces(q: String, lat: Double, lng: Double): List<PlaceRes
 	get("/api/places", mapOf("q" to q, "lat" to lat.toString(), "lng" to lng.toString()))
 /** A Google Maps link, or the text Google Maps shares, read for its name and position. */
 suspend fun Api.placeFromLink(text: String): PlaceResult = send("POST", "/api/places/from-link", LinkBody(text))
+
+/** A day's stops in time order: how the apps read and write a stop's time ("9h", "14h30"). */
+object Stops {
+	/** Minutes since midnight of "9h", "14h30", "14:30" or "9"; null when it isn't a time. */
+	fun minutes(time: String): Int? {
+		val t = time.lowercase().trim()
+		if (t.isEmpty()) return null
+		val parts = t.split('h', ':').filter { it.isNotEmpty() }
+		val h = parts.firstOrNull()?.toIntOrNull()?.takeIf { it in 0..23 } ?: return null
+		val m = if (parts.size > 1) parts[1].take(2).toIntOrNull() ?: 0 else 0
+		if (m !in 0..59) return null
+		return h * 60 + m
+	}
+
+	/** "9h", "14h30": how the app writes a time. */
+	fun label(minutes: Int): String {
+		val h = minutes / 60
+		val m = minutes % 60
+		return if (m == 0) "${h}h" else "${h}h${m.toString().padStart(2, '0')}"
+	}
+
+	/** Where a stop at [time] goes among the day's: after the last one at or before it; without a time, at the end. */
+	fun insertionIndex(time: String, stops: List<TripStop>): Int {
+		val t = minutes(time) ?: return stops.size
+		val last = stops.indexOfLast { s -> minutes(s.time)?.let { it <= t } == true }
+		if (last >= 0) return last + 1
+		val first = stops.indexOfFirst { minutes(it.time) != null }
+		return if (first >= 0) first else stops.size
+	}
+}
+
+/** Opening hours as the place's page wrote them, made Brazilian: "8 AM–8 PM" → "8h–20h", "Closed" → "Fechado". */
+object Hours {
+	private val words = listOf("Open 24 hours" to "Aberto 24 horas", "Closed" to "Fechado", "Monday" to "Segunda", "Tuesday" to "Terça", "Wednesday" to "Quarta",
+		"Thursday" to "Quinta", "Friday" to "Sexta", "Saturday" to "Sábado", "Sunday" to "Domingo")
+	private val clock = Regex("""(\d{1,2})(?::(\d{2}))?\s?([AaPp])\.?[Mm]\.?""")
+
+	private val osmDays = mapOf("Mo" to "seg", "Tu" to "ter", "We" to "qua", "Th" to "qui", "Fr" to "sex", "Sa" to "sáb", "Su" to "dom", "PH" to "feriados")
+	private val osmDay = Regex("""\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b""")
+	private val osmTime = Regex("""(\d{1,2}):(\d{2})""")
+
+	fun portuguese(s: String): String {
+		// OpenStreetMap's way (what the place search saves): "Tu-Su 10:00-18:00; Mo off".
+		if (osmDay.containsMatchIn(s) || s.trim() == "24/7") return osm(s)
+		var out = s
+		for ((en, pt) in words) out = out.replace(en, pt)
+		return clock.replace(out) { m ->
+			var h = m.groupValues[1].toInt()
+			val min = m.groupValues[2].toIntOrNull() ?: 0
+			val pm = m.groupValues[3].lowercase() == "p"
+			if (pm && h < 12) h += 12
+			if (!pm && h == 12) h = 0
+			Stops.label(h * 60 + min)
+		}
+	}
+
+	/** "Tu-Su 10:00-18:00; Mo off" → "ter–dom 10h–18h · seg fechado"; "24/7" → "Aberto 24 horas". */
+	private fun osm(s: String): String {
+		if (s.trim() == "24/7") return "Aberto 24 horas"
+		var out = osmDay.replace(s) { osmDays.getValue(it.value) }
+		out = osmTime.replace(out) { m -> Stops.label(m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()) }
+		out = out.replace(Regex("""\s*;\s*"""), " · ").replace(Regex("""\b(off|closed)\b"""), "fechado")
+		// Ranges of days and hours with a dash, as written in Portuguese.
+		return out.replace(Regex("""(?<=\p{L}|h|\d)-(?=\p{L}|\d)"""), "–").replace(",", ", ").replace(Regex(""",\s+"""), ", ")
+	}
+}

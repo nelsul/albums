@@ -50,7 +50,7 @@ class TripWidget : AppWidgetProvider() {
 				val line = if (a == now) "Dia ${Trips.today(s, end)} de ${Trips.days(s, end).size}"
 					else ChronoUnit.DAYS.between(today, s).let { if (it == 1L) "Amanhã" else "Faltam $it dias" }
 				e.putString("id", a.id).putString("title", a.title).putString("line", line).putString("dates", Trips.range(s, Trips.parse(a.endsOn))).apply()
-				val url = a.coverUrl.ifEmpty { covers[a.id].orEmpty() }
+				val url = com.nelsul.albums.core.coverOf(a, covers).orEmpty()
 				if (url.isNotEmpty()) runCatching {
 					val req = ImageRequest.Builder(ctx).data(url).diskCacheKey(mediaKey(url)).memoryCacheKey(mediaKey(url) + "@widget").size(600).allowHardware(false).build()
 					SingletonImageLoader.get(ctx).execute(req).image?.toBitmap()?.let { b -> coverFile(ctx).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } }

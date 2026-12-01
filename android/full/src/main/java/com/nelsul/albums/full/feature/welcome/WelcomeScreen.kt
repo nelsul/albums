@@ -155,7 +155,7 @@ fun WelcomeScreen(onSignedIn: (needsProfile: Boolean) -> Unit) {
 				Spacer(Modifier.height(28.dp))
 				PillButton("Entrar com e-mail", { error = null; step = Step.Email }, Modifier.width(236.dp))
 				Spacer(Modifier.height(6.dp))
-				Text("Mesmo login da Cotinha e do Games Night", style = Type.small, color = AppColors.faint)
+				Text("Já usa a Cotinha ou o Games Night? É o mesmo login.", style = Type.small, color = AppColors.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 				Spacer(Modifier.height(8.dp))
 			}
 		} else {

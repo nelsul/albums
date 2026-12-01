@@ -1,8 +1,14 @@
 package com.nelsul.albums.core
 
 import android.util.Log
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
@@ -44,21 +50,40 @@ object Http {
 			.build()
 	}
 
-	suspend fun execute(req: Request): String = withContext(Dispatchers.IO) {
-		val response = try {
-			client.newCall(req).execute()
+	private class Answer(val code: Int, val ok: Boolean, val text: String)
+
+	/**
+	 * Sends the request and reads the answer on OkHttp's threads. A screen that leaves cancels the call itself
+	 * (not just stops waiting for it), and a call cancelled that way is never "Sem conexão".
+	 */
+	suspend fun execute(req: Request): String {
+		val call = client.newCall(req)
+		val r = try {
+			suspendCancellableCoroutine<Answer> { cont ->
+				cont.invokeOnCancellation { call.cancel() }
+				call.enqueue(object : Callback {
+					override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+					override fun onResponse(call: Call, response: Response) {
+						val answer = try {
+							response.use { Answer(it.code, it.isSuccessful, it.body.string()) }
+						} catch (e: IOException) {
+							cont.resumeWithException(e)
+							return
+						}
+						cont.resume(answer)
+					}
+				})
+			}
 		} catch (e: IOException) {
+			currentCoroutineContext().ensureActive()
 			Log.w("Http", "${req.method} ${req.url.encodedPath} failed: ${e.message}")
 			throw ApiError(0, "Sem conexão. Tente de novo em instantes.")
 		}
-		response.use { r ->
-			val text = r.body.string()
-			if (!r.isSuccessful) {
-				val message = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
-				throw ApiError(r.code, message ?: "Algo deu errado (${r.code}).")
-			}
-			text
+		if (!r.ok) {
+			val message = runCatching { json.parseToJsonElement(r.text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+			throw ApiError(r.code, message ?: "Algo deu errado (${r.code}).")
 		}
+		return r.text
 	}
 
 	inline fun <reified B> jsonBody(body: B): RequestBody = json.encodeToString(body).toRequestBody("application/json".toMediaType())
@@ -68,8 +93,11 @@ object Http {
 object Api {
 	val base: String = BuildConfig.API_BASE_URL
 
-	suspend inline fun <reified T> get(path: String, query: Map<String, String?> = emptyMap()): T =
-		Http.json.decodeFromString(Http.execute(Http.request(base, "GET", path, query)))
+	/** Read off the main thread: a page of 500 photos is a big answer. */
+	suspend inline fun <reified T> get(path: String, query: Map<String, String?> = emptyMap()): T {
+		val text = Http.execute(Http.request(base, "GET", path, query))
+		return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Http.json.decodeFromString(text) }
+	}
 
 	suspend inline fun <reified B, reified T> post(path: String, body: B): T =
 		Http.json.decodeFromString(Http.execute(Http.request(base, "POST", path, body = Http.jsonBody(body))))
@@ -89,8 +117,10 @@ object Api {
 	suspend fun members(albumId: String): List<Member> = get("/api/albums/$albumId/members")
 	/** The owner removes someone, or I leave (my own id). */
 	suspend fun removeMember(albumId: String, userId: String) = delete("/api/albums/$albumId/members/$userId")
-	suspend fun feed(albumId: String, before: String? = null, limit: Int = 60): Feed =
-		get("/api/albums/$albumId/media", mapOf("before" to before, "limit" to limit.toString()))
+	suspend fun feed(albumId: String, before: String? = null, limit: Int = 60): Feed {
+		val asked = android.os.SystemClock.elapsedRealtime()
+		return get<Feed>("/api/albums/$albumId/media", mapOf("before" to before, "limit" to limit.toString())).also { it.at = asked }
+	}
 	suspend fun media(id: String): Media = get("/api/media/$id")
 	suspend fun deleteMedia(id: String) = delete("/api/media/$id")
 

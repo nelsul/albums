@@ -156,10 +156,15 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	}
 	// The whole album when it opens; when this phone's files arrive, only a light look.
 	LaunchedEffect(albumId) {
-		try { Repo.loadFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (feed == null) error = e.message }
+		try { Repo.openFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (feed == null) error = e.message }
 	}
+	// This phone's finished uploads that the album now shows ready: their rows can go.
+	fun forgetArrived() = Repo.feeds.value[albumId]?.let { f -> Uploads.forgetArrived(f.filter { !it.isPending }.mapTo(HashSet()) { it.id }) }
+	// Files that arrive while the album is open (the ones before are in the feed it loads when it opens).
+	val arrivedBefore = remember(albumId) { arrivals }
 	LaunchedEffect(albumId, arrivals) {
-		if (arrivals > 0) runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }) }
+		if (arrivals > arrivedBefore) runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }) }
+		forgetArrived()
 	}
 
 	val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
@@ -200,7 +205,8 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	// This phone's own files on their way show from the local picture until the album has them sharp:
 	// while uploading, and after, until the server's versions are ready.
 	val mine = jobs.filter { j -> j.albumId == albumId && (j.state != UploadJob.State.Done || feedById[j.mediaId]?.isPending != false) }
-		.filter { inDay(it.takenAt) }
+		// Without a capture date: the day it was picked (it was left out of every day).
+		.filter { inDay(it.takenAt ?: java.time.Instant.ofEpochMilli(it.createdAt).takeIf { _ -> it.createdAt > 0 }?.toString()) }
 	val localIds = mine.mapNotNull { it.mediaId }.toSet()
 	val items = feed.orEmpty().filter { inDay(it.moment) && it.id !in localIds }
 	val sending = jobs.count { it.albumId == albumId && it.active }
@@ -210,10 +216,13 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	// the next time the album opens, not with a request every 4 s over mobile data.
 	val ownPending = mine.mapNotNull { it.mediaId }
 	val waiting = feed.orEmpty().take(100).any { it.isPending && it.processing != "failed" } || sending > 0 || ownPending.isNotEmpty()
-	LaunchedEffect(albumId, waiting) {
+	val own = ownPending.isNotEmpty() || sending > 0
+	LaunchedEffect(albumId, waiting, own) {
 		while (waiting) {
-			kotlinx.coroutines.delay(4000)
-			runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }.filter { it in ownPending }) }
+			// This phone's files every few seconds; other people's still processing a little less often.
+			kotlinx.coroutines.delay(if (own) 4000 else 15000)
+			runCatching { Repo.refreshFeed(albumId, Uploads.jobs.value.filter { it.albumId == albumId }.mapNotNull { it.mediaId }.filter { it in ownPending }, force = true) }
+			forgetArrived()
 		}
 	}
 

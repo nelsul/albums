@@ -152,7 +152,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 	}
 
 	private fun finished(id: String) {
-		Uploads.update(id) { it.copy(state = UploadJob.State.Done, error = null) }
+		Uploads.update(id) { it.copy(state = UploadJob.State.Done, error = null, etags = emptyMap(), doneAt = System.currentTimeMillis()) }
 		Uploads.setSent(id, null)
 		Uploads.arrived()
 	}

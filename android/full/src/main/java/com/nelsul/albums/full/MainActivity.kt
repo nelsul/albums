@@ -14,9 +14,11 @@ class MainActivity : ComponentActivity() {
 		// Photos go under the bars; the screens keep their controls clear of them.
 		enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
 		super.onCreate(savedInstanceState)
+		// A phone stays upright; the photo view turns sideways (PhotoScreen). Tablets turn freely.
+		Upright.apply(this)
 		// Debug builds only: start logged in as a local test person, e.g.
 		// adb shell am start -n com.nelsul.albums.debug/com.nelsul.albums.full.MainActivity --es devToken tok-ana
-		if (BuildConfig.DEBUG) intent.getStringExtra("devToken")?.let { TokenStore.save(it) }
+		if (BuildConfig.DEBUG) intent.getStringExtra("devToken")?.takeIf { it != TokenStore.token }?.let { com.nelsul.albums.core.Repo.clear(); TokenStore.save(it) }
 		// adb ... --ez checkNow true: the background notification check, now.
 		if (BuildConfig.DEBUG && intent.getBooleanExtra("checkNow", false)) com.nelsul.albums.core.NotificationCheck.runNow(this)
 		entry.value = entryOf(intent)
@@ -44,4 +46,24 @@ class MainActivity : ComponentActivity() {
 			else -> null
 		}
 	}
+}
+
+/**
+ * A phone stays upright except while a photo view is open (sideways for the photos and videos); tablets
+ * turn freely. Counted, so two photo views (one opened from a notification over another) don't hand each
+ * other the wrong orientation as they come and go.
+ */
+object Upright {
+	private var photos = 0
+
+	fun apply(a: android.app.Activity) {
+		a.requestedOrientation = when {
+			photos > 0 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+			a.resources.configuration.smallestScreenWidthDp < 600 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+			else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+		}
+	}
+
+	fun photoShown(a: android.app.Activity) { photos++; apply(a) }
+	fun photoHidden(a: android.app.Activity) { photos = (photos - 1).coerceAtLeast(0); apply(a) }
 }

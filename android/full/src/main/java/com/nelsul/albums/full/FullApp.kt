@@ -29,6 +29,7 @@ class FullApp : Application(), SingletonImageLoader.Factory {
 	override fun onCreate() {
 		super.onCreate()
 		TokenStore.init(this)
+		Repo.restore(this)
 		Uploads.init(this)
 		com.nelsul.albums.core.NotificationCheck.launcher = MainActivity::class.java
 		com.nelsul.albums.core.NotificationCheck.init(this)

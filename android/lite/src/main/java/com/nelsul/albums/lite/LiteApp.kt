@@ -10,6 +10,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.nelsul.albums.core.Http
+import com.nelsul.albums.core.Repo
 import com.nelsul.albums.core.TokenStore
 import com.nelsul.albums.core.mediaKey
 import com.nelsul.albums.core.upload.Uploads
@@ -18,6 +19,7 @@ class LiteApp : Application(), SingletonImageLoader.Factory {
 	override fun onCreate() {
 		super.onCreate()
 		TokenStore.init(this)
+		Repo.restore(this)
 		Uploads.init(this)
 		com.nelsul.albums.core.NotificationCheck.launcher = MainActivity::class.java
 		com.nelsul.albums.core.NotificationCheck.init(this)

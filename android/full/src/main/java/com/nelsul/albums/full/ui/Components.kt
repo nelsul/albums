@@ -177,11 +177,13 @@ fun Avatar(name: String, id: String, url: String, size: Dp, modifier: Modifier =
  * the URL's signature, which changes daily.
  */
 @Composable
-fun MediaImage(url: String, modifier: Modifier = Modifier, sizePx: Int? = null, contentScale: ContentScale = ContentScale.Crop, description: String? = null) {
+fun MediaImage(url: String, modifier: Modifier = Modifier, sizePx: Int? = null, contentScale: ContentScale = ContentScale.Crop, description: String? = null, standIn: String? = null) {
 	val ctx = LocalContext.current
 	val key = mediaKey(url) + (sizePx?.let { "@$it" } ?: "")
 	AsyncImage(
-		model = ImageRequest.Builder(ctx).data(url).memoryCacheKey(key).diskCacheKey(mediaKey(url)).apply { sizePx?.let { size(it) } }.build(),
+		model = ImageRequest.Builder(ctx).data(url).memoryCacheKey(key).diskCacheKey(mediaKey(url)).apply { sizePx?.let { size(it) } }
+			// Something already decoded to show while this loads (the same photo, smaller).
+			.apply { if (standIn != null) placeholderMemoryCacheKey(standIn) }.build(),
 		contentDescription = description,
 		modifier = modifier,
 		contentScale = contentScale,
@@ -208,15 +210,28 @@ fun Backdrop(kind: AlbumKind, url: String?, modifier: Modifier = Modifier, scrim
 
 /** The ~24 px placeholder from the API (a data: URI), stretched smoothly; blurred where Android can (12+). */
 @Composable
-fun Placeholder(dataUri: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
-	val bitmap = androidx.compose.runtime.remember(dataUri) {
-		runCatching {
+fun Placeholder(dataUri: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop, blur: Boolean = false) {
+	val bitmap = PlaceholderCache.image(dataUri) ?: return
+	// A blur per tile is a render effect per tile (a whole level of them in one frame during a pinch): the
+	// tiny picture stretched smoothly is soft enough there. One photo full screen gets the blur.
+	androidx.compose.foundation.Image(bitmap, null, if (blur) modifier.blur(14.dp) else modifier, contentScale = contentScale,
+		filterQuality = if (blur) androidx.compose.ui.graphics.FilterQuality.Low else androidx.compose.ui.graphics.FilterQuality.Medium)
+}
+
+/** Decoded placeholders (~1 KB each), kept while the app runs: a level change composes hundreds of tiles at once. */
+object PlaceholderCache {
+	private val cache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(2000)
+
+	fun image(dataUri: String): androidx.compose.ui.graphics.ImageBitmap? {
+		if (dataUri.isEmpty()) return null
+		cache.get(dataUri)?.let { return it }
+		val img = runCatching {
 			val bytes = android.util.Base64.decode(dataUri.substringAfter("base64,"), android.util.Base64.DEFAULT)
 			android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-		}.getOrNull()
-	} ?: return
-	val blur = Modifier.blur(14.dp)
-	androidx.compose.foundation.Image(bitmap, null, modifier.then(blur), contentScale = contentScale, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+		}.getOrNull() ?: return null
+		cache.put(dataUri, img)
+		return img
+	}
 }
 
 /**
@@ -247,4 +262,23 @@ private fun ProgressiveLayers(m: com.nelsul.albums.core.Media, full: Boolean, mo
 			if (best.isNotEmpty() && best != quick) MediaImage(best, Modifier.fillMaxSize(), sizePx = 1600, contentScale = contentScale, description = "Foto de ${m.uploader.name}")
 		}
 	}
+}
+
+/** "Are you sure?" before something that can't be taken back: [action] in red when [destructive]. */
+@Composable
+fun Confirm(title: String, text: String, action: String, onConfirm: () -> Unit, onDismiss: () -> Unit, destructive: Boolean = true) {
+	androidx.compose.material3.AlertDialog(
+		onDismissRequest = onDismiss,
+		title = { Text(title) },
+		text = { Text(text) },
+		confirmButton = { androidx.compose.material3.TextButton({ onDismiss(); onConfirm() }) { Text(action, color = if (destructive) Color(0xFFE5484D) else Color.Unspecified) } },
+		dismissButton = { androidx.compose.material3.TextButton(onDismiss) { Text("Cancelar") } },
+	)
+}
+
+/** A font size that grows with the person's text size only up to [max] times (labels in fixed-size boxes). */
+@Composable
+fun cappedSp(size: Float, max: Float): androidx.compose.ui.unit.TextUnit {
+	val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+	return (size * kotlin.math.min(scale, max) / scale).sp
 }

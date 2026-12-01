@@ -28,7 +28,8 @@ object Icons {
 	val plus = icon("plus", "M12 5v14M5 12h14")
 	val camera = icon("camera", "M4 8h3l2-3h6l2 3h3v11H4z", "M15.5 13a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0")
 	val invite = icon("invite", "M12.5 8a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0", "M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M19 8v6M16 11h6")
-	val code = icon("code", "M3 3h7v7H3z", "M14 3h7v7h-7z", "M3 14h7v7H3z", "M14 14h3v3h-3zM18 18h3v3h-3z")
+	/** An invite code ("#"): not a QR code, there's no scanner. */
+	val code = icon("code", "M10 4L8 20M16 4l-2 16", "M4.5 9h15M3.5 15h15")
 	val trash = icon("trash", "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")
 	val share = icon("share", "M12 3v12M7 8l5-5 5 5", "M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6")
 	val image = icon("image", "M3 5h18v14H3z", "M10.8 10a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0", "M21 16l-5-5-9 8")
