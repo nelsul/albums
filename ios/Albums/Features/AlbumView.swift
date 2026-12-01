@@ -373,12 +373,17 @@ struct AlbumView: View {
 				}
 				.glassEffect(.regular.interactive(), in: Capsule())
 				Spacer(minLength: 0)
-				// On glass, so it reads over the photos.
-				Text(picked.isEmpty ? "Selecione" : (picked.count == 1 ? "1 selecionada" : "\(picked.count.formatted()) selecionadas"))
-					.font(Type.text(16, .bold, maxScale: 1.3)).foregroundStyle(p.text).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-					.padding(.horizontal, 14).frame(minHeight: 44)
-					.glassEffect(.regular, in: Capsule())
-					.accessibilityAddTraits(.isHeader)
+				// On glass, so it reads over the photos; just the number when the words don't fit.
+				ViewThatFits(in: .horizontal) {
+					Text(picked.isEmpty ? "Selecione" : (picked.count == 1 ? "1 selecionada" : "\(picked.count.formatted()) selecionadas"))
+					Text(picked.isEmpty ? "–" : picked.count.formatted())
+				}
+				.font(Type.text(16, .bold, maxScale: 1.3)).foregroundStyle(p.text).monospacedDigit().lineLimit(1)
+				.padding(.horizontal, 14).frame(minHeight: 44)
+				.glassEffect(.regular, in: Capsule())
+				.accessibilityElement(children: .ignore)
+				.accessibilityLabel(picked.count == 1 ? "1 selecionada" : "\(picked.count) selecionadas")
+				.accessibilityAddTraits(.isHeader)
 				Spacer(minLength: 0)
 				Button { selection = allPicked ? [] : Set(items.map(\.id)) } label: {
 					Text(allPicked ? "Nenhuma" : "Todas").font(Type.text(16, .semibold, maxScale: 1.3)).foregroundStyle(p.text).lineLimit(1).fixedSize().padding(.horizontal, 16).frame(minHeight: 44)
@@ -471,9 +476,18 @@ struct AlbumView: View {
 	private func load(full: Bool) async {
 		do {
 			try await repo.loadAlbum(albumID)
-			if full || repo.feeds[albumID] == nil { try await repo.loadFeed(albumID) } else { try await repo.refreshFeed(albumID) }
+			if full || repo.feeds[albumID] == nil {
+				try await repo.loadFeed(albumID)
+			} else {
+				// The first page, plus what's still sharpening anywhere in the album (an upload with an
+				// older date sits past the first page, and nothing else would ask for it again).
+				let pending = (repo.feeds[albumID] ?? []).filter(\.isPending).prefix(50).map(\.id)
+				try await repo.refreshFeed(albumID, items: Array(pending))
+			}
 			loadedAt = Date()
 			error = nil
+			// This phone's finished uploads that the album now shows ready: their rows can go.
+			if let feed = repo.feeds[albumID] { Uploader.shared.forgetArrived(Set(feed.filter { !$0.isPending }.map(\.id))) }
 		} catch {
 			// Nothing for work cancelled because the screen went away; with photos already on screen, a
 			// quiet note instead of a red error.
@@ -520,9 +534,10 @@ private struct Arrivals: View {
 				let mine = uploader.jobs.filter { $0.albumID == albumID }
 				// Only the ones that reached the server (a preview or the whole file).
 				try? await repo.refreshFeed(albumID, items: mine.filter { $0.state == .done || $0.previewSent }.compactMap(\.mediaID))
-				// The batch is in: its finished rows go once the album has them (optimizing or not).
-				if !mine.contains(where: \.active), let feed = repo.feeds[albumID] {
-					uploader.forgetArrived(Set(feed.map(\.id)))
+				// Finished rows go once the album has them ready (while still sharpening they stay, so
+				// their photo keeps being asked for until it's done).
+				if let feed = repo.feeds[albumID] {
+					uploader.forgetArrived(Set(feed.filter { !$0.isPending }.map(\.id)))
 				}
 			}
 			.accessibilityHidden(true)
@@ -538,9 +553,13 @@ private struct UploadPill: View {
 	@EnvironmentObject private var uploader: Uploader
 
 	var body: some View {
-		let jobs = uploader.jobs.filter { $0.albumID == albumID }
-		let active = jobs.contains(where: \.active)
-		let failed = jobs.filter { $0.state == .failed }.count
+		let all = uploader.jobs.filter { $0.albumID == albumID }
+		let active = all.contains(where: \.active)
+		let failed = all.filter { $0.state == .failed }.count
+		// The batch still going: what's on its way, and what finished since the oldest of those was picked
+		// (older finished rows don't count: "Enviando 2 de 3" for one photo).
+		let since = all.filter(\.active).compactMap(\.createdAt).min() ?? .distantPast
+		let jobs = all.filter { $0.active || ($0.state == .done && ($0.createdAt ?? .distantPast) >= since) }
 		if copying > 0 || active || failed > 0 {
 			Button(action: open) {
 				HStack(spacing: 8) {
@@ -578,7 +597,7 @@ private struct TopScrim: View {
 		// area stays that height: 64 pt barely covered the clock).
 		Color.clear.frame(height: always ? 60 : 28)
 			.background(alignment: .top) {
-				LinearGradient(stops: [.init(color: color.opacity(0.96), location: 0), .init(color: color.opacity(0.85), location: 0.65), .init(color: color.opacity(0), location: 1)],
+				LinearGradient(stops: [.init(color: color, location: 0), .init(color: color, location: 0.68), .init(color: color.opacity(0), location: 1)],
 					startPoint: .top, endPoint: .bottom)
 					.ignoresSafeArea(edges: .top)
 			}

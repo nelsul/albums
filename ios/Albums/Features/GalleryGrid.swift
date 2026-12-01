@@ -33,7 +33,7 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 	func makeCoordinator() -> GalleryCoordinator { GalleryCoordinator() }
 
 	func makeUIView(context: Context) -> UICollectionView {
-		let cv = UICollectionView(frame: .zero, collectionViewLayout: GridLayout(columns: level.rawValue))
+		let cv = GridView(frame: .zero, collectionViewLayout: GridLayout(columns: level.rawValue))
 		cv.backgroundColor = .clear
 		cv.contentInsetAdjustmentBehavior = .never
 		cv.alwaysBounceVertical = true
@@ -144,6 +144,29 @@ final class GridLayout: UICollectionViewFlowLayout {
 	/// A new width (the iPad turning, a photo seen sideways on the iPhone): tiles are sized again.
 	override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
 		newBounds.width != collectionView?.bounds.width || super.shouldInvalidateLayout(forBoundsChange: newBounds)
+	}
+
+	/// …and the sizes asked of the delegate again: a plain invalidation keeps the old ones.
+	override func invalidationContext(forBoundsChange newBounds: CGRect) -> UICollectionViewLayoutInvalidationContext {
+		let ctx = super.invalidationContext(forBoundsChange: newBounds)
+		if newBounds.width != collectionView?.bounds.width { (ctx as? UICollectionViewFlowLayoutInvalidationContext)?.invalidateFlowLayoutDelegateMetrics = true }
+		return ctx
+	}
+}
+
+/// The grid's collection view. When its width changes, even while it's off screen behind a photo seen
+/// sideways, the tiles and the header are sized again for the new width before it lays out.
+final class GridView: UICollectionView {
+	private var laidOutWidth: CGFloat = 0
+
+	override func layoutSubviews() {
+		if bounds.width != laidOutWidth, bounds.width > 0, !(collectionViewLayout is UICollectionViewTransitionLayout) {
+			laidOutWidth = bounds.width
+			let ctx = UICollectionViewFlowLayoutInvalidationContext()
+			ctx.invalidateFlowLayoutDelegateMetrics = true
+			collectionViewLayout.invalidateLayout(with: ctx)
+		}
+		super.layoutSubviews()
 	}
 }
 

@@ -148,7 +148,11 @@ struct RoteiroView: View {
 			.overlay(Circle().stroke(p.bg, lineWidth: 3))
 	}
 
-	private var routeKey: String { points.map { "\($0.latitude),\($0.longitude)" }.joined(separator: "|") }
+	/// The day's points, and whether the trip's places are in (a day without stops is framed on them,
+	/// so it's worked out again once the Roteiro arrives).
+	private var routeKey: String {
+		points.map { "\($0.latitude),\($0.longitude)" }.joined(separator: "|") + "#\(roteiro?.places.count ?? -1),\(roteiro?.stays.count ?? -1)"
+	}
 
 	/// Street routes between consecutive points, from Apple's free directions, all asked at once and
 	/// kept per day. Straight dotted lines stand in while they load or if they fail.

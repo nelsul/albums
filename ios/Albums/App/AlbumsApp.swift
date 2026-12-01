@@ -78,7 +78,9 @@ extension View {
 	func appDestinations() -> some View {
 		navigationDestination(for: Route.self) { route in
 			switch route {
-			case .album(let id): AlbumView(albumID: id)
+			// One identity per album: opening another album where one is (a widget, a push, Siri) starts
+			// fresh instead of keeping the first one's day and load state.
+			case .album(let id): AlbumView(albumID: id).id(id)
 			case .members(let id): MembersView(albumID: id)
 			case .profile: ProfileView()
 			case .roteiro(let id): RoteiroView(albumID: id)

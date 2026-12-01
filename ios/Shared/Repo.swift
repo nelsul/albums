@@ -69,9 +69,15 @@ final class Repo: ObservableObject {
 		HomeCache.write(.init(albums: list, covers: found, me: me))
 	}
 
+	/// Still the session that started some work? (After a sign-out, or with another account, its result
+	/// is dropped.)
+	private func same(_ session: String?) -> Bool { signedIn && TokenStore.shared.token == session }
+
 	@discardableResult
 	func loadAlbum(_ id: String) async throws -> Album {
+		let session = TokenStore.shared.token
 		let a = try await API.album(id)
+		guard same(session) else { throw CancellationError() }
 		if let i = albums?.firstIndex(where: { $0.id == id }) { albums?[i] = a } else { albums = [a] + (albums ?? []) }
 		return a
 	}
@@ -80,11 +86,13 @@ final class Repo: ObservableObject {
 	/// only loads the ones on screen). The first page shows at once, the rest in one go once complete:
 	/// publishing every page made the grid reload and regroup by day dozens of times for a big album.
 	func loadFeed(_ albumID: String) async throws {
+		let session = TokenStore.shared.token
 		let showing = feeds[albumID] != nil
 		var all: [Media] = []
 		var next: String?
 		repeat {
 			let page = try await feedPage(albumID, before: next)
+			guard same(session) else { throw CancellationError() }
 			if next == nil && !showing { feeds[albumID] = page.items }
 			all += page.items
 			next = page.next
@@ -108,6 +116,7 @@ final class Repo: ObservableObject {
 	/// puts them).
 	func refreshFeed(_ albumID: String, items: [String] = []) async throws {
 		guard let old = feeds[albumID] else { return try await loadFeed(albumID) }
+		let session = TokenStore.shared.token
 		let page = try await API.feed(albumID, limit: 100)
 		// Merged off the main thread (tens of ms for thousands of photos).
 		let top = page.items, complete = page.next == nil
@@ -119,10 +128,12 @@ final class Repo: ObservableObject {
 			let present = merged.first(where: { $0.id == id })
 			if let present, !present.isPending { continue }
 			if present != nil, let t = lookedAt[id], Date().timeIntervalSince(t) < 30 { continue }
-			lookedAt[id] = Date()
 			guard let fresh = try? await API.media(id) else { continue }
+			// Only a real answer counts (a failed or cancelled one is asked again next time).
+			lookedAt[id] = Date()
 			if let i = merged.firstIndex(where: { $0.id == id }) { merged[i] = fresh } else { merged = Feeds.inserting(fresh, into: merged) }
 		}
+		guard same(session) else { return }
 		if merged != old { feeds[albumID] = merged }
 	}
 	/// When each upload was last asked for by itself (`refreshFeed`).

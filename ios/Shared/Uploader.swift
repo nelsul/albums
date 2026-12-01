@@ -32,6 +32,8 @@ struct UploadJob: Codable, Identifiable, Sendable, Equatable {
 	var previewSent = false
 	/// When it reached the server: finished jobs are forgotten by themselves a day later.
 	var doneAt: Date?
+	/// When it was picked: the uploads pill counts the batch still going, not older finished ones.
+	var createdAt: Date?
 
 	var active: Bool { [.waiting, .preparing, .uploading, .finishing].contains(state) }
 }
@@ -154,7 +156,7 @@ final class Uploader: ObservableObject {
 			let name = file.url.lastPathComponent.split(separator: "-", maxSplits: 5).last.map(String.init) ?? file.url.lastPathComponent
 			var job = UploadJob(id: UUID(), albumID: albumID, assetID: assetID, name: name,
 				mime: type?.preferredMIMEType ?? (isVideo ? "video/quicktime" : "image/jpeg"), size: size, isVideo: isVideo,
-				takenAt: nil, wifiOnly: wifiOnly)
+				takenAt: nil, wifiOnly: wifiOnly, createdAt: Date())
 			try? FileManager.default.createDirectory(at: folder(job), withIntermediateDirectories: true)
 			do {
 				try FileManager.default.moveItem(at: file.url, to: folder(job).appending(path: "original"))

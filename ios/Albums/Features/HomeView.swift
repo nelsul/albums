@@ -11,6 +11,8 @@ struct HomeView: View {
 	@State private var joining = false
 	@State private var loaded = false
 	@State private var allWaiting = false
+	/// Scrolled: the cards pass under the clock, so a bar covers it (at the top the cover shows there).
+	@State private var scrolled = false
 
 	var body: some View {
 		// Worked out once per redraw (they were computed again for every card: `others` asked for the
@@ -54,6 +56,7 @@ struct HomeView: View {
 			.frame(maxWidth: 820)
 			.frame(maxWidth: .infinity)
 		}
+		.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 8 } action: { _, now in scrolled = now }
 		.background(alignment: .top) { backdrop(featured) }
 		.background(Ink.bg.ignoresSafeArea())
 		// Cards scrolling up fade under the clock instead of running into it.
@@ -62,10 +65,12 @@ struct HomeView: View {
 			// height: 14 pt covered nothing).
 			Color.clear.frame(height: 22)
 				.background(alignment: .top) {
-					LinearGradient(stops: [.init(color: Ink.bg.opacity(0.94), location: 0), .init(color: Ink.bg.opacity(0.8), location: 0.7), .init(color: Ink.bg.opacity(0), location: 1)],
+					LinearGradient(stops: [.init(color: Ink.bg, location: 0), .init(color: Ink.bg, location: 0.7), .init(color: Ink.bg.opacity(0), location: 1)],
 						startPoint: .top, endPoint: .bottom)
 						.ignoresSafeArea(edges: .top)
 				}
+				.opacity(scrolled ? 1 : 0)
+				.animation(.easeOut(duration: 0.2), value: scrolled)
 				.allowsHitTesting(false).accessibilityHidden(true)
 		}
 		.toolbar(.hidden, for: .navigationBar)

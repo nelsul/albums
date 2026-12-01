@@ -253,6 +253,12 @@ struct PhotoView: View {
 							.onTapGesture { withAnimation(.snappy) { captionOpen.toggle() } }
 							.accessibilityAddTraits(.isButton)
 							.accessibilityHint(captionOpen ? "Mostra menos" : "Mostra a legenda inteira")
+						// A long caption says it opens.
+						if !captionOpen && (m.caption.count > 110 || m.caption.filter(\.isNewline).count >= 3) {
+							Text("mais").font(Type.text(13, .bold)).foregroundStyle(Ink.text.opacity(0.75))
+								.onTapGesture { withAnimation(.snappy) { captionOpen = true } }
+								.accessibilityHidden(true)
+						}
 					}
 				}
 				.padding(.top, 4)
