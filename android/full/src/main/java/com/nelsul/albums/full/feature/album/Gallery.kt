@@ -31,6 +31,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -133,6 +139,12 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 	var settling by mutableStateOf(false)
 		private set
 	var size = IntSize.Zero
+	/** The status bar plus the album's buttons over it (px): the header's last row never lands under it. */
+	var topClear = 0
+	/** No photos (an empty day): a pinch would only zoom the header. */
+	var hasPhotos = true
+	/** A level picked in the menu while a change was settling: applied when it lands. */
+	private var pending: GalleryLevel? = null
 	/** Media keys and their index in the grid (the same in both grids), for the anchor and the menu. */
 	val level: GalleryLevel get() = slots[front].level ?: GalleryLevel.Three
 	val grid: LazyGridState get() = slots[front].grid
@@ -173,6 +185,8 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 			Motion.Menu -> if (reduceMotion()) 1f else ratio.pow(0.25f)
 			Motion.Still -> 1f
 		}
+		// A fling still going would move the grid being left under its own transform.
+		scope.launch { fromSlot.grid.stopScroll(androidx.compose.foundation.MutatePriority.PreventUserInput) }
 		val info = fromSlot.grid.layoutInfo
 		val anchor = if (motion == Motion.Still) null else
 			carried?.let { k -> info.visibleItemsInfo.firstOrNull { it.key == k } } ?: tileAt(fromSlot.grid, point) ?: middle(fromSlot.grid)
@@ -209,7 +223,7 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 	fun pinch(scale: Float, point: Offset) {
 		if (settling) return
 		if (step == null) {
-			if (scale == 1f) return
+			if (scale == 1f || !hasPhotos) return
 			val next = neighbor(level, closer = scale > 1f) ?: return
 			begin(next, point, 1f)
 		}
@@ -285,11 +299,27 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 		step = null
 		t.floatValue = 0f
 		onLevel(level)
+		val menu = pending
+		pending = null
+		if (menu != null && menu != level) { move(menu); return }
+		clearOfStatusBar()
+	}
+
+	/** The header's last row (the title and the size menu) never stays under the status bar: whole below it, or gone. */
+	private fun clearOfStatusBar() {
+		val g = grid
+		val head = g.layoutInfo.visibleItemsInfo.firstOrNull { it.contentType == "head" } ?: return
+		val bottom = head.offset.y + head.size.height
+		if (bottom <= 0 || bottom >= topClear) return
+		val below = (bottom - topClear).toFloat()
+		val gone = bottom.toFloat()
+		scope.launch { g.animateScrollBy(if (abs(below) < abs(gone)) below else gone) }
 	}
 
 	/** From the menu: the same crossfade, without the fingers. Over the header nothing moves but the fade. */
 	fun move(to: GalleryLevel) {
-		if (!idle || to == level || size == IntSize.Zero) return
+		if (!idle) { pending = to; return }
+		if (to == level || size == IntSize.Zero) return
 		val headerShown = grid.layoutInfo.visibleItemsInfo.any { it.contentType == "head" && it.offset.y + it.size.height > 0 }
 		begin(to, Offset(size.width / 2f, size.height / 2f), 1f, motion = if (headerShown) Motion.Still else Motion.Menu)
 		val s = step ?: return
@@ -305,7 +335,18 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 fun rememberZoomState(onLevel: (GalleryLevel) -> Unit): ZoomState {
 	val ctx = LocalContext.current
 	val scope = rememberCoroutineScope()
-	return remember { ZoomState(GalleryLevel.saved(ctx), scope, ctx) { l -> GalleryLevel.save(ctx, l); onLevel(l) } }
+	val latest by rememberUpdatedState(onLevel)
+	val changed: (GalleryLevel) -> Unit = { l -> GalleryLevel.save(ctx, l); latest(l) }
+	// The level and where the grid is scrolled survive leaving the album for a photo, its people or the
+	// uploads (the screen leaves composition), so coming back finds the same photos, and the zoom back
+	// into the tile has its tile.
+	return rememberSaveable(saver = Saver(
+		save = { listOf(it.level.name, it.grid.firstVisibleItemIndex, it.grid.firstVisibleItemScrollOffset) },
+		restore = { v ->
+			ZoomState(runCatching { GalleryLevel.valueOf(v[0] as String) }.getOrDefault(GalleryLevel.Three), scope, ctx, changed)
+				.also { z -> z.slots[0].grid = LazyGridState(v[1] as Int, v[2] as Int) }
+		},
+	)) { ZoomState(GalleryLevel.saved(ctx), scope, ctx, changed) }
 }
 
 /**
@@ -321,15 +362,20 @@ fun ZoomGrid(
 	contentPadding: PaddingValues = PaddingValues(),
 	selecting: Boolean = false,
 	onDragSelect: (start: Any, end: Any) -> Unit = { _, _ -> },
+	onDragEnd: () -> Unit = {},
 	content: LazyGridScope.(SlotInfo) -> Unit,
 ) {
 	val ctx = LocalContext.current
+	val density = androidx.compose.ui.platform.LocalDensity.current
+	zoom.topClear = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density) + with(density) { 56.dp.roundToPx() }
 	Box(
 		modifier
 			.onSizeChanged { zoom.size = it }
 			.pointerInput(zoom) {
 				awaitEachGesture {
-					awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+					val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+					// While a change settles the grids are only pictures: a tap mustn't open what's under it.
+					if (!zoom.idle) down.consume()
 					var scale = 1f
 					var pinching = false
 					var lastScale = 1f
@@ -343,7 +389,7 @@ fun ZoomGrid(
 							// While a step settles the pinch waits, and takes over from scale 1 (no jump).
 							scale = if (zoom.settling) 1f else scale * event.calculateZoom()
 							val now = SystemClock.uptimeMillis()
-							if (now > lastAt) {
+							if (now > lastAt && scale != lastScale) {
 								velocity = (scale - lastScale) * 1000f / (now - lastAt)
 								lastScale = scale
 								lastAt = now
@@ -354,10 +400,11 @@ fun ZoomGrid(
 							break
 						}
 					}
-					if (pinching) zoom.release(scale, velocity)
+					// Fingers held still before lifting: no flick.
+					if (pinching) zoom.release(scale, if (SystemClock.uptimeMillis() - lastAt > 100) 0f else velocity)
 				}
 			}
-			.then(if (selecting) Modifier.dragToSelect(zoom, onDragSelect) else Modifier),
+			.then(if (selecting) Modifier.dragToSelect(zoom, onDragSelect, onDragEnd) else Modifier),
 	) {
 		val step = zoom.step
 		zoom.slots.forEach { slot -> val level = slot.level; if (level != null) key(slot.index) {
@@ -397,7 +444,7 @@ fun ZoomGrid(
 }
 
 /** While selecting: a sideways drag marks every tile it passes, like Photos; up and down still scroll. */
-private fun Modifier.dragToSelect(zoom: ZoomState, onDragSelect: (Any, Any) -> Unit): Modifier = pointerInput(zoom) {
+private fun Modifier.dragToSelect(zoom: ZoomState, onDragSelect: (Any, Any) -> Unit, onDragEnd: () -> Unit): Modifier = pointerInput(zoom) {
 	awaitEachGesture {
 		val down = awaitFirstDown(requireUnconsumed = false)
 		val slop = viewConfiguration.touchSlop
@@ -422,6 +469,8 @@ private fun Modifier.dragToSelect(zoom: ZoomState, onDragSelect: (Any, Any) -> U
 			}
 			if (decided && !dragging) break
 		}
+		// Each drag starts from what's picked then (it adds to it, or takes from it).
+		if (dragging) onDragEnd()
 	}
 }
 
@@ -446,6 +495,10 @@ fun cheapNetwork(ctx: Context): Boolean {
 fun WarmFullWidth(zoom: ZoomState, items: (Any) -> Media?) {
 	val ctx = LocalContext.current
 	val warming = remember { mutableMapOf<String, Disposable>() }
+	// The feed arrives after the first composition: always the latest lookup.
+	val lookup by rememberUpdatedState(items)
+	// Leaving the album stops what was being fetched ahead.
+	androidx.compose.runtime.DisposableEffect(Unit) { onDispose { warming.values.forEach { it.dispose() }; warming.clear() } }
 	LaunchedEffect(zoom) {
 		snapshotFlow { Triple(zoom.idle, zoom.level, zoom.grid.isScrollInProgress) }.collect { (idle, level, scrolling) ->
 			if (!idle || scrolling || level == GalleryLevel.One) return@collect
@@ -456,7 +509,7 @@ fun WarmFullWidth(zoom: ZoomState, items: (Any) -> Media?) {
 					.sortedBy { abs(it.offset.y + it.size.height / 2f - mid) }
 					.forEach { i ->
 						if (next.size >= 40) return@forEach
-						val m = items(i.key) ?: return@forEach
+						val m = lookup(i.key) ?: return@forEach
 						if (!m.isPending && m.fullUrl.isNotEmpty()) next[mediaKey(m.fullUrl)] = m.fullUrl
 					}
 			}

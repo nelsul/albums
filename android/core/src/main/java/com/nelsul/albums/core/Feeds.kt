@@ -9,10 +9,6 @@ object Feeds {
 
 	val order: Comparator<Media> = compareByDescending<Media> { momentOf(it) }.thenByDescending { it.id }
 
-	/** Sorted in the feed's order, each moment read once (not twice per comparison: 5,000 items took over a second). */
-	fun sorted(items: List<Media>): List<Media> =
-		items.map { it to momentOf(it) }.sortedWith(compareByDescending<Pair<Media, Instant>> { it.second }.thenByDescending { it.first.id }).map { it.first }
-
 	/**
 	 * Puts a fresh first page over a loaded feed: the page wins for everything from its newest item down to
 	 * its oldest (new items appear, deleted ones go), and what's older than the page stays as loaded. The

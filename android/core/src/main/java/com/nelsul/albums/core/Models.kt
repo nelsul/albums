@@ -146,6 +146,8 @@ data class Media(
 	@SerialName("like_count") val likeCount: Int = 0,
 	val liked: Boolean = false,
 	@SerialName("comment_count") val commentCount: Int = 0,
+	/** When this phone last changed it (elapsed realtime; not from the API): a refresh that left earlier doesn't undo it. */
+	@kotlinx.serialization.Transient val likedAt: Long = 0,
 ) {
 	val isVideo get() = kind == "video"
 	/** When it happened: when taken, else when sent. */
@@ -199,7 +201,10 @@ data class Comment(
 data class LikeState(@SerialName("like_count") val likeCount: Int = 0, val liked: Boolean = false)
 
 @Serializable
-data class Feed(val items: List<Media> = emptyList(), val next: String? = null)
+data class Feed(val items: List<Media> = emptyList(), val next: String? = null) {
+	/** When it was asked for (elapsed realtime; not from the API). */
+	@kotlinx.serialization.Transient var at: Long = 0
+}
 
 /** Something that happened that I should know (api/API.md "Notifications"). [text] is ready to show. */
 @Serializable

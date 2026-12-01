@@ -21,11 +21,6 @@ class FeedsTest {
 		assertEquals(listOf("c", "b", "a"), Feeds.mergeTop(old, page).map { it.id })
 	}
 
-	@Test fun sortingReadsTheFeedsOrder() {
-		val items = listOf(m("a", "2026-11-11T10:00:00Z"), m("c", "2026-11-16T10:00:00Z"), m("b", "2026-11-16T10:00:00Z"), m("d", "2026-11-17T07:00:00-03:00"))
-		assertEquals(listOf("d", "c", "b", "a"), Feeds.sorted(items).map { it.id })
-	}
-
 	@Test fun anItemIsInsertedInItsPlace() {
 		val items = listOf(m("d", "2026-11-17T10:00:00Z"), m("b", "2026-11-12T10:00:00Z"), m("a", "2026-11-11T10:00:00Z"))
 		assertEquals(listOf("d", "c", "b", "a"), Feeds.inserting(items, m("c", "2026-11-16T10:00:00Z")).map { it.id })

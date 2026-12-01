@@ -151,7 +151,8 @@ object Repo {
 		when {
 			feeds.value[albumId] == null || at == null -> loadFeed(albumId)
 			SystemClock.elapsedRealtime() - at < 60_000 -> Unit
-			else -> refreshFeed(albumId)
+			// The top, plus what was still sharpening wherever it is (an older date puts it past the first page).
+			else -> refreshFeed(albumId, feeds.value[albumId].orEmpty().filter { it.isPending && it.processing != "failed" }.take(50).map { it.id }, force = true)
 		}
 	}
 
@@ -183,29 +184,48 @@ object Repo {
 	 * into what's loaded (off the main thread), plus these items, all at once (this phone's uploads, wherever
 	 * their date puts them). Without [items], at most every 30 seconds.
 	 */
-	suspend fun refreshFeed(albumId: String, items: Collection<String> = emptyList()) {
-		val old = feeds.value[albumId] ?: return loadFeed(albumId)
+	suspend fun refreshFeed(albumId: String, items: Collection<String> = emptyList(), force: Boolean = false) {
+		if (feeds.value[albumId] == null) return loadFeed(albumId)
 		val now = SystemClock.elapsedRealtime()
-		if (items.isEmpty() && lookedAt[albumId]?.let { now - it < 30_000 } == true) return
+		if (!force && items.isEmpty() && lookedAt[albumId]?.let { now - it < 30_000 } == true) return
 		val session = TokenStore.token
 		val p = feedPage(albumId)
-		val merged = withContext(Dispatchers.Default) { if (p.next == null) p.items else mergeTop(old, p.items) }
-		val ids = merged.associateBy { it.id }
 		val extra = coroutineScope {
-			items.filter { id -> ids[id]?.isPending != false }
+			items.filter { id -> p.items.none { it.id == id && !it.isPending } }
 				.map { id -> async { runCatching { Api.media(id) }.getOrNull() } }.awaitAll().filterNotNull()
 		}
-		if (!same(session)) return
-		val result = withContext(Dispatchers.Default) { extra.fold(merged) { l, m -> Feeds.inserting(l, m) } }
-		feeds.update { it + (albumId to result) }
-		lookedAt[albumId] = SystemClock.elapsedRealtime()
+		// Merged against the feed as it is when writing: a like or a deletion made meanwhile isn't undone.
+		repeat(3) {
+			if (!same(session)) return
+			val base = feeds.value[albumId] ?: return
+			val gone = forgotten.filterValues { SystemClock.elapsedRealtime() - it < 120_000 }.keys
+			val result = withContext(Dispatchers.Default) {
+				val merged = if (p.next == null) p.items else mergeTop(base, p.items)
+				val local = base.associateBy { it.id }
+				extra.fold(merged) { l, m -> Feeds.inserting(l, m) }
+					.filter { it.id !in gone }
+					// What this phone changed in the meantime (a like) wins over the older answer.
+					.map { m -> local[m.id]?.takeIf { it.likedAt > 0 && it.likedAt > p.at } ?: m }
+			}
+			if (feeds.value[albumId] === base) {
+				feeds.update { it + (albumId to result) }
+				lookedAt[albumId] = SystemClock.elapsedRealtime()
+				return
+			}
+		}
 	}
 
-	fun forget(mediaId: String, albumId: String) = feeds.update { m -> m + (albumId to (m[albumId] ?: emptyList()).filterNot { it.id == mediaId }) }
+	/** Deleted here lately: an answer that left before the deletion doesn't bring them back. */
+	private val forgotten = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+	fun forget(mediaId: String, albumId: String) {
+		forgotten[mediaId] = SystemClock.elapsedRealtime()
+		feeds.update { m -> m + (albumId to (m[albumId] ?: emptyList()).filterNot { it.id == mediaId }) }
+	}
 
 	/** Changes one item of an album's feed in place (a like, a new comment count). */
 	fun patch(albumId: String, mediaId: String, change: (Media) -> Media) =
-		feeds.update { m -> m[albumId]?.let { l -> m + (albumId to l.map { if (it.id == mediaId) change(it) else it }) } ?: m }
+		feeds.update { m -> m[albumId]?.let { l -> m + (albumId to l.map { if (it.id == mediaId) change(it).copy(likedAt = SystemClock.elapsedRealtime()) else it }) } ?: m }
 
 	/** Replaces one album as the server now has it (after changing its cover). */
 	fun put(a: Album) = albums.update { l -> l?.map { if (it.id == a.id) a else it } }

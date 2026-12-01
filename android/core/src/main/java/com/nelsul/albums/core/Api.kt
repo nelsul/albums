@@ -93,8 +93,11 @@ object Http {
 object Api {
 	val base: String = BuildConfig.API_BASE_URL
 
-	suspend inline fun <reified T> get(path: String, query: Map<String, String?> = emptyMap()): T =
-		Http.json.decodeFromString(Http.execute(Http.request(base, "GET", path, query)))
+	/** Read off the main thread: a page of 500 photos is a big answer. */
+	suspend inline fun <reified T> get(path: String, query: Map<String, String?> = emptyMap()): T {
+		val text = Http.execute(Http.request(base, "GET", path, query))
+		return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Http.json.decodeFromString(text) }
+	}
 
 	suspend inline fun <reified B, reified T> post(path: String, body: B): T =
 		Http.json.decodeFromString(Http.execute(Http.request(base, "POST", path, body = Http.jsonBody(body))))
@@ -114,8 +117,10 @@ object Api {
 	suspend fun members(albumId: String): List<Member> = get("/api/albums/$albumId/members")
 	/** The owner removes someone, or I leave (my own id). */
 	suspend fun removeMember(albumId: String, userId: String) = delete("/api/albums/$albumId/members/$userId")
-	suspend fun feed(albumId: String, before: String? = null, limit: Int = 60): Feed =
-		get("/api/albums/$albumId/media", mapOf("before" to before, "limit" to limit.toString()))
+	suspend fun feed(albumId: String, before: String? = null, limit: Int = 60): Feed {
+		val asked = android.os.SystemClock.elapsedRealtime()
+		return get<Feed>("/api/albums/$albumId/media", mapOf("before" to before, "limit" to limit.toString())).also { it.at = asked }
+	}
 	suspend fun media(id: String): Media = get("/api/media/$id")
 	suspend fun deleteMedia(id: String) = delete("/api/media/$id")
 

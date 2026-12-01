@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -110,7 +111,6 @@ fun AlbumScreen(
 	val covers by Repo.covers.collectAsState()
 	val jobs by Uploads.jobs.collectAsState()
 	val arrivals by Uploads.arrivals.collectAsState()
-	val sentBytes by Uploads.sent.collectAsState()
 	val album = albums?.firstOrNull { it.id == albumId }
 	val feed = feeds[albumId]
 	var error by remember { mutableStateOf<String?>(null) }
@@ -118,6 +118,7 @@ fun AlbumScreen(
 	val scope = rememberCoroutineScope()
 	var choosingCover by remember { mutableStateOf(false) }
 	var mapFocus by rememberSaveable { mutableStateOf<String?>(null) }
+	var refreshing by remember { mutableStateOf(false) }
 	var menu by remember { mutableStateOf(false) }
 	var selection by remember { mutableStateOf<Set<String>?>(null) }
 	/** Where a sideways drag began, and what was picked before it (it adds to that, or takes from it). */
@@ -201,10 +202,13 @@ fun AlbumScreen(
 	val sending = jobs.count { it.albumId == albumId && it.active }
 	val failed = jobs.count { it.albumId == albumId && it.state == UploadJob.State.Failed }
 	val waiting = all.take(100).any { it.isPending && it.processing != "failed" } || sending > 0 || localIds.isNotEmpty()
-	LaunchedEffect(albumId, waiting) {
+	// Photos still on their way or being optimized sharpen by themselves: this phone's every few seconds,
+	// other people's a little less often.
+	val own = localIds.isNotEmpty() || sending > 0
+	LaunchedEffect(albumId, waiting, own) {
 		while (waiting) {
-			kotlinx.coroutines.delay(4000)
-			runCatching { Repo.refreshFeed(albumId, localIds) }
+			kotlinx.coroutines.delay(if (own) 4000 else 15000)
+			runCatching { Repo.refreshFeed(albumId, localIds, force = true) }
 			forgetArrived()
 		}
 	}
@@ -217,58 +221,67 @@ fun AlbumScreen(
 	fun saveNow(picked: List<com.nelsul.albums.core.Media>) {
 		android.widget.Toast.makeText(ctx, Saver.message(Saver.save(ctx, picked), picked.size), android.widget.Toast.LENGTH_LONG).show()
 		selection = null
+		dragBase = null
 	}
-	fun menuFor(m: com.nelsul.albums.core.Media): List<TileAction> = buildList {
+	val latestMenu by rememberUpdatedState<(com.nelsul.albums.core.Media) -> List<TileAction>>({ m -> buildList {
 		if (m.canSave) add(TileAction("Salvar na galeria", Icons.download) { saveNow(listOf(m)) })
 		if (m.lat != null && m.lng != null) add(TileAction("Ver no mapa", Icons.map) { mapFocus = m.id; tab = AlbumTab.Map })
 		add(TileAction("Selecionar", Icons.check) { tab = AlbumTab.Photos; selection = if (m.canSave) setOf(m.id) else emptySet() })
 		if (album.isOwner || m.uploader.id == me?.id) add(TileAction("Apagar", Icons.trash, destructive = true) { deleting = m })
-	}
+	} })
+	val tileMenu = remember { TileMenu { m -> latestMenu(m) } }
+	zoom.hasPhotos = items.isNotEmpty() || mine.isNotEmpty()
 	WarmFullWidth(zoom) { key -> feedById[key] }
 
 	Box(Modifier.fillMaxSize().background(p.bg)) {
 		when (tab) {
-			AlbumTab.Photos -> ZoomGrid(
-				zoom, Modifier.fillMaxSize(),
-				contentPadding = PaddingValues(bottom = bottomPad),
-				selecting = selection != null,
-				onDragSelect = { a, b ->
-					val i = items.indexOfFirst { it.id == a }
-					val j = items.indexOfFirst { it.id == b }
-					if (i >= 0 && j >= 0) {
-						val base = dragBase ?: ((selection ?: emptySet()) to (items[i].id !in (selection ?: emptySet()))).also { dragBase = it }
-						val range = items.subList(min(i, j), max(i, j) + 1).filter { it.canSave }.mapTo(HashSet()) { it.id }
-						// Starting on a picked tile unpicks; on an empty one, picks.
-						selection = if (base.second) base.first + range else base.first - range
-					}
-				},
-			) { slot ->
-				item(span = { GridItemSpan(maxLineSpan) }, key = "hero", contentType = "hero") {
-					Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else 400.dp, live = slot.live)
-				}
-				if (isTrip) item(span = { GridItemSpan(maxLineSpan) }, key = "days", contentType = "days") {
-					DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it }
-				}
-				item(span = { GridItemSpan(maxLineSpan) }, key = "head", contentType = "head") {
-					SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) }
-				}
-				error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }, key = "error") { Text(e, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
-				if (selection == null) items(mine, key = { "local-" + it.id }, contentType = { "local" }) { j -> LocalTile(j, sentBytes[j.id], p, onClick = onUploads) }
-				items(items, key = { it.id }, contentType = { "tile" }) { m ->
-					Tile(m, p, slot.columns, slot.tilePx, chosen = choosingCover && m.id == album.coverMediaId, picked = selection?.let { m.id in it },
-						live = slot.live, standIn = m.gridUrl.takeIf { it.isNotEmpty() }?.let { com.nelsul.albums.core.mediaKey(it) + "@" + standInPx },
-						menu = if (selection == null && !choosingCover) menuFor(m) else emptyList(), onClick = {
-						val sel = selection
-						when {
-							sel != null -> if (m.canSave) selection = if (m.id in sel) sel - m.id else sel + m.id
-							choosingCover -> { choosingCover = false; changeCover { Api.setCover(albumId, m.id) } }
-							else -> onPhoto(m.id, day)
+			AlbumTab.Photos -> androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+				refreshing, { refreshing = true; scope.launch { runCatching { Repo.loadAlbum(albumId); Repo.refreshFeed(albumId, force = true) }; refreshing = false } },
+				Modifier.fillMaxSize(),
+			) {
+				ZoomGrid(
+					zoom, Modifier.fillMaxSize(),
+					contentPadding = PaddingValues(bottom = bottomPad),
+					selecting = selection != null,
+					onDragEnd = { dragBase = null },
+					onDragSelect = { a, b ->
+						val i = items.indexOfFirst { it.id == a }
+						val j = items.indexOfFirst { it.id == b }
+						if (i >= 0 && j >= 0) {
+							val base = dragBase ?: ((selection ?: emptySet()) to (items[i].id !in (selection ?: emptySet()))).also { dragBase = it }
+							val range = items.subList(min(i, j), max(i, j) + 1).filter { it.canSave }.mapTo(HashSet()) { it.id }
+							// Starting on a picked tile unpicks; on an empty one, picks.
+							selection = if (base.second) base.first + range else base.first - range
 						}
-					})
-				}
-				if (emptyHere) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-					Text(if (day != null) "Nenhuma foto neste dia." else "Nenhuma foto ainda. Toque em + para enviar as suas.",
-						style = Type.body, color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 24.dp))
+					},
+				) { slot ->
+					item(span = { GridItemSpan(maxLineSpan) }, key = "hero", contentType = "hero") {
+						Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else 400.dp, live = slot.live)
+					}
+					if (isTrip) item(span = { GridItemSpan(maxLineSpan) }, key = "days", contentType = "days") {
+						DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it }
+					}
+					item(span = { GridItemSpan(maxLineSpan) }, key = "head", contentType = "head") {
+						SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) }
+					}
+					error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }, key = "error") { Text(e, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
+					if (selection == null) items(mine, key = { "local-" + it.id }, contentType = { "local" }) { j -> LocalTile(j, p, onClick = onUploads) }
+					items(items, key = { it.id }, contentType = { "tile" }) { m ->
+						Tile(m, p, slot.columns, slot.tilePx, chosen = choosingCover && m.id == album.coverMediaId, picked = selection?.let { m.id in it },
+							live = slot.live, standIn = m.gridUrl.takeIf { it.isNotEmpty() }?.let { com.nelsul.albums.core.mediaKey(it) + "@" + standInPx },
+							tileMenu = if (selection == null && !choosingCover) tileMenu else null, onClick = {
+							val sel = selection
+							when {
+								sel != null -> if (m.canSave) selection = if (m.id in sel) sel - m.id else sel + m.id
+								choosingCover -> { choosingCover = false; changeCover { Api.setCover(albumId, m.id) } }
+								else -> onPhoto(m.id, day)
+							}
+						})
+					}
+					if (emptyHere) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+						Text(if (day != null) "Nenhuma foto neste dia." else "Nenhuma foto ainda. Toque em + para enviar as suas.",
+							style = Type.body, color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 24.dp))
+					}
 				}
 			}
 			AlbumTab.Roteiro -> RoteiroTab(album, p, day, onDay = { day = it }, onPhoto = { onPhoto(it, null) }, onExpired = onExpired)
@@ -327,7 +340,7 @@ fun AlbumScreen(
 				}
 				val saveable = items.filter { it.canSave }
 				val allPicked = saveable.isNotEmpty() && saveable.all { it.id in sel }
-				Glass(Modifier.height(52.dp).clip(CircleShape).clickable(role = Role.Button) { selection = if (allPicked) emptySet() else saveable.mapTo(HashSet()) { it.id } }, CircleShape, color = p.glass) {
+				Glass(Modifier.height(52.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (allPicked) "Desmarcar todas" else "Selecionar todas") { selection = if (allPicked) emptySet() else saveable.mapTo(HashSet()) { it.id } }, CircleShape, color = p.glass) {
 					Text(if (allPicked) "Nenhuma" else "Todas", style = Type.button, color = p.text, modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp))
 				}
 				if (sel.isEmpty()) Glass(Modifier.weight(1f).height(52.dp), CircleShape, color = p.glass) {

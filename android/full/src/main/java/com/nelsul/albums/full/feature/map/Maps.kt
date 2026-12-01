@@ -162,7 +162,7 @@ fun PinMap(
 			// One place: the area around it (about 8 km), not a street.
 			points.size == 1 -> m.moveCamera(CameraUpdateFactory.newLatLngZoom(points[0], 11.5))
 			points.size > 1 -> runCatching {
-				m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(), pad, pad + (top * density).toInt(), pad, pad + (bottom * density).toInt()))
+				m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(mainGroup(points)).build(), pad, pad + (top * density).toInt(), pad, pad + (bottom * density).toInt()))
 			}
 		}
 		val loader = SingletonImageLoader.get(ctx)
@@ -178,6 +178,21 @@ fun PinMap(
 }
 
 private fun iconKey(p: Pin) = "pin-${p.id}-${p.number ?: ""}"
+
+/**
+ * Where most of the pins are: a trip with one photo from home shouldn't open on the whole country. When
+ * the pins spread over more than ~600 km, those within ~300 km of the middle one (by latitude and
+ * longitude), if that's at least half of them.
+ */
+private fun mainGroup(points: List<LatLng>): List<LatLng> {
+	if (points.size < 3) return points
+	val lat = points.map { it.latitude }.sorted()[points.size / 2]
+	val lng = points.map { it.longitude }.sorted()[points.size / 2]
+	val mid = LatLng(lat, lng)
+	if (points.maxOf { it.distanceTo(mid) } < 600_000) return points
+	val near = points.filter { it.distanceTo(mid) < 300_000 }
+	return if (near.size * 2 >= points.size && near.size >= 2) near else points
+}
 
 /** A round picture with a white ring (or a colored dot without one), and a numbered badge for stops. */
 private fun pinBitmap(photo: Bitmap?, p: Pin, side: Int, density: Float): Bitmap {

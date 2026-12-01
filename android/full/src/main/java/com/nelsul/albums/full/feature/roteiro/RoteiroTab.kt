@@ -142,7 +142,9 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 	Box(Modifier.fillMaxSize().background(p.bg)) {
 		LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 140.dp)) {
 			item(key = "map") {
-				Box(Modifier.fillMaxWidth().height(360.dp)) {
+				// About a third of the screen: the day's list still shows under it on a small phone.
+				val mapHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.36f).coerceIn(200f, 360f).dp
+				Box(Modifier.fillMaxWidth().height(mapHeight)) {
 					if (pins.isNotEmpty()) PinMap(pins, Modifier.fillMaxSize(), route = points, accent = p.accent.toArgb(), padding = 70) { id ->
 						if (!id.startsWith("stay-")) { openPlace = id; openStop = stops.firstOrNull { it.placeId == id }?.id } else stays = true
 					}

@@ -31,6 +31,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,13 +141,18 @@ internal fun DayTickets(days: List<LocalDate>, selected: LocalDate?, total: Int,
 		if (placed) state.animateScrollToItem(target) else placed = true
 	}
 	LazyRow(Modifier.fillMaxWidth().padding(top = 18.dp), state, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 4.dp)) {
-		item { Ticket("TUDO", "$total", selected == null, p) { onPick(null) } }
-		items(days) { d -> Ticket(if (d == today) "HOJE" else d.weekdayShort, d.short, selected == d, p, faded = grouped[d].isNullOrEmpty()) { onPick(d) } }
+		item { Ticket("TUDO", "$total", selected == null, p, spoken = "Todos os dias, ${if (total == 1) "1 foto" else "$total fotos"}") { onPick(null) } }
+		items(days) { d ->
+			val n = grouped[d]?.size ?: 0
+			val long = d.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", java.util.Locale.forLanguageTag("pt-BR")))
+			Ticket(if (d == today) "HOJE" else d.weekdayShort, d.short, selected == d, p, faded = n == 0,
+				spoken = "${if (d == today) "Hoje, dia" else "Dia"} ${days.indexOf(d) + 1}, $long, ${if (n == 1) "1 foto" else "$n fotos"}") { onPick(d) }
+		}
 	}
 }
 
 @Composable
-private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded: Boolean = false, onClick: () -> Unit) {
+private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded: Boolean = false, spoken: String? = null, onClick: () -> Unit) {
 	val fill = if (on) p.pick else p.surface
 	val edge = if (on) p.pickEdge else p.ticketEdge
 	val ink = if (on) p.pickInk else p.text
@@ -156,7 +165,8 @@ private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded
 					drawCircle(p.bg, 5.dp.toPx(), Offset(0f, size.height / 2))
 					drawCircle(p.bg, 5.dp.toPx(), Offset(size.width, size.height / 2))
 				}
-				.clickable(role = Role.Tab, onClick = onClick),
+				.clickable(role = Role.Tab, onClick = onClick)
+				.then(if (spoken != null) Modifier.semantics(mergeDescendants = true) { contentDescription = spoken; selected = on } else Modifier),
 			contentAlignment = Alignment.Center,
 		) {
 			Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -174,7 +184,7 @@ internal fun SectionHeader(day: LocalDate?, n: Int, loaded: Boolean, selection: 
 	Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
 		Text(
 			when {
-				selection != null -> if (selection.isEmpty()) "Escolha o que salvar" else "${selection.size} ${if (selection.size == 1) "escolhido" else "escolhidos"}"
+				selection != null -> if (selection.isEmpty()) "Escolha o que salvar" else "${selection.size} ${if (selection.size == 1) "selecionada" else "selecionadas"}"
 				day != null -> day.weekdayShort.lowercase().replaceFirstChar { it.uppercase() } + ", " + day.short
 				else -> "Todas as fotos"
 			},
@@ -199,6 +209,14 @@ internal fun SectionHeader(day: LocalDate?, n: Int, loaded: Boolean, selection: 
 internal class TileAction(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val destructive: Boolean = false, val run: () -> Unit)
 
 /**
+ * Builds a tile's menu when it's held. One instance for the screen (it reads the screen's latest state), so
+ * passing it to every tile doesn't make them all draw again on each change.
+ */
+internal class TileMenu(private val build: (Media) -> List<TileAction>) {
+	fun of(m: Media) = build(m)
+}
+
+/**
  * A photo at the gallery's level. One per row: the whole photo, uncropped, with its likes and comments under it.
  * Three per row or fewer: likes and comments on the tile. Levels share decode sizes ([tilePixels]), so a pinch
  * reuses what's decoded. At one per row, a near-square photo shows its 3-per-row tile ([standIn]) until the
@@ -207,9 +225,10 @@ internal class TileAction(val label: String, val icon: androidx.compose.ui.graph
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: Boolean = false, picked: Boolean? = null, live: Boolean = true, standIn: String? = null, menu: List<TileAction> = emptyList(), onClick: () -> Unit) {
+internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: Boolean = false, picked: Boolean? = null, live: Boolean = true, standIn: String? = null, tileMenu: TileMenu? = null, onClick: () -> Unit) {
 	val one = columns == 1
 	var menuOpen by remember { mutableStateOf(false) }
+	val menu = if (menuOpen && tileMenu != null) tileMenu.of(m) else emptyList()
 	Column {
 		Box(
 			Modifier.fillMaxWidth().aspectRatio(if (one) (m.aspect ?: 1f).coerceIn(0.5f, 2.2f) else 1f).background(p.tile)
@@ -218,8 +237,8 @@ internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: 
 				.combinedClickable(
 					role = if (picked != null) Role.Checkbox else Role.Image,
 					onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir",
-					onLongClickLabel = if (menu.isNotEmpty()) "Mais opções" else null,
-					onLongClick = if (menu.isNotEmpty()) ({ menuOpen = true }) else null,
+					onLongClickLabel = if (tileMenu != null) "Mais opções" else null,
+					onLongClick = if (tileMenu != null) ({ menuOpen = true }) else null,
 					onClick = onClick,
 				),
 		) {
@@ -232,7 +251,7 @@ internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: 
 				val stand = standIn?.takeIf { one && (m.aspect ?: 0f) in 0.85f..1.18f }
 				if (best.isNotEmpty()) MediaImage(best, Modifier.fillMaxSize(), sizePx = tilePx, contentScale = ContentScale.Crop, standIn = stand)
 			}
-			if (menu.isNotEmpty()) DropdownMenu(menuOpen, { menuOpen = false }, containerColor = p.surface, shape = RoundedCornerShape(18.dp)) {
+			if (menuOpen) DropdownMenu(menuOpen, { menuOpen = false }, containerColor = p.surface, shape = RoundedCornerShape(18.dp)) {
 				menu.forEach { a ->
 					val tint = if (a.destructive) Color(0xFFFF6B6B) else p.text
 					DropdownMenuItem({ Text(a.label, style = Type.body, color = tint) }, { menuOpen = false; a.run() },
@@ -279,7 +298,10 @@ private fun Counts(m: Media, modifier: Modifier) {
 
 /** A file still on this phone, on its way: the local picture, dimmed, with the progress around it. */
 @Composable
-internal fun LocalTile(job: UploadJob, sent: Long?, p: AlbumPalette, onClick: () -> Unit) {
+internal fun LocalTile(job: UploadJob, p: AlbumPalette, onClick: () -> Unit) {
+	// Only these tiles follow the bytes in flight (several times a second while sending), not the whole album.
+	val sentBytes by com.nelsul.albums.core.upload.Uploads.sent.collectAsState()
+	val sent = sentBytes[job.id]
 	val failed = job.state == UploadJob.State.Failed
 	val progress = when (job.state) {
 		UploadJob.State.Done, UploadJob.State.Finishing -> 1f

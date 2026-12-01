@@ -132,10 +132,15 @@ object Uploads {
 		return Batch(done, done + active.size, failed)
 	}
 
-	/** Finished uploads whose photo the album now has ready from the server: their rows can go. */
+	/**
+	 * Finished uploads whose photo the album now has ready from the server: their rows can go, once their
+	 * whole pick is done (so "Enviando 2 de 3" never goes back to "0 de 1").
+	 */
 	fun forgetArrived(ready: Set<String>) {
-		if (_jobs.value.none { it.state == UploadJob.State.Done && it.mediaId in ready }) return
-		synchronized(this) { _jobs.update { l -> l.filterNot { it.state == UploadJob.State.Done && it.mediaId in ready } }; save() }
+		val going = _jobs.value.filter { it.active }.mapTo(HashSet()) { it.albumId to it.createdAt }
+		fun gone(j: UploadJob) = j.state == UploadJob.State.Done && j.mediaId in ready && (j.albumId to j.createdAt) !in going
+		if (_jobs.value.none(::gone)) return
+		synchronized(this) { _jobs.update { l -> l.filterNot(::gone) }; save() }
 	}
 
 	/** Queues picked files for an album. The same gallery item already on its way is skipped. */

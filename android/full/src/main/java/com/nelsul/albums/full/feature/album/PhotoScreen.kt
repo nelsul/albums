@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -209,8 +211,10 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 			val m = items[i]
 			Box(Modifier.fillMaxSize().pointerInput(m.id) {
 				detectTapGestures(onTap = { chrome = !chrome; touchedAt = android.os.SystemClock.uptimeMillis() }, onDoubleTap = {
-					if (!m.liked) undoLike = m
-					toggleLike(m, only = true); burst++
+					// The photo as it is now (the gesture outlives the item it started with: liked since?).
+					val now = Repo.feeds.value[albumId]?.firstOrNull { it.id == m.id } ?: m
+					if (!now.liked) undoLike = now
+					toggleLike(now, only = true); burst++
 				})
 			}, contentAlignment = Alignment.Center) {
 				val aspect = (if (m.isVideo && i == pager.currentPage) videoAspect else null) ?: m.aspect ?: 1f
@@ -272,7 +276,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 									overflow = TextOverflow.Ellipsis, onTextLayout = { if (!open) more = it.hasVisualOverflow },
 									modifier = Modifier.clickable(enabled = more && !open, onClickLabel = "Ler tudo") { open = true })
 								if (more && !open) Text("mais", style = Type.label.copy(fontWeight = FontWeight.Bold), color = Color.White,
-									modifier = Modifier.heightIn(min = 32.dp).clickable(role = Role.Button, onClickLabel = "Ler a legenda inteira") { open = true })
+									modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = "Ler a legenda inteira") { open = true }.padding(vertical = 12.dp))
 							}
 							error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C)) }
 						}
@@ -347,7 +351,7 @@ private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, count:
 			contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(26.dp), tint = tint) }
 		// The number of likes opens who liked.
 		if (count != null) Text(count, style = Type.small.copy(fontWeight = FontWeight.Bold), color = Color.White,
-			modifier = if (onCount != null) Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Ver quem curtiu", onClick = onCount).padding(horizontal = 10.dp, vertical = 4.dp) else Modifier)
+			modifier = if (onCount != null) Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Ver quem curtiu", onClick = onCount).wrapContentSize() else Modifier)
 	}
 }
 
@@ -374,7 +378,7 @@ private fun VideoControls(player: ExoPlayer, p: AlbumPalette, onTouch: () -> Uni
 		Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (playing) "Pausar" else "Tocar") {
 			if (player.playWhenReady) player.pause() else player.play(); playing = player.playWhenReady; onTouch()
 		}, contentAlignment = Alignment.Center) { Icon(if (playing) Icons.pause else Icons.play, null, Modifier.size(20.dp), tint = Color.White) }
-		Slider(pos, { dragging = true; pos = it }, Modifier.weight(1f).height(44.dp), onValueChangeFinished = {
+		Slider(pos, { dragging = true; pos = it; onTouch() }, Modifier.weight(1f).height(44.dp), onValueChangeFinished = {
 			if (player.duration > 0) player.seekTo((pos * player.duration).toLong()); dragging = false
 		}, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = p.accent, inactiveTrackColor = Color(0x55FFFFFF)))
 		Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (muted) "Ligar o som" else "Tirar o som") {
