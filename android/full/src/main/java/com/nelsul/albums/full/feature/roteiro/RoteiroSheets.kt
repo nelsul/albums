@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,7 +118,7 @@ private fun Chips(options: List<Pair<String, String>>, selected: String, p: Albu
 		options.forEach { (id, label) ->
 			val on = id == selected
 			Text(label, style = Type.label, color = if (on) p.accentInk else p.text,
-				modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (on) p.accent else p.bg).clickable(role = Role.RadioButton) { onPick(id) }
+				modifier = Modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (on) p.accent else p.bg).selectable(on, role = Role.RadioButton) { onPick(id) }
 					.padding(horizontal = 16.dp, vertical = 12.dp))
 		}
 	}

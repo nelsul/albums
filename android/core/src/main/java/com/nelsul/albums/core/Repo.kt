@@ -172,16 +172,20 @@ object Repo {
 	 * once complete (not page by page: each change redraws the grid). When the album is already on screen,
 	 * the new list replaces it once complete.
 	 */
-	/** Feeds being loaded: a second load of the same album waits for the first instead of asking again. */
-	private val loading = mutableMapOf<String, kotlinx.coroutines.Deferred<Unit>>()
+	/**
+	 * Feeds being loaded: a second load of the same album waits for the first instead of asking again. The
+	 * load belongs to no screen (a photo opened over its album, then left, would cancel the album's load
+	 * too): each screen only stops waiting for it.
+	 */
+	private val loading = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Unit>>()
+	private val loads = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
 
 	suspend fun loadFeed(albumId: String) {
-		loading[albumId]?.takeIf { it.isActive }?.let { return it.await() }
-		val job = kotlinx.coroutines.CompletableDeferred<Unit>()
-		loading[albumId] = job
-		try { loadFeedNow(albumId); job.complete(Unit) }
-		catch (e: Throwable) { job.completeExceptionally(e); throw e }
-		finally { if (loading[albumId] === job) loading.remove(albumId) }
+		val load = loading[albumId]?.takeIf { it.isActive } ?: loads.async { loadFeedNow(albumId) }.also { d ->
+			loading[albumId] = d
+			d.invokeOnCompletion { loading.remove(albumId, d) }
+		}
+		load.await()
 	}
 
 	private suspend fun loadFeedNow(albumId: String) {

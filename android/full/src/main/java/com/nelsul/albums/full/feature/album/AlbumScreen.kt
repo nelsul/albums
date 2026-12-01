@@ -170,7 +170,8 @@ fun AlbumScreen(
 		pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
 	}
 	val addPhotos = {
-		askThenPick.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.ACCESS_MEDIA_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
+		// Notifications are asked on the home screen, with what they're for; not here, without a word.
+		askThenPick.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.ACCESS_MEDIA_LOCATION))
 	}
 	// "Enviar fotos" (a shortcut, or the widget) opens the picker right away.
 	LaunchedEffect(pickNow) { if (pickNow) addPhotos() }
@@ -199,7 +200,8 @@ fun AlbumScreen(
 	val feedById = remember(all) { all.associateBy { it.id } }
 	// This phone's own files on their way show from the local picture until the album has them sharp.
 	val mine = jobs.filter { j -> j.albumId == albumId && (j.state != UploadJob.State.Done || feedById[j.mediaId]?.isPending != false) }
-		.filter { day == null || localDay(it.takenAt) == day }
+		// Without a capture date: the day it was picked (it was left out of every day).
+		.filter { day == null || localDay(it.takenAt ?: java.time.Instant.ofEpochMilli(it.createdAt).takeIf { _ -> it.createdAt > 0 }?.toString()) == day }
 	val localIds = mine.mapNotNull { it.mediaId }.toSet()
 	val items = shown.filter { it.id !in localIds }
 	val sending = jobs.count { it.albumId == albumId && it.active }
@@ -417,7 +419,7 @@ private fun TabBar(tab: AlbumTab, tabs: List<AlbumTab>, p: AlbumPalette, onTab: 
 				val on = t == tab
 				Box(Modifier.height(44.dp).clip(CircleShape).background(if (on) p.text.copy(alpha = 0.16f) else Color.Transparent)
 					.selectable(on, role = Role.Tab) { onTab(t) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-					Text(t.label, style = Type.label.copy(fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold), color = if (on) p.text else p.muted)
+					Text(t.label, style = Type.label.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(Type.label.fontSize.value, 1.3f), fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold), color = if (on) p.text else p.muted, maxLines = 1)
 				}
 			}
 		}

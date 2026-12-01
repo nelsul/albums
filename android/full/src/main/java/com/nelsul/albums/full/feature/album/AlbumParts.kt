@@ -58,6 +58,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -171,7 +174,8 @@ private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded
 					drawCircle(p.bg, 5.dp.toPx(), Offset(size.width, size.height / 2))
 				}
 				.clickable(role = Role.Tab, onClick = onClick)
-				.then(if (spoken != null) Modifier.semantics(mergeDescendants = true) { contentDescription = spoken; selected = on } else Modifier),
+				// Read once, as a sentence (not the sentence and then "HOJE, 01/12" again).
+				.then(if (spoken != null) Modifier.clearAndSetSemantics { contentDescription = spoken; selected = on; role = Role.Tab; onClick { onClick(); true } } else Modifier),
 			contentAlignment = Alignment.Center,
 		) {
 			Column(horizontalAlignment = Alignment.CenterHorizontally) {

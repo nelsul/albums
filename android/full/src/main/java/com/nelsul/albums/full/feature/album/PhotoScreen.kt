@@ -158,9 +158,8 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 	// Sideways for the photos and videos (a phone keeps the rest of the app upright).
 	val activity = ctx as? android.app.Activity
 	DisposableEffect(activity) {
-		val before = activity?.requestedOrientation
-		activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-		onDispose { if (before != null) activity.requestedOrientation = before }
+		if (activity != null) com.nelsul.albums.full.Upright.photoShown(activity)
+		onDispose { if (activity != null) com.nelsul.albums.full.Upright.photoHidden(activity) }
 	}
 	// Liked with a double tap: a moment to take it back.
 	var undoLike by remember { mutableStateOf<Media?>(null) }
@@ -227,7 +226,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 				Box((if (landscape) Modifier.aspectRatio(aspect) else Modifier.fillMaxWidth().aspectRatio(aspect)).sharedMedia(m.id, enabled = i == startIndex)) {
 					if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize(), ContentScale.Crop, blur = true)
 					if (m.gridUrl.isNotEmpty()) MediaImage(m.gridUrl, Modifier.fillMaxSize(), sizePx = 480, contentScale = ContentScale.Crop)
-					if (m.fullUrl.isNotEmpty()) MediaImage(m.fullUrl, Modifier.fillMaxSize(), sizePx = 1600, contentScale = ContentScale.Crop, description = "Foto de ${m.uploader.name}")
+					if (m.fullUrl.isNotEmpty()) MediaImage(m.fullUrl, Modifier.fillMaxSize(), sizePx = 1600, contentScale = ContentScale.Crop, description = (if (m.isVideo) "Vídeo de " else "Foto de ") + m.uploader.name.ifEmpty { "alguém" })
 					if (m.isVideo && i == pager.currentPage && m.playUrl.isNotEmpty()) {
 						PlayerSurface(player, Modifier.fillMaxSize().graphicsLayer { alpha = if (rendered) 1f else 0f })
 					}
@@ -389,9 +388,14 @@ private fun VideoControls(player: ExoPlayer, p: AlbumPalette, onTouch: () -> Uni
 		}
 	}
 	Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-		Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (playing) "Pausar" else "Tocar") {
-			if (player.playWhenReady) player.pause() else player.play(); playing = player.playWhenReady; onTouch()
-		}, contentAlignment = Alignment.Center) { Icon(if (playing) Icons.pause else Icons.play, if (playing) "Pausar" else "Tocar", Modifier.size(20.dp), tint = Color.White) }
+		// A video that failed: the same button tries again.
+		val failed = player.playerError != null
+		Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (failed) "Tentar de novo" else if (playing) "Pausar" else "Tocar") {
+			if (failed) { player.prepare(); player.play() } else if (player.playWhenReady) player.pause() else player.play()
+			playing = player.playWhenReady; onTouch()
+		}, contentAlignment = Alignment.Center) {
+			Icon(if (failed) Icons.retry else if (playing) Icons.pause else Icons.play, if (failed) "Tentar de novo" else if (playing) "Pausar" else "Tocar", Modifier.size(20.dp), tint = Color.White)
+		}
 		Slider(pos, { dragging = true; pos = it; onTouch() }, Modifier.weight(1f).height(44.dp), onValueChangeFinished = {
 			if (player.duration > 0) player.seekTo((pos * player.duration).toLong()); dragging = false
 		}, colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = p.accent, inactiveTrackColor = Color(0x55FFFFFF)))
