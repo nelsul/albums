@@ -11,6 +11,12 @@ struct PhotoView: View {
 	@EnvironmentObject private var repo: Repo
 	@Environment(\.dismiss) private var dismiss
 	@State private var chrome = true
+	@State private var commenting: Media?
+	@State private var liking: Media?
+	@State private var captioning: Media?
+	@State private var caption = ""
+	@State private var deleting: Media?
+	@State private var error: String?
 
 	init(albumID: String, items: [Media], start: String) {
 		self.albumID = albumID
@@ -35,6 +41,58 @@ struct PhotoView: View {
 		.toolbar(.hidden, for: .navigationBar)
 		.toolbar(.hidden, for: .tabBar)
 		.statusBarHidden(!chrome)
+		.sheet(item: $commenting) { m in CommentsSheet(albumID: albumID, media: m).presentationDetents([.medium, .large]) }
+		.sheet(item: $liking) { m in LikesSheet(media: m).presentationDetents([.medium]) }
+		.alert("Legenda", isPresented: Binding(get: { captioning != nil }, set: { if !$0 { captioning = nil } })) {
+			TextField("Escreva uma legenda", text: $caption)
+			Button("Salvar") { saveCaption() }
+			Button("Cancelar", role: .cancel) {}
+		}
+		.confirmationDialog("Apagar para todo mundo?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+			Button("Apagar", role: .destructive) { deleteCurrent() }
+		} message: { Text("Some do álbum para todos, com curtidas e comentários.") }
+		.alert(error ?? "", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} }
+	}
+
+	private var isOwner: Bool { repo.album(albumID)?.isOwner == true }
+	private func isMine(_ m: Media) -> Bool { m.uploader.id == repo.me?.id }
+
+	private func menu(_ m: Media) -> some View {
+		Menu {
+			if isMine(m) { Button { caption = m.caption; captioning = m } label: { Label("Editar legenda", systemImage: "text.bubble") } }
+			if isOwner, !m.isVideo { Button { setCover(m) } label: { Label("Usar como capa", systemImage: "photo.on.rectangle") } }
+			Button { liking = m } label: { Label("Quem curtiu", systemImage: "heart.text.square") }
+			if isMine(m) || isOwner { Button(role: .destructive) { deleting = m } label: { Label("Apagar", systemImage: "trash") } }
+		} label: {
+			Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundStyle(Ink.text).frame(width: 44, height: 44)
+		}
+		.glassEffect(.regular.interactive(), in: Circle())
+		.accessibilityLabel("Mais opções")
+	}
+
+	private func saveCaption() {
+		guard let m = captioning else { return }
+		let text = caption
+		Task {
+			do { let new = try await API.setCaption(m.id, text); repo.patch(albumID, m.id) { $0.caption = new.caption } } catch { self.error = repo.handle(error) }
+		}
+	}
+
+	private func setCover(_ m: Media) {
+		Task {
+			do { repo.put(try await API.setCover(albumID, mediaID: m.id)) } catch { self.error = repo.handle(error) }
+		}
+	}
+
+	private func deleteCurrent() {
+		guard let m = deleting else { return }
+		Task {
+			do {
+				try await API.deleteMedia(m.id)
+				repo.forget(m.id, in: albumID)
+				dismiss()
+			} catch { self.error = repo.handle(error) }
+		}
 	}
 
 	@ViewBuilder private func page(_ m: Media) -> some View {
@@ -62,7 +120,7 @@ struct PhotoView: View {
 				.foregroundStyle(Ink.text)
 			}
 			Spacer()
-			Color.clear.frame(width: 44, height: 44)
+			if let media { menu(media) } else { Color.clear.frame(width: 44, height: 44) }
 		}
 		.padding(.horizontal, 16).padding(.top, 4)
 	}
@@ -86,11 +144,13 @@ struct PhotoView: View {
 					}
 					.glassEffect(.regular.interactive(), in: Capsule())
 					.accessibilityLabel(m.liked ? "Descurtir, \(m.likeCount) curtidas" : "Curtir, \(m.likeCount) curtidas")
-					Label { Text("\(m.commentCount)").monospacedDigit() } icon: { Image(systemName: "bubble.left") }
-						.font(Type.text(16, .bold)).foregroundStyle(Ink.text)
-						.padding(.horizontal, 18).frame(height: 56)
-						.glassEffect(.regular, in: Capsule())
-						.accessibilityLabel("\(m.commentCount) comentários")
+					Button { commenting = m } label: {
+						Label { Text("\(m.commentCount)").monospacedDigit() } icon: { Image(systemName: "bubble.left") }
+							.font(Type.text(16, .bold)).foregroundStyle(Ink.text)
+							.padding(.horizontal, 18).frame(height: 56)
+					}
+					.glassEffect(.regular.interactive(), in: Capsule())
+					.accessibilityLabel("Comentários, \(m.commentCount)")
 					Spacer()
 					if m.canSave {
 						Button { _ = Saver.shared.save([m]) } label: { Image(systemName: "arrow.down.to.line").font(.system(size: 19, weight: .bold)).frame(width: 56, height: 56) }

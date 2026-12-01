@@ -6,7 +6,13 @@ This is a planning note, not research checked against sources. The API names com
 
 ## Where it stands
 
-- **iOS** (`ios/Albums/`, iOS 26): the base is in. Sign in, the albums (Liquid Glass tab bar, featured album, filters), a trip (cover with parallax, day tickets, the grid), photos full screen with the zoom transition from the grid, likes, saving originals, sending photos, and Atividade. Not yet: the brand fonts (the system font stands in, in `Type`), members and invites, comments, new albums, profile and friends, the pinch gallery (§2) and the Roteiro (§4).
+- **iOS** (`ios/Albums/`, iOS 26): the features of Lite, plus:
+  - the brand fonts (Inter and Bricolage Grotesque, in `Albums/Resources/Fonts`, SIL OFL);
+  - Liquid Glass tab bar (Álbuns, Atividade, Amigos), the photo growing out of its tile and back;
+  - the pinch gallery (§2): 1, 3 and 5 columns and the mosaic, with a menu for the same levels; the last level is remembered;
+  - the photo map (photos with GPS as pins, by day), on Apple's map;
+  - the Roteiro (§4), on Apple's map with Apple's free routes between stops.
+  Not yet: HDR (§3, server), push and Live Activities (§5), widgets and the share extension (§6), large screens (§7).
 - **Android:** not started.
 
 ## What stays the same
@@ -66,7 +72,7 @@ The full app only; Lite keeps its fixed 3-column grid (decided 2026-11-30). In A
 Like curitiba-trip's Roteiro, but places are found, not typed in by hand. **Everything here is free:** no Google API and no paid map.
 
 - **Where it lives:** a trip's glass bar becomes Fotos · Roteiro · Mapa. Roteiro shows the day's map on top and the day's stops below, with the day tickets to switch days.
-- **The day's map:** the stay (green house), the stops numbered in order, the street route between them, and the way back dotted, as in curitiba-trip. Free OpenStreetMap tiles (MapLibre with OpenFreeMap), credited "© OpenStreetMap".
+- **The day's map:** the stay (green house), the stops numbered in order, the street route between them, and the way back dotted, as in curitiba-trip. On iOS, Apple's map (MapKit) with Apple's free routes between stops; on Android, free OpenStreetMap tiles (MapLibre with OpenFreeMap). The places come from OpenStreetMap, credited "© OpenStreetMap".
 - **A stop:** time, place, how to get there (a pé, carro, Uber, ônibus) and a note. "Fomos!" counts for the whole group; only the owner marks it.
 - **Adding a place, three ways:**
   1. **Search** OpenStreetMap through the API (Photon, as curitiba-trip's `/api/places`), ranked near the trip.

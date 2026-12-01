@@ -115,6 +115,7 @@ type App struct {
 	wake     map[string]chan struct{} // per media kind: wakes the worker's loops
 	accounts Accounts
 	links    linked
+	places   PlaceFinder
 	log      *slog.Logger
 }
 
@@ -152,7 +153,7 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("storage: %w", err)
 	}
 
-	app := &App{cfg: cfg, db: db, store: store, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), log: log}
+	app := &App{cfg: cfg, db: db, store: store, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), places: newPhoton(), log: log}
 	process := cfg.ProcessMedia == "on" || cfg.WorkerOnly || (cfg.ProcessMedia == "auto" && mediaToolsAvailable())
 	if process {
 		app.proc = toolProcessor{}
@@ -294,6 +295,20 @@ func (a *App) routes() http.Handler {
 			r.Get("/notifications", a.handleListNotifications)
 			r.Get("/notifications/unread", a.handleUnreadNotifications)
 			r.Post("/notifications/read", a.handleReadNotifications)
+
+			r.Get("/albums/{id}/roteiro", a.handleGetRoteiro)
+			r.Post("/albums/{id}/roteiro/places", a.handleAddPlace)
+			r.Patch("/albums/{id}/roteiro/places/{placeId}", a.handleUpdatePlace)
+			r.Delete("/albums/{id}/roteiro/places/{placeId}", a.handleDeletePlace)
+			r.Post("/albums/{id}/roteiro/places/{placeId}/photos", a.handleAddPlacePhoto)
+			r.Delete("/albums/{id}/roteiro/places/{placeId}/photos/{mediaId}", a.handleRemovePlacePhoto)
+			r.Put("/albums/{id}/roteiro/days/{day}", a.handlePutDay)
+			r.Post("/albums/{id}/roteiro/stops/{stopId}/visited", a.handleVisited)
+			r.Post("/albums/{id}/roteiro/stays", a.handleAddStay)
+			r.Patch("/albums/{id}/roteiro/stays/{stayId}", a.handleUpdateStay)
+			r.Delete("/albums/{id}/roteiro/stays/{stayId}", a.handleDeleteStay)
+			r.Get("/places", a.handleSearchPlaces)
+			r.Post("/places/from-link", a.handlePlaceFromLink)
 
 			r.Get("/invites/{code}", a.handleInvitePreview)
 			r.Post("/invites/{code}/join", a.handleJoin)

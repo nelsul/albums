@@ -38,16 +38,36 @@ struct Palette {
 	}
 }
 
-/// The app's type. Display titles are meant to be Bricolage Grotesque and text Inter (the design);
-/// until the font files are in the app, both are the system font, changed here only.
+/// The app's type: Bricolage Grotesque for display titles, Inter for text (both SIL OFL, in
+/// Resources/Fonts). Sizes follow the person's text size (Dynamic Type).
 enum Type {
-	static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy).width(.condensed) }
-	static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
-	static let title = display(38)
-	static let heading = display(22)
-	static let body = text(16)
-	static let label = text(14, .semibold)
-	static let small = text(13, .medium)
+	static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font { make("Bricolage Grotesque", size, weight) }
+	static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { make("Inter", size, weight) }
+	static var title: Font { display(38) }
+	static var heading: Font { display(22, .bold) }
+	static var body: Font { text(16) }
+	static var label: Font { text(14, .semibold) }
+	static var small: Font { text(13, .medium) }
+
+	private static func make(_ family: String, _ size: CGFloat, _ weight: Font.Weight) -> Font {
+		let d = UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: uiWeight(weight)]])
+		let f = UIFont(descriptor: d, size: size)
+		return Font(UIFontMetrics.default.scaledFont(for: f, maximumPointSize: size * 1.6))
+	}
+
+	private static func uiWeight(_ w: Font.Weight) -> UIFont.Weight {
+		switch w {
+		case .ultraLight: .ultraLight
+		case .thin: .thin
+		case .light: .light
+		case .medium: .medium
+		case .semibold: .semibold
+		case .bold: .bold
+		case .heavy: .heavy
+		case .black: .black
+		default: .regular
+		}
+	}
 }
 
 extension Color {

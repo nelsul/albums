@@ -23,11 +23,7 @@ struct ActivityView: View {
 		.scrollContentBackground(.hidden)
 		.background(Ink.bg.ignoresSafeArea())
 		.navigationTitle("Atividade")
-		.navigationDestination(for: Route.self) { route in
-			switch route {
-			case .album(let id): AlbumView(albumID: id)
-			}
-		}
+		.appDestinations()
 		.refreshable { await load() }
 		.task { await load() }
 	}

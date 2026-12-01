@@ -1,0 +1,166 @@
+import Foundation
+
+/// A trip's itinerary (api/API.md, "Roteiro"). Everyone reads it; only the album's owner changes it.
+public struct Roteiro: Codable, Sendable, Equatable {
+	public var places: [TripPlace]
+	public var stops: [TripStop]
+	public var stays: [TripStay]
+
+	public init(places: [TripPlace] = [], stops: [TripStop] = [], stays: [TripStay] = []) {
+		self.places = places; self.stops = stops; self.stays = stays
+	}
+
+	public func place(_ id: String?) -> TripPlace? { id.flatMap { id in places.first { $0.id == id } } }
+	public func stops(on day: Day) -> [TripStop] { stops.filter { $0.day == day.iso } }
+
+	/// The stay someone wakes up in on a day, and the one they sleep in that night (they differ on the
+	/// day they move). A stay covers the nights from check-in to the day before check-out.
+	public func stays(of userID: String?, on day: Day) -> (morning: TripStay?, night: TripStay?) {
+		let mine = stays.filter { userID == nil || $0.guests.isEmpty || $0.guests.contains(userID!) }
+		func sleeps(_ s: TripStay, _ d: Day) -> Bool {
+			(Day(s.checkIn).map { !(d < $0) } ?? true) && (Day(s.checkOut).map { d < $0 } ?? true)
+		}
+		let yesterday = day.adding(days: -1)
+		return (mine.first { sleeps($0, yesterday) } ?? mine.first { sleeps($0, day) }, mine.first { sleeps($0, day) } ?? mine.first { sleeps($0, yesterday) })
+	}
+}
+
+public struct TripPlace: Codable, Sendable, Identifiable, Hashable {
+	public var id: String
+	public var name: String
+	public var category: String
+	public var address: String
+	public var lat: Double
+	public var lng: Double
+	public var hours: String
+	public var note: String
+	public var link: String
+	public var photos: [String]
+
+	public var categoryLabel: String { ["comer": "Comer", "passeio": "Passeio"][category] ?? "Outro" }
+}
+
+public struct TripStop: Codable, Sendable, Identifiable, Hashable {
+	public var id: String
+	public var day: String
+	public var time: String
+	public var placeID: String?
+	public var label: String
+	public var transport: String
+	public var note: String
+	public var visitedAt: String?
+
+	enum CodingKeys: String, CodingKey { case id, day, time, label, transport, note, placeID = "place_id", visitedAt = "visited_at" }
+}
+
+public struct TripStay: Codable, Sendable, Identifiable, Hashable {
+	public var id: String
+	public var kind: String
+	public var name: String
+	public var address: String
+	public var lat: Double
+	public var lng: Double
+	public var link: String
+	public var checkIn: String?
+	public var checkOut: String?
+	public var guests: [String]
+
+	enum CodingKeys: String, CodingKey { case id, kind, name, address, lat, lng, link, guests, checkIn = "check_in", checkOut = "check_out" }
+
+	public var kindLabel: String { ["casa": "Casa", "hotel": "Hotel", "airbnb": "Airbnb"][kind] ?? kind }
+}
+
+/// A place found in OpenStreetMap or read from a Google Maps link.
+public struct PlaceResult: Codable, Sendable, Hashable, Identifiable {
+	public var name: String
+	public var detail: String
+	public var lat: Double
+	public var lng: Double
+	public var hours: String?
+	public var link: String?
+	public var id: String { "\(name)|\(lat)|\(lng)" }
+
+	public init(name: String, detail: String = "", lat: Double, lng: Double, hours: String? = nil, link: String? = nil) {
+		self.name = name; self.detail = detail; self.lat = lat; self.lng = lng; self.hours = hours; self.link = link
+	}
+}
+
+/// A new or changed place. Nil fields are left as they are.
+public struct PlaceInput: Encodable, Sendable {
+	public var name: String?
+	public var category: String?
+	public var address: String?
+	public var lat: Double?
+	public var lng: Double?
+	public var hours: String?
+	public var note: String?
+	public var link: String?
+
+	public init(name: String? = nil, category: String? = nil, address: String? = nil, lat: Double? = nil, lng: Double? = nil, hours: String? = nil, note: String? = nil, link: String? = nil) {
+		self.name = name; self.category = category; self.address = address; self.lat = lat; self.lng = lng; self.hours = hours; self.note = note; self.link = link
+	}
+}
+
+public struct StopInput: Encodable, Sendable {
+	public var id: String?
+	public var time: String
+	public var placeID: String?
+	public var label: String
+	public var transport: String
+	public var note: String
+
+	public init(id: String? = nil, time: String = "", placeID: String? = nil, label: String = "", transport: String = "", note: String = "") {
+		self.id = id; self.time = time; self.placeID = placeID; self.label = label; self.transport = transport; self.note = note
+	}
+
+	public init(_ s: TripStop) { self.init(id: s.id, time: s.time, placeID: s.placeID, label: s.label, transport: s.transport, note: s.note) }
+
+	enum CodingKeys: String, CodingKey { case id, time, label, transport, note, placeID = "place_id" }
+}
+
+public struct StayInput: Encodable, Sendable {
+	public var kind: String
+	public var name: String
+	public var address: String
+	public var lat: Double
+	public var lng: Double
+	public var link: String
+	public var checkIn: String
+	public var checkOut: String
+	public var guests: [String]
+
+	public init(kind: String, name: String, address: String, lat: Double, lng: Double, link: String, checkIn: String, checkOut: String, guests: [String]) {
+		self.kind = kind; self.name = name; self.address = address; self.lat = lat; self.lng = lng; self.link = link; self.checkIn = checkIn; self.checkOut = checkOut; self.guests = guests
+	}
+
+	enum CodingKeys: String, CodingKey { case kind, name, address, lat, lng, link, guests, checkIn = "check_in", checkOut = "check_out" }
+}
+
+extension API {
+	public static func roteiro(_ albumID: String) async throws -> Roteiro { try await get("/api/albums/\(albumID)/roteiro") }
+	public static func addPlace(_ albumID: String, _ p: PlaceInput) async throws -> TripPlace { try await send("POST", "/api/albums/\(albumID)/roteiro/places", p) }
+	public static func updatePlace(_ albumID: String, _ placeID: String, _ p: PlaceInput) async throws -> TripPlace { try await send("PATCH", "/api/albums/\(albumID)/roteiro/places/\(placeID)", p) }
+	public static func deletePlace(_ albumID: String, _ placeID: String) async throws { try await call("DELETE", "/api/albums/\(albumID)/roteiro/places/\(placeID)") }
+	public static func addPlacePhoto(_ albumID: String, _ placeID: String, mediaID: String) async throws {
+		try await HTTP.send(HTTP.request(base, "POST", "/api/albums/\(albumID)/roteiro/places/\(placeID)/photos", body: HTTP.body(["media_id": mediaID])))
+	}
+	public static func removePlacePhoto(_ albumID: String, _ placeID: String, mediaID: String) async throws {
+		try await call("DELETE", "/api/albums/\(albumID)/roteiro/places/\(placeID)/photos/\(mediaID)")
+	}
+	public static func putDay(_ albumID: String, _ day: Day, _ stops: [StopInput]) async throws -> Roteiro {
+		try await send("PUT", "/api/albums/\(albumID)/roteiro/days/\(day.iso)", ["stops": stops])
+	}
+	public static func setVisited(_ albumID: String, _ stopID: String, _ visited: Bool) async throws {
+		try await HTTP.send(HTTP.request(base, "POST", "/api/albums/\(albumID)/roteiro/stops/\(stopID)/visited", body: HTTP.body(["visited": visited])))
+	}
+	public static func addStay(_ albumID: String, _ s: StayInput) async throws -> TripStay { try await send("POST", "/api/albums/\(albumID)/roteiro/stays", s) }
+	public static func updateStay(_ albumID: String, _ stayID: String, _ s: StayInput) async throws -> TripStay { try await send("PATCH", "/api/albums/\(albumID)/roteiro/stays/\(stayID)", s) }
+	public static func deleteStay(_ albumID: String, _ stayID: String) async throws { try await call("DELETE", "/api/albums/\(albumID)/roteiro/stays/\(stayID)") }
+
+	/// OpenStreetMap places near a point (the trip's map).
+	public static func searchPlaces(_ q: String, near lat: Double, _ lng: Double) async throws -> [PlaceResult] {
+		try await get("/api/places", query: ["q": q, "lat": String(lat), "lng": String(lng)])
+	}
+	/// A Google Maps link, or the text Google Maps shares, read for its name and position.
+	public static func placeFromLink(_ text: String) async throws -> PlaceResult { try await send("POST", "/api/places/from-link", ["url": text]) }
+}
