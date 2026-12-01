@@ -28,6 +28,7 @@ struct PhotoView: View {
 	@State private var heart = false
 	@StateObject private var video = VideoModel()
 	@State private var mapping: Media?
+	@State private var person: Person?
 	private let prefetcher = ImagePrefetcher(destination: .memoryCache)
 
 	init(albumID: String, items: [Media], start: String) {
@@ -76,6 +77,7 @@ struct PhotoView: View {
 		}
 		.onDisappear { video.stop() }
 		.sheet(item: $mapping) { m in ItemMap(media: m).presentationDetents([.medium, .large]) }
+		.personSheet($person)
 		.sheet(item: $commenting) { m in CommentsSheet(albumID: albumID, media: m).presentationDetents([.medium, .large]) }
 		.sheet(item: $liking) { m in LikesSheet(media: m).presentationDetents([.medium]) }
 		.alert("Legenda", isPresented: Binding(get: { captioning != nil }, set: { if !$0 { captioning = nil } })) {
@@ -197,7 +199,7 @@ struct PhotoView: View {
 		VStack(spacing: 14) {
 		HStack(alignment: .bottom, spacing: 12) {
 			HStack(alignment: .top, spacing: 10) {
-				Avatar(person: m.uploader, size: 36)
+				Button { person = m.uploader } label: { Avatar(person: m.uploader, size: 36) }.buttonStyle(.plain).accessibilityLabel("Ver \(m.uploader.name)")
 				VStack(alignment: .leading, spacing: 2) {
 					Text(m.uploader.name.isEmpty ? "Alguém" : m.uploader.name).font(Type.text(15, .bold))
 					if !m.caption.isEmpty { Text(m.caption).font(Type.text(14)).foregroundStyle(Ink.text.opacity(0.9)).lineLimit(3) }

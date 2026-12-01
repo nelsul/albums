@@ -30,10 +30,44 @@ struct Palette {
 	var pickEdge = Ink.butterEdge
 	var pickInk = Ink.butterInk
 
+	/// How the album's title is set: the brand's grotesque, or a serif for weddings.
+	var serif = false
+	/// A glow behind the title (night out).
+	var glow: Color?
+	/// Confetti over the cover (birthday).
+	var confetti = false
+
+	func display(_ size: CGFloat) -> Font {
+		serif ? .system(size: size, weight: .semibold, design: .serif) : Type.display(size)
+	}
+
+	/// Each kind's look inside the album. Outside albums the app stays Apple Invites.
 	static func of(_ kind: AlbumKind) -> Palette {
 		switch kind {
-		case .trip: Palette(bg: Color(hex: 0x0A0F1A), accent: Color(hex: 0x5AB0FF), accentEdge: Color(hex: 0x2F7FCC), accentInk: Color(hex: 0x06213D))
-		default: Palette(bg: Ink.bg, accent: Ink.text, accentEdge: Color(hex: 0x9A9AA2), accentInk: Ink.bg)
+		case .trip:
+			// Cotinha's blue, stickers in butter, peach and mint.
+			Palette(bg: Color(hex: 0x0A0F1A), accent: Color(hex: 0x5AB0FF), accentEdge: Color(hex: 0x2F7FCC), accentInk: Color(hex: 0x06213D))
+		case .wedding:
+			// Paper and gold: warm darks, champagne picks, a serif title.
+			Palette(bg: Color(hex: 0x15110C), text: Color(hex: 0xF6EEDF), muted: Color(hex: 0xC9B99B),
+				accent: Color(hex: 0xD9B45A), accentEdge: Color(hex: 0xA2802F), accentInk: Color(hex: 0x241A05),
+				pick: Color(hex: 0xF3E3C3), pickEdge: Color(hex: 0xC9B38A), pickInk: Color(hex: 0x2A2010), serif: true)
+		case .birthday:
+			// Party: deep purple, hot pink, butter, confetti on the cover.
+			Palette(bg: Color(hex: 0x170D22), text: Color(hex: 0xFFF4FB), muted: Color(hex: 0xCDB3DA),
+				accent: Color(hex: 0xFF5FA2), accentEdge: Color(hex: 0xC2306F), accentInk: Color(hex: 0x3A0A1E), confetti: true)
+		case .dayOut:
+			// Sky and park: deep green, mint, sky-blue picks.
+			Palette(bg: Color(hex: 0x0B1712), text: Color(hex: 0xF1FBF5), muted: Color(hex: 0xA6C7B6),
+				accent: Ink.mint, accentEdge: Ink.mintEdge, accentInk: Ink.mintInk,
+				pick: Ink.sky, pickEdge: Color(hex: 0x5F95D0), pickInk: Ink.skyInk)
+		case .nightOut:
+			// Neon: near black, pink and cyan, a glowing title.
+			Palette(bg: Color(hex: 0x07050E), text: Color(hex: 0xFFF2FA), muted: Color(hex: 0xB9A7C9),
+				accent: Color(hex: 0xFF2E93), accentEdge: Color(hex: 0xB0105F), accentInk: Color(hex: 0x2B0016),
+				pick: Color(hex: 0x3BF0FF), pickEdge: Color(hex: 0x0FA8B8), pickInk: Color(hex: 0x00262B), glow: Color(hex: 0xFF2E93))
+		default:
+			Palette(bg: Ink.bg, accent: Ink.text, accentEdge: Color(hex: 0x9A9AA2), accentInk: Ink.bg)
 		}
 	}
 }
@@ -112,5 +146,25 @@ struct Sticker: View {
 			.padding(.horizontal, 11).padding(.vertical, 6)
 			.tactile(fill, edge: edge, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 			.rotationEffect(.degrees(tilt))
+	}
+}
+
+/// Falling confetti over a birthday's cover: drawn once on a Canvas, not animated (cheap).
+struct Confetti: View {
+	var body: some View {
+		Canvas { ctx, size in
+			let colors: [Color] = [Ink.butter, Color(hex: 0xFF5FA2), Ink.mint, Ink.sky, Ink.peach]
+			for i in 0..<70 {
+				// A fixed pattern (the same every time): positions from the index.
+				let x = CGFloat((i * 73) % 1000) / 1000 * size.width
+				let y = CGFloat((i * 151) % 1000) / 1000 * size.height * 0.8
+				let w: CGFloat = i % 3 == 0 ? 10 : 6
+				var p = Path(roundedRect: CGRect(x: -w / 2, y: -3, width: w, height: 6), cornerRadius: 1.5)
+				p = p.applying(CGAffineTransform(rotationAngle: CGFloat(i * 37 % 360) * .pi / 180)).applying(CGAffineTransform(translationX: x, y: y))
+				ctx.fill(p, with: .color(colors[i % colors.count].opacity(0.9)))
+			}
+		}
+		.allowsHitTesting(false)
+		.accessibilityHidden(true)
 	}
 }

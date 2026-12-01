@@ -188,6 +188,33 @@ public enum API {
 	public static func setCoverPhoto(_ albumID: String, jpeg: Data) async throws -> Album {
 		try await HTTP.json(Album.self, HTTP.request(base, "PUT", "/api/albums/\(albumID)/cover", body: jpeg, contentType: "image/jpeg"))
 	}
+	/// Owner only: title, place and dates (the kind stays). Empty dates are cleared.
+	public static func updateAlbum(_ albumID: String, title: String, place: String, startsOn: String?, endsOn: String?) async throws -> Album {
+		struct In: Encodable {
+			let title: String, place: String
+			let startsOn: String?, endsOn: String?
+			enum CodingKeys: String, CodingKey { case title, place, startsOn = "starts_on", endsOn = "ends_on" }
+			func encode(to e: Encoder) throws {
+				var c = e.container(keyedBy: CodingKeys.self)
+				try c.encode(title, forKey: .title)
+				try c.encode(place, forKey: .place)
+				try c.encode(startsOn, forKey: .startsOn) // null clears the date
+				try c.encode(endsOn, forKey: .endsOn)
+			}
+		}
+		return try await send("PATCH", "/api/albums/\(albumID)", In(title: title, place: place, startsOn: startsOn, endsOn: endsOn))
+	}
+	/// Owner only: a new code; links and codes shared before stop working.
+	public static func newInviteCode(_ albumID: String) async throws -> String {
+		struct Out: Decodable { let invite_code: String }
+		return try await HTTP.json(Out.self, HTTP.request(base, "POST", "/api/albums/\(albumID)/invite-code", body: Data())).invite_code
+	}
+	/// This phone gets my push notifications (`token` as hex, `app` the bundle id).
+	public static func addDevice(token: String, app: String, sandbox: Bool) async throws {
+		struct In: Encodable { let token: String, platform = "ios", app: String, sandbox: Bool }
+		try await HTTP.send(HTTP.request(base, "POST", "/api/me/devices", body: HTTP.body(In(token: token, app: app, sandbox: sandbox))))
+	}
+	public static func removeDevice(token: String) async throws { try await call("DELETE", "/api/me/devices/\(token)") }
 	public static func clearCover(_ albumID: String) async throws -> Album { try await HTTP.json(Album.self, HTTP.request(base, "DELETE", "/api/albums/\(albumID)/cover")) }
 
 	public static func forgetSession() async { _ = try? await HTTP.send(HTTP.request(base, "POST", "/api/session/forget", body: Data())) }

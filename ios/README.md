@@ -59,6 +59,24 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
 - **Layout:** photos fill as `overlay`s on a base that takes the given size, so a `.fill` image never widens the screen.
 - **The session token** lives only in the Keychain (`TokenStore`, this device only). Never log it.
 
+## The full app: extensions and capabilities
+
+The `Albums` target ships two extensions, built and embedded with it:
+
+| Target | What |
+|---|---|
+| `AlbumsWidgets/` (`com.nelsul.albums.widgets`) | The upload Live Activity (lock screen and Dynamic Island) and the trip widget ("Dia N de M" over the cover). `AlbumsWidgets/Shared/` is compiled into the app too: the Activity's shape, the widget's snapshot and the share inbox |
+| `AlbumsShare/` (`com.nelsul.albums.share`) | "Compartilhar" from Photos, Safari or Google Maps: photos, videos and links wait in the inbox until the app opens, then go to the album picked (a Maps link becomes a place in a trip's Roteiro) |
+
+In the app: push (`App/Push.swift`), the Live Activity and widget sync (`App/LiveUpload.swift`), `BGContinuedProcessingTask` while picked photos are prepared (`App/Background.swift`), Siri and Shortcuts (`App/Intents.swift`: "Abrir álbum", "Enviar fotos para o álbum"), and iPad.
+
+These need capabilities that only Nelson turns on (signing and entitlements are his):
+
+- **Push Notifications** on `Albums`, plus an APNs key (.p8) from the developer account, saved as the secrets `APNS_KEY` (the .p8 file as is), `APNS_KEY_ID` and `APNS_TEAM_ID` in the repo's "production" environment; the next deploy passes them to the API.
+- **App Groups** `group.com.nelsul.albums` on `Albums`, `AlbumsWidgets` and `AlbumsShare`: the widget's data and the share inbox live there.
+
+Without them everything else works: no push, the trip widget stays empty, and the share extension says it can't hand the items over.
+
 ## Status
 
 1:1 with Android Lite:

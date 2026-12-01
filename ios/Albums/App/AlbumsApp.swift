@@ -15,6 +15,7 @@ struct AlbumsApp: App {
 		// file: scrolling back or pinching to a level already seen doesn't download or shrink again.
 		images.dataCachePolicy = .storeAll
 		ImagePipeline.shared = ImagePipeline(configuration: images)
+		Push.shared.start()
 		#if DEBUG
 		// Simulator testing against the local stack: `-devToken tok-ana` signs in as a test person.
 		if let token = UserDefaults.standard.string(forKey: "devToken"), !token.isEmpty { TokenStore.shared.save(token) }
@@ -40,9 +41,21 @@ struct RootView: View {
 		Group {
 			if !repo.signedIn { WelcomeView() } else if repo.needsProfile { NewProfileView() } else { MainView() }
 		}
+		// albums://album/<id> (the widget) opens the album.
+		.onOpenURL { url in
+			if url.host() == "album", let id = url.pathComponents.dropFirst().first { repo.path = [.album(id)] }
+		}
+		.onChange(of: repo.albums) { _, _ in WidgetSync.update(repo) }
 		.animation(.easeInOut(duration: 0.25), value: repo.signedIn)
 		.animation(.easeInOut(duration: 0.25), value: repo.needsProfile)
-		.task(id: repo.signedIn) { if repo.signedIn && repo.account == nil { await repo.loadAccount() } }
+		.task(id: repo.signedIn) {
+			if repo.signedIn && repo.account == nil { await repo.loadAccount() }
+			if repo.signedIn {
+				Push.shared.open = { route in repo.path = [route] }
+				LiveUpload.shared.start(uploader: Uploader.shared, repo: repo)
+				await Push.shared.ask()
+			}
+		}
 	}
 }
 
@@ -53,6 +66,7 @@ enum Route: Hashable {
 	case profile
 	case roteiro(String)
 	case photoMap(String)
+	case photo(albumID: String, mediaID: String)
 }
 
 extension View {
@@ -65,6 +79,7 @@ extension View {
 			case .profile: ProfileView()
 			case .roteiro(let id): RoteiroView(albumID: id)
 			case .photoMap(let id): PhotoMapView(albumID: id)
+			case .photo(let albumID, let mediaID): PhotoRoute(albumID: albumID, mediaID: mediaID)
 			}
 		}
 	}
@@ -73,6 +88,8 @@ extension View {
 /// The system tab bar, in Liquid Glass, that shrinks while scrolling down.
 struct MainView: View {
 	@EnvironmentObject private var repo: Repo
+	@Environment(\.scenePhase) private var phase
+	@State private var inbox: [InboxItem] = []
 
 	var body: some View {
 		TabView {
@@ -91,5 +108,52 @@ struct MainView: View {
 			.badge(repo.requests.incoming.count)
 		}
 		.tabBarMinimizeBehavior(.onScrollDown)
+		// Things shared into the Albums (the share extension) wait for an album.
+		.onChange(of: phase, initial: true) { _, p in
+			if p == .active {
+				inbox = Inbox.items()
+				takeIntent()
+			}
+		}
+		.onAppear { IntentRouter.changed = { takeIntent() } }
+		.sheet(isPresented: Binding(get: { !inbox.isEmpty }, set: { if !$0 { inbox = [] } })) {
+			InboxSheet(items: inbox) { inbox = [] }
+		}
+	}
+}
+
+/// A photo opened from outside the album (a notification): the album's photos, starting at it.
+struct PhotoRoute: View {
+	let albumID: String
+	let mediaID: String
+	@EnvironmentObject private var repo: Repo
+	@State private var single: Media?
+	@State private var failed = false
+
+	var body: some View {
+		Group {
+			if let feed = repo.feeds[albumID], feed.contains(where: { $0.id == mediaID }) {
+				PhotoView(albumID: albumID, items: feed, start: mediaID)
+			} else if let single {
+				PhotoView(albumID: albumID, items: [single], start: mediaID)
+			} else if failed {
+				ContentUnavailableView("Essa foto não está mais no álbum", systemImage: "photo")
+			} else {
+				ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
+			}
+		}
+		.task {
+			if repo.feeds[albumID] == nil { try? await repo.loadFeed(albumID) }
+			if repo.feeds[albumID]?.contains(where: { $0.id == mediaID }) != true {
+				do { single = try await API.media(mediaID) } catch { failed = true }
+			}
+		}
+	}
+}
+
+extension MainView {
+	/// A Siri or Shortcuts request waiting: go there.
+	func takeIntent() {
+		if let r = IntentRouter.route { IntentRouter.route = nil; repo.path = [r] }
 	}
 }

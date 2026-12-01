@@ -95,10 +95,12 @@ struct LikesSheet: View {
 	let media: Media
 	@EnvironmentObject private var repo: Repo
 	@State private var people: [Person]?
+	@State private var open: Person?
 
 	var body: some View {
 		NavigationStack {
 			List(people ?? []) { p in
+				Button { open = p } label: {
 				HStack(spacing: 12) {
 					Avatar(person: p, size: 40)
 					VStack(alignment: .leading, spacing: 1) {
@@ -106,12 +108,15 @@ struct LikesSheet: View {
 						if !p.handle.isEmpty { Text("@\(p.handle)").font(Type.small).foregroundStyle(Ink.muted) }
 					}
 				}
+				}
+				.buttonStyle(.plain)
 				.listRowBackground(Color.clear)
 			}
 			.listStyle(.plain)
 			.scrollContentBackground(.hidden)
 			.overlay { if people?.isEmpty == true { Text("Ninguém curtiu ainda.").font(Type.body).foregroundStyle(Ink.muted) } }
 			.navigationTitle("Curtidas")
+			.personSheet($open)
 			.navigationBarTitleDisplayMode(.inline)
 		}
 		.task { people = (try? await API.likes(media.id)) ?? [] }

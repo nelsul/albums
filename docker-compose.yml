@@ -20,6 +20,9 @@ services:
       S3_BUCKET: ${S3_BUCKET}
       S3_USE_SSL: "true"
       S3_REGION: auto
+      APNS_KEY: ${APNS_KEY:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
     networks:
       default:
       nelsul:

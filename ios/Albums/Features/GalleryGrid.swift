@@ -16,10 +16,14 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 	/// Changes when the header's size may change (so it's measured again).
 	let headerKey: AnyHashable
 	@ViewBuilder let header: () -> Header
-	let open: (Media) -> Void
+	/// The tapped item and its tile's frame on screen (for the zoom into the photo).
+	let open: (Media, CGRect) -> Void
 	let refresh: () async -> Void
 	/// The scroll position, for the cover's parallax.
 	let scroll: ScrollState
+	/// Ids picked while selecting; nil when not selecting.
+	var selection: Set<String>? = nil
+	var toggle: (Media) -> Void = { _ in }
 
 	func makeCoordinator() -> GalleryCoordinator { GalleryCoordinator() }
 
@@ -42,6 +46,8 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 		cv.refreshControl = refresh
 		c.collectionView = cv
 		apply(to: c)
+		c.selection = selection
+		c.toggle = toggle
 		return cv
 	}
 
@@ -49,6 +55,12 @@ struct GalleryGrid<Header: View>: UIViewRepresentable {
 		let c = context.coordinator
 		let oldItems = c.items, oldKey = c.headerKey
 		apply(to: c)
+		let selectionChanged = c.selection != selection
+		c.selection = selection
+		c.toggle = toggle
+		if selectionChanged, oldItems == items {
+			cv.reconfigureItems(at: cv.indexPathsForVisibleItems.filter { $0.section == 1 })
+		}
 		if oldItems != items {
 			cv.reloadData()
 		} else if oldKey != headerKey {
@@ -102,7 +114,9 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 	var headerKey: AnyHashable = 0
 	var headerView = AnyView(EmptyView())
 	var headerHeight: CGFloat?
-	var open: (Media) -> Void = { _ in }
+	var open: (Media, CGRect) -> Void = { _, _ in }
+	var selection: Set<String>?
+	var toggle: (Media) -> Void = { _ in }
 	var onRefresh: () async -> Void = {}
 	var setLevel: (GalleryLevel) -> Void = { _ in }
 	var scroll: ScrollState?
@@ -132,7 +146,8 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		}
 		let cell = cv.dequeueReusableCell(withReuseIdentifier: "p", for: path) as! PhotoCell
 		let layout = cv.collectionViewLayout as? GridLayout
-		cell.show(items[path.item], columns: layout?.columns ?? 3, width: tileWidth(cv, layout?.columns ?? 3), scale: cv.traitCollection.displayScale, palette: palette)
+		cell.show(items[path.item], columns: layout?.columns ?? 3, width: tileWidth(cv, layout?.columns ?? 3), scale: cv.traitCollection.displayScale, palette: palette,
+			selected: selection.map { $0.contains(items[path.item].id) })
 		return cell
 	}
 
@@ -198,7 +213,10 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 
 	func collectionView(_ cv: UICollectionView, didSelectItemAt path: IndexPath) {
 		guard path.section == 1, path.item < items.count else { return }
-		open(items[path.item])
+		let m = items[path.item]
+		if selection != nil { toggle(m); return }
+		let frame = cv.layoutAttributesForItem(at: path).map { cv.convert($0.frame, to: nil) } ?? .zero
+		open(m, frame)
 	}
 
 	func scrollViewDidScroll(_ sv: UIScrollView) {
@@ -319,6 +337,7 @@ final class PhotoCell: UICollectionViewCell {
 	private let pill = UILabel()
 	private let info = UILabel()
 	private let counts = UILabel()
+	private let check = UIImageView()
 	private var task: Task<Void, Never>?
 	private var columns = 3
 	private var aspect: CGFloat = 1
@@ -342,7 +361,7 @@ final class PhotoCell: UICollectionViewCell {
 		info.font = UIFont(name: "Inter", size: 14) ?? .systemFont(ofSize: 14, weight: .semibold)
 		counts.font = .systemFont(ofSize: 13, weight: .bold)
 		counts.textAlignment = .right
-		for v in [image, dim, spinner, duration, pill, info, counts] { contentView.addSubview(v) }
+		for v in [image, dim, spinner, duration, pill, info, counts, check] { contentView.addSubview(v) }
 		isAccessibilityElement = true
 		accessibilityTraits = .button
 	}
@@ -362,7 +381,14 @@ final class PhotoCell: UICollectionViewCell {
 		return r
 	}
 
-	func show(_ m: Media, columns: Int, width: CGFloat, scale: CGFloat, palette: Palette) {
+	func show(_ m: Media, columns: Int, width: CGFloat, scale: CGFloat, palette: Palette, selected: Bool? = nil) {
+		check.isHidden = selected == nil
+		check.image = UIImage(systemName: selected == true ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold))?
+			.withTintColor(selected == true ? UIColor(Ink.butter) : .white, renderingMode: .alwaysOriginal)
+		check.layer.shadowOpacity = 0.5
+		check.layer.shadowRadius = 2
+		check.layer.shadowOffset = .zero
+		image.alpha = selected == true ? 0.7 : 1
 		task?.cancel()
 		self.columns = columns
 		aspect = CGFloat(m.aspect ?? 1)
@@ -388,6 +414,7 @@ final class PhotoCell: UICollectionViewCell {
 			info.text = "\(m.uploader.name.isEmpty ? "Alguém" : m.uploader.name) · \(Labels.moment(m.moment))"
 			counts.attributedText = Self.counts(m, size: 13, always: true, color: UIColor(palette.text).withAlphaComponent(0.85))
 		}
+		accessibilityTraits = selected == true ? [.button, .selected] : .button
 		accessibilityLabel = (m.isVideo ? "Vídeo de " : "Foto de ") + m.uploader.name + ", \(m.likeCount) curtidas, \(m.commentCount) comentários"
 
 		guard let req = Self.request(m, columns: columns, width: width, scale: scale) else { return }
@@ -431,6 +458,7 @@ final class PhotoCell: UICollectionViewCell {
 			image.frame = b
 		}
 		dim.frame = image.frame
+		check.frame = CGRect(x: image.frame.maxX - 30, y: image.frame.minY + 6, width: 24, height: 24)
 		spinner.center = CGPoint(x: image.frame.midX, y: image.frame.midY)
 		duration.sizeToFit()
 		duration.frame.origin = CGPoint(x: image.frame.maxX - duration.frame.width - 6, y: image.frame.maxY - duration.frame.height - 5)

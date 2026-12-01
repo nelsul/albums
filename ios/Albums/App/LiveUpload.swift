@@ -1,0 +1,96 @@
+import ActivityKit
+import AlbumsKit
+import Combine
+import Foundation
+import UIKit
+import WidgetKit
+
+/// The upload's Live Activity: started when something is being sent, updated at most once a second,
+/// ended a little after the last file arrives.
+@MainActor
+final class LiveUpload {
+	static let shared = LiveUpload()
+	private var activity: Activity<UploadActivityAttributes>?
+	private var bag: Set<AnyCancellable> = []
+	private var lastUpdate = Date.distantPast
+
+	func start(uploader: Uploader, repo: Repo) {
+		guard bag.isEmpty else { return }
+		uploader.$progressTick.combineLatest(uploader.$jobs)
+			.receive(on: RunLoop.main)
+			.sink { [weak self, weak uploader, weak repo] _, jobs in
+				guard let self, let uploader, let repo else { return }
+				self.refresh(jobs: jobs, uploader: uploader, repo: repo)
+			}
+			.store(in: &bag)
+	}
+
+	private func refresh(jobs: [UploadJob], uploader: Uploader, repo: Repo) {
+		let active = jobs.filter(\.active)
+		guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+		if active.isEmpty {
+			if activity != nil {
+				let content = ActivityContent(state: state(jobs, uploader), staleDate: nil)
+				let box = ActivityBox(activity!)
+				activity = nil
+				Task.detached { await box.activity.end(content, dismissalPolicy: .after(.now.addingTimeInterval(8))) }
+			}
+			return
+		}
+		// The batch: everything of the albums being sent now.
+		let albums = Set(active.map(\.albumID))
+		let batch = jobs.filter { albums.contains($0.albumID) }
+		let s = state(batch, uploader)
+		if activity != nil {
+			guard Date().timeIntervalSince(lastUpdate) > 1 else { return }
+			lastUpdate = Date()
+			let content = ActivityContent(state: s, staleDate: nil)
+			let box = ActivityBox(activity!)
+			Task.detached { await box.activity.update(content) }
+		} else {
+			let title = albums.count == 1 ? (repo.album(albums.first!)?.title ?? "o álbum") : "\(albums.count) álbuns"
+			activity = try? Activity.request(attributes: UploadActivityAttributes(albumTitle: title), content: ActivityContent(state: s, staleDate: nil))
+			lastUpdate = Date()
+		}
+	}
+
+	private func state(_ jobs: [UploadJob], _ uploader: Uploader) -> UploadActivityAttributes.ContentState {
+		.init(sentFiles: jobs.filter { $0.state == .done }.count, totalFiles: jobs.count,
+			sentBytes: jobs.reduce(0) { $0 + uploader.sent($1) }, totalBytes: jobs.reduce(0) { $0 + $1.size },
+			waitingWiFi: jobs.contains { $0.wifiOnly && $0.state == .waiting })
+	}
+}
+
+/// An Activity handed to a background task: ActivityKit's calls are safe from any thread.
+nonisolated private final class ActivityBox: @unchecked Sendable {
+	let activity: Activity<UploadActivityAttributes>
+	init(_ a: Activity<UploadActivityAttributes>) { activity = a }
+}
+
+/// Keeps the home-screen widget's trip up to date: the album happening now, else the next trip.
+@MainActor
+enum WidgetSync {
+	static func update(_ repo: Repo) {
+		let trips = (repo.albums ?? []).filter { $0.albumKind == .trip && Day($0.startsOn) != nil }
+		let today = Day(Date(), in: .current)
+		let now = trips.first(where: repo.happeningNow)
+		let next = trips.filter { (Day($0.startsOn) ?? today) > today }.min { (Day($0.startsOn) ?? today) < (Day($1.startsOn) ?? today) }
+		guard let a = now ?? next else {
+			WidgetStore.save(nil, photo: nil)
+			WidgetCenter.shared.reloadAllTimelines()
+			return
+		}
+		let s = Day(a.startsOn), e = Day(a.endsOn ?? a.startsOn)
+		let snap = TripSnapshot(albumID: a.id, title: a.title, day: Trips.today(s, e), days: Trips.days(s, e).count,
+			dates: Trips.range(s, Day(a.endsOn)), hasPhoto: repo.coverOf(a) != nil, updated: Date())
+		Task {
+			var photo: Data?
+			if let u = repo.coverOf(a).flatMap(URL.init(string:)), let (data, _) = try? await URLSession.shared.data(from: u),
+			   let img = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 600, height: 600 * (UIImage(data: data)!.size.height / max(UIImage(data: data)!.size.width, 1)))) {
+				photo = img.jpegData(compressionQuality: 0.8)
+			}
+			WidgetStore.save(snap, photo: photo)
+			WidgetCenter.shared.reloadAllTimelines()
+		}
+	}
+}

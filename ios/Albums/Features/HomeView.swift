@@ -33,7 +33,7 @@ struct HomeView: View {
 				}
 				if !others.isEmpty {
 					Text("Outros álbuns").font(Type.heading).foregroundStyle(Ink.text).padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 12)
-					LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+					LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 260), spacing: 12)], spacing: 12) {
 						ForEach(others) { a in
 							NavigationLink(value: Route.album(a.id)) { SmallCard(album: a, cover: repo.coverOf(a)) }.buttonStyle(.plain)
 						}
@@ -42,6 +42,9 @@ struct HomeView: View {
 				}
 			}
 			.padding(.bottom, 24)
+			// On iPad a readable column, not the whole width.
+			.frame(maxWidth: 820)
+			.frame(maxWidth: .infinity)
 		}
 		.background(alignment: .top) { backdrop }
 		.background(Ink.bg.ignoresSafeArea())
