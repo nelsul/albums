@@ -1,10 +1,20 @@
-# iOS: Albums Lite
+# iOS: Albums Lite and Albums
+
+Two apps on one Xcode project: **Albums Lite** (below) and the full **Albums** for iOS 26 (`Albums/`, scheme `Albums`, `com.nelsul.albums`), which is being built from [docs/research/albums-full.md](../docs/research/albums-full.md). Both use `AlbumsKit` and `Shared/` (`Repo`, `Uploader`, `Saver`, compiled into each app; it keeps Lite's iOS 16 rules). Each app has its own screens and its own `Route`.
+
+```bash
+xcodebuild -project AlbumsLite.xcodeproj -scheme Albums -destination 'generic/platform=iOS Simulator' build
+xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums -devToken tok-ana
+```
+
 
 The iOS Albums Lite: SwiftUI, **iOS 16 and later**, made to run well on an iPhone 8. It's 1:1 with the Android Lite ([android/](../android/)) on the same API ([api/API.md](../api/API.md)). Why it's built this way: [docs/research/ios-ai-workflow.md](../docs/research/ios-ai-workflow.md).
 
 | Folder | What |
 |---|---|
 | `AlbumsKit/` | Swift package with everything that isn't UI: the API's shapes, the HTTP clients (Albums and the account service), the session in the Keychain, trip dates and labels. `swift test`, no simulator |
+| `Shared/` | The app layer both apps compile: `Repo`, `Uploader` (background uploads, `PickedFile`, `AppDelegate`), `Saver` |
+| `Albums/` | The full app (iOS 26): `App/`, `UI/` (theme, images), `Features/` |
 | `AlbumsLite/` | The app: `App/` (entry, `Repo`, navigation), `UI/` (theme and components), `Features/` (screens) |
 | `AlbumsLiteTests/` | App tests (Swift Testing) |
 | `project.yml` | The Xcode project, for XcodeGen. The `.xcodeproj` is generated and not in git |
@@ -35,7 +45,7 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
   - images are decoded at the size they're shown (`RemoteImage(pixelSize:)`), and the full screen uses the 1600 px display version, never the original;
   - placeholders and backdrops enlarge 24 px pictures instead of blurring live (`.blur` on grid tiles costs every scrolled frame);
   - grids are lazy.
-- **Uploads** (`App/Uploader.swift`):
+- **Uploads** (`Shared/Uploader.swift`):
   - The photo picker hands over copies in their original encoding (HEIC, MOV), with their EXIF and GPS ("Location is included"), so no photo library permission is asked.
   - Each original is cut into the API's 16 MiB parts, one file each, and sent by a background `URLSession`. iOS keeps sending with the app suspended or closed. "Complete" goes the same way, and `AppDelegate` hands iOS's wake-ups to the uploader.
   - A ~480 px JPEG goes first as the album's preview.
@@ -61,4 +71,4 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
 - profile (photo with the circle crop, name, @, friends, sign out), friends (requests, search by @, share my @), the person card from any avatar or name, and album members (remove, leave, invite);
 - notifications (in the app) and the album cover chosen by the owner;
 - invites that friends accept, and joining by code with the owner's approval (`InviteFriendsSheet`, `WaitingCard`).
-- saving originals to Photos (HEIC and video as sent, add-only access): one from the photo screen, or several picked in the album grid ("Selecionar") (`App/Saver.swift`).
+- saving originals to Photos (HEIC and video as sent, add-only access): one from the photo screen, or several picked in the album grid ("Selecionar") (`Shared/Saver.swift`).

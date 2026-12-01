@@ -34,6 +34,7 @@ targets:
     platform: iOS
     sources:
       - path: AlbumsLite
+      - path: Shared
     dependencies:
       - package: AlbumsKit
       - package: Nuke
@@ -66,6 +67,47 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
+  Albums:
+    # The full app: iOS 26 and later, the same API and AlbumsKit, its own screens (Albums/).
+    # Shared/ (Repo, Uploader, Saver) is compiled into both apps. Plan: docs/research/albums-full.md.
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Albums
+      - path: Shared
+    dependencies:
+      - package: AlbumsKit
+      - package: Nuke
+        product: Nuke
+      - package: Nuke
+        product: NukeUI
+    info:
+      path: Albums/Info.plist
+      properties:
+        CFBundleDisplayName: Albums
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AlbumsAPIBaseURL: $(ALBUMS_API_BASE_URL)
+        AccountsBaseURL: $(ACCOUNTS_BASE_URL)
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIUserInterfaceStyle: Dark
+        NSPhotoLibraryAddUsageDescription: Para salvar na sua galeria as fotos e vídeos dos álbuns, no original.
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums
+        PRODUCT_NAME: Albums
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
   AlbumsLiteTests:
     type: bundle.unit-test
     platform: iOS
@@ -87,3 +129,7 @@ schemes:
         AlbumsLiteTests: [test]
     test:
       targets: [AlbumsLiteTests]
+  Albums:
+    build:
+      targets:
+        Albums: all

@@ -1,0 +1,239 @@
+import AlbumsKit
+import PhotosUI
+import SwiftUI
+
+/// An album in its kind's look. A trip: the cover with parallax, its dates and people as stickers, the
+/// days as tickets (today in butter), and the photos three by three. A photo opens by growing out of its
+/// tile (the zoom transition) and shrinks back into it.
+struct AlbumView: View {
+	let albumID: String
+	@EnvironmentObject private var repo: Repo
+	@EnvironmentObject private var uploader: Uploader
+	@Namespace private var zoom
+	@State private var day: Int?
+	@State private var dayPicked = false
+	@State private var opened: Media?
+	@State private var picking = false
+	@State private var pickerItems: [PhotosPickerItem] = []
+	@State private var copying = 0
+	@State private var error: String?
+	@Environment(\.dismiss) private var dismiss
+
+	private var album: Album? { repo.album(albumID) }
+	private var kind: AlbumKind { album?.albumKind ?? .other }
+	private var p: Palette { .of(kind) }
+	private var start: Day? { Day(album?.startsOn) }
+	private var end: Day? { Day(album?.endsOn ?? album?.startsOn) }
+	private var isTrip: Bool { kind == .trip && start != nil }
+	private var all: [Media] { repo.feeds[albumID] ?? [] }
+	private var shown: [Media] {
+		guard let day else { return all }
+		return all.filter { Trips.dayNumber(start, end, moment: $0.moment) == day }
+	}
+	private var sending: (done: Int, total: Int)? {
+		let jobs = uploader.jobs.filter { $0.albumID == albumID }
+		guard jobs.contains(where: { $0.state != .done }) else { return nil }
+		return (jobs.filter { $0.state == .done }.count, jobs.count)
+	}
+
+	var body: some View {
+		ScrollView {
+			VStack(alignment: .leading, spacing: 0) {
+				hero
+				if isTrip { tickets.padding(.top, 18) }
+				sectionHeader.padding(.top, 22).padding(.bottom, 10)
+				if let error { Text(error).font(Type.label).foregroundStyle(Ink.error).padding(.horizontal, 20).padding(.bottom, 8) }
+				grid
+			}
+			.padding(.bottom, 120)
+		}
+		.ignoresSafeArea(edges: .top)
+		.background(p.bg.ignoresSafeArea())
+		.toolbar(.hidden, for: .navigationBar)
+		.toolbar(.hidden, for: .tabBar)
+		.overlay(alignment: .topLeading) { backButton }
+		.overlay(alignment: .bottom) { bottomBar }
+		.navigationDestination(item: $opened) { m in
+			PhotoView(albumID: albumID, items: shown, start: m.id)
+				.navigationTransition(.zoom(sourceID: m.id, in: zoom))
+		}
+		.photosPicker(isPresented: $picking, selection: $pickerItems, maxSelectionCount: 100, matching: .any(of: [.images, .videos]),
+			preferredItemEncoding: .current, photoLibrary: .shared())
+		.onChange(of: pickerItems) { _, items in
+			guard !items.isEmpty else { return }
+			pickerItems = []
+			add(items)
+		}
+		.task(id: albumID) {
+			if !dayPicked { day = Trips.today(start, end); dayPicked = true }
+			await load()
+		}
+		.task(id: uploader.arrivals) {
+			if uploader.arrivals > 0 { try? await repo.refreshFeed(albumID, items: uploader.jobs.filter { $0.albumID == albumID }.compactMap(\.mediaID)) }
+		}
+		.refreshable { await load() }
+	}
+
+	// MARK: Pieces
+
+	/// The cover stretches when pulled down and moves at half speed when scrolled (parallax).
+	private var hero: some View {
+		Cover(kind: kind, url: album.flatMap(repo.coverOf), pixelSize: 1600)
+			.frame(height: 400)
+			.visualEffect { content, geo in
+				let y = geo.frame(in: .scrollView).minY
+				return content
+					.scaleEffect(y > 0 ? 1 + y / 400 : 1, anchor: .bottom)
+					.offset(y: y > 0 ? 0 : -y * 0.5)
+			}
+			.overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, p.bg], startPoint: .top, endPoint: .bottom))
+			.overlay(alignment: .bottomLeading) {
+				VStack(alignment: .leading, spacing: 10) {
+					HStack(spacing: 8) {
+						let range = Trips.range(start, end)
+						if !range.isEmpty { Sticker(text: range) }
+						if let album { Sticker(text: album.memberCount == 1 ? "1 pessoa" : "\(album.memberCount) pessoas", fill: Ink.peach, edge: Ink.peachEdge, ink: Ink.peachInk, tilt: 2) }
+					}
+					Text(album?.title ?? "").font(Type.display(50)).foregroundStyle(p.text).lineLimit(2).minimumScaleFactor(0.6)
+				}
+				.padding(.horizontal, 20).padding(.bottom, 4)
+			}
+			.clipped()
+	}
+
+	private var tickets: some View {
+		let days = Trips.days(start, end)
+		let today = Trips.today(start, end)
+		return ScrollViewReader { proxy in
+			ScrollView(.horizontal, showsIndicators: false) {
+				HStack(spacing: 10) {
+					ticket(top: "TUDO", big: "\(all.count)", on: day == nil, future: false) { day = nil }.id(0)
+					ForEach(Array(days.enumerated()), id: \.offset) { i, _ in
+						let n = i + 1
+						ticket(top: n == today ? "HOJE" : "DIA", big: "\(n)", on: day == n, future: today.map { n > $0 } ?? false) { day = n }.id(n)
+					}
+				}
+				.padding(.horizontal, 20).padding(.bottom, 6)
+			}
+			.onAppear { if let day { proxy.scrollTo(day, anchor: UnitPoint(x: 0.3, y: 0.5)) } }
+		}
+	}
+
+	private func ticket(top: String, big: String, on: Bool, future: Bool, action: @escaping () -> Void) -> some View {
+		let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+		return Button { withAnimation(.snappy) { action() } } label: {
+			VStack(spacing: 3) {
+				Text(top).font(Type.text(10, .heavy)).tracking(1.2).opacity(0.8)
+				Text(big).font(Type.text(22, .heavy)).monospacedDigit()
+			}
+			.foregroundStyle(on ? p.pickInk : (future ? p.text.opacity(0.5) : p.text))
+			.frame(width: 64, height: 64)
+			.background { if on { shape.fill(p.pick) } else { shape.fill(.white.opacity(future ? 0.04 : 0.09)) } }
+			.background { if on { shape.fill(p.pickEdge).offset(y: 4) } }
+			.overlay { if !on { shape.strokeBorder(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: future ? [4, 3] : [])) } }
+		}
+		.buttonStyle(.plain)
+		.accessibilityAddTraits(on ? .isSelected : [])
+	}
+
+	private var sectionHeader: some View {
+		HStack(alignment: .firstTextBaseline) {
+			Text(sectionTitle).font(Type.heading).foregroundStyle(p.text)
+			Spacer()
+			Text(shown.count == 1 ? "1 item" : "\(shown.count) itens").font(Type.text(14)).foregroundStyle(p.muted)
+		}
+		.padding(.horizontal, 20)
+	}
+
+	private var sectionTitle: String {
+		guard let day, let s = start else { return "Todas as fotos" }
+		let d = s.adding(days: day - 1)
+		let date = Calendar.current.date(from: DateComponents(year: d.year, month: d.month, day: d.day, hour: 12)) ?? Date()
+		let f = DateFormatter()
+		f.locale = Locale(identifier: "pt_BR")
+		f.dateFormat = "EEE, d MMM"
+		return "Dia \(day) · \(f.string(from: date).replacingOccurrences(of: ".", with: ""))"
+	}
+
+	@ViewBuilder private var grid: some View {
+		LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
+			ForEach(shown) { m in
+				Button { opened = m } label: {
+					ProgressiveImage(media: m, full: false)
+						.aspectRatio(1, contentMode: .fit)
+						.overlay(alignment: .bottomTrailing) {
+							if m.isVideo, let d = m.durationS {
+								Text(String(format: "%d:%02d", Int(d) / 60, Int(d) % 60)).font(Type.text(11, .bold)).foregroundStyle(.white)
+									.shadow(radius: 3).padding(6)
+							}
+						}
+						.overlay { if m.isPending { Color.black.opacity(0.35); ProgressView().tint(.white) } }
+				}
+				.buttonStyle(.plain)
+				.matchedTransitionSource(id: m.id, in: zoom)
+				.accessibilityLabel(m.isVideo ? "Vídeo de \(m.uploader.name)" : "Foto de \(m.uploader.name)")
+			}
+		}
+		.padding(.horizontal, 2)
+		if repo.feeds[albumID] != nil && shown.isEmpty {
+			Text(day == nil ? "Nenhuma foto ainda. Toque em + para enviar as suas." : "Nenhuma foto neste dia.")
+				.font(Type.text(15, .medium)).foregroundStyle(p.muted).multilineTextAlignment(.center)
+				.frame(maxWidth: .infinity).padding(.horizontal, 40).padding(.top, 30)
+		}
+	}
+
+	private var backButton: some View {
+		Button { dismiss() } label: {
+			Image(systemName: "chevron.left").font(.system(size: 19, weight: .bold)).foregroundStyle(p.text).frame(width: 44, height: 44)
+		}
+		.glassEffect(.regular.interactive(), in: Circle())
+		.accessibilityLabel("Voltar")
+		.padding(.leading, 16).padding(.top, 4)
+	}
+
+	/// What's being sent, on the left; the round add button on the right.
+	private var bottomBar: some View {
+		HStack(alignment: .bottom) {
+			if copying > 0 || sending != nil {
+				HStack(spacing: 8) {
+					ProgressView().tint(p.text).scaleEffect(0.8)
+					Text(copying > 0 ? "Preparando \(copying)…" : "Enviando \(sending!.done) de \(sending!.total)")
+						.font(Type.text(14, .semibold)).foregroundStyle(p.text).monospacedDigit()
+				}
+				.padding(.horizontal, 16).frame(height: 48)
+				.glassEffect(.regular, in: Capsule())
+			}
+			Spacer()
+			Button { picking = true } label: {
+				Image(systemName: "plus").font(.system(size: 26, weight: .bold)).foregroundStyle(p.accentInk)
+					.frame(width: 62, height: 62)
+					.tactile(p.accent, edge: p.accentEdge, in: Circle())
+			}
+			.buttonStyle(.plain)
+			.shadow(color: p.accent.opacity(0.35), radius: 15, y: 10)
+			.accessibilityLabel("Adicionar fotos")
+		}
+		.padding(.horizontal, 20).padding(.bottom, 12)
+	}
+
+	// MARK: Work
+
+	private func load() async {
+		do { try await repo.loadAlbum(albumID); try await repo.loadFeed(albumID); error = nil } catch { self.error = repo.handle(error) }
+	}
+
+	/// Copies the picked originals (with their EXIF and GPS) to disk, one at a time, and queues them.
+	private func add(_ items: [PhotosPickerItem]) {
+		copying = items.count
+		Task {
+			var files: [(file: PickedFile, assetID: String?)] = []
+			for item in items {
+				if let f = try? await item.loadTransferable(type: PickedFile.self) { files.append((f, item.itemIdentifier)) }
+				copying -= 1
+			}
+			copying = 0
+			if files.count < items.count { error = "Alguns arquivos não puderam ser lidos." }
+			if !files.isEmpty { uploader.add(albumID, files: files) }
+		}
+	}
+}

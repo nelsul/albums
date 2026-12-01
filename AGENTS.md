@@ -10,7 +10,7 @@ Albums are shared photo and video albums for events: trips, weddings, birthdays,
 |---|---|---|
 | `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17, S3-compatible storage (Cloudflare R2 in production) |
 | `android/` | `:core` (API, login, uploads) and `:lite`, Albums Lite for Android 11+. See [android/README.md](android/README.md) | Kotlin, Jetpack Compose, OkHttp, kotlinx.serialization, Coil 3, WorkManager |
-| `ios/` | Albums Lite for iOS 16+, 1:1 with Android Lite. `AlbumsKit` (Swift package: API, login, Keychain) and the SwiftUI app. See [ios/README.md](ios/README.md) | Swift 6, SwiftUI, Nuke, XcodeGen |
+| `ios/` | Albums Lite for iOS 16+, 1:1 with Android Lite, and the full Albums for iOS 26+ (`ios/Albums/`, being built). `AlbumsKit` (Swift package: API, login, Keychain), `Shared/` (app layer for both) and the SwiftUI apps. See [ios/README.md](ios/README.md) | Swift 6, SwiftUI, Nuke, XcodeGen |
 | `.github/workflows/` | `ci.yml` (`check` for the API, `android` for the apps) | GitHub Actions |
 | `docs/research/` | Why the stack is what it is | |
 
@@ -65,7 +65,8 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 
 ### iOS
 
-- **iOS 16 is the floor:** `ObservableObject` (no `@Observable`), no `#Preview` or SwiftData, newer APIs behind `if #available`. Apple's Xcode skills suggest iOS 17+ APIs; iOS 16 wins.
+- **Albums Lite (`AlbumsLite/`) and `Shared/`: iOS 16 is the floor:** `ObservableObject` (no `@Observable`), no `#Preview` or SwiftData, newer APIs behind `if #available`. Apple's Xcode skills suggest iOS 17+ APIs; iOS 16 wins.
+- **The full Albums (`Albums/`): iOS 26 is the floor.** Liquid Glass and iOS 26 APIs directly. Its plan and design: [docs/research/albums-full.md](docs/research/albums-full.md). Check it on a current iPhone simulator (iPhone 17).
 - Edit `ios/project.yml`, never the generated `.xcodeproj`; run `xcodegen generate` after.
 - Verify with `swift test` in `ios/AlbumsKit`, `xcodebuild build` for `generic/platform=iOS Simulator`, then the app on the iPhone SE (3rd generation) simulator with a screenshot, against the local stack.
 - The same design rules as Android: 375×667 pt first, touch targets ≥ 44 pt, Apple Invites outside albums and the album's own look inside.

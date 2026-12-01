@@ -4,11 +4,16 @@
 
 This is a planning note, not research checked against sources. The API names come from memory. Before building, check them in the current docs, especially Android 16's embedded photo picker and iOS 26's `BGContinuedProcessingTask`. Items marked **[server]** need API work first, and **[accounts]** needs changes in [nelsul/accounts](https://github.com/nelsul/accounts).
 
+## Where it stands
+
+- **iOS** (`ios/Albums/`, iOS 26): the base is in. Sign in, the albums (Liquid Glass tab bar, featured album, filters), a trip (cover with parallax, day tickets, the grid), photos full screen with the zoom transition from the grid, likes, saving originals, sending photos, and Atividade. Not yet: the brand fonts (the system font stands in, in `Type`), members and invites, comments, new albums, profile and friends, the pinch gallery (§2) and the Roteiro (§4).
+- **Android:** not started.
+
 ## What stays the same
 
 - The JSON API ([api/API.md](../../api/API.md)), the uploader, feeds, invites, notifications and saving originals, all in `:core` / `AlbumsKit`.
 - The design rules in [AGENTS.md](../../AGENTS.md). Outside albums the app follows Apple Invites, and each album kind has its own look inside the album. All text is in pt-BR, and touch targets are at least 44.
-- On Android, the full app is a new `:full` module next to `:lite`. On iOS, it's a new target with an iOS 26 floor.
+- On Android, the full app is a new `:full` module next to `:lite`. On iOS, it's the `Albums` target (iOS 26) next to `AlbumsLite`; `ios/Shared/` (Repo, Uploader, Saver) is compiled into both.
 
 ## 1. Look and motion
 
@@ -62,7 +67,7 @@ Like curitiba-trip's Roteiro, but places are found, not typed in by hand. **Ever
 
 - **Where it lives:** a trip's glass bar becomes Fotos · Roteiro · Mapa. Roteiro shows the day's map on top and the day's stops below, with the day tickets to switch days.
 - **The day's map:** the stay (green house), the stops numbered in order, the street route between them, and the way back dotted, as in curitiba-trip. Free OpenStreetMap tiles (MapLibre with OpenFreeMap), credited "© OpenStreetMap".
-- **A stop:** time, place, how to get there (a pé, carro, Uber, ônibus) and a note. "Fomos!" counts for the whole group.
+- **A stop:** time, place, how to get there (a pé, carro, Uber, ônibus) and a note. "Fomos!" counts for the whole group; only the owner marks it.
 - **Adding a place, three ways:**
   1. **Search** OpenStreetMap through the API (Photon, as curitiba-trip's `/api/places`), ranked near the trip.
   2. **A Google Maps link:** pasted, or shared from Google Maps (Compartilhar › Albums, the share target in §6). The API follows the short link and reads the name and coordinates from the full URL; the address comes from Photon's reverse geocoding. Test with many kinds of links first (some carry only a place code: then search the name that came with it), and check that Google's cookie consent page doesn't answer instead when the server is in Europe.
@@ -71,7 +76,7 @@ Like curitiba-trip's Roteiro, but places are found, not typed in by hand. **Ever
 - **Photos of a place:** the album's photos taken within ~150 m of it show up by themselves (originals keep their GPS), and anyone can add photos by hand from the gallery.
 - **Google's photos, hours and reviews:** only through "Ver no Google Maps" (opens the place in the Google Maps app) and "Rota no Google Maps" (the day's stops as waypoints). Links are free; the Places API is not (about US$ 0.05 per place opened with photos and reviews, checked 2026-12-01), and its terms forbid keeping that content or showing it on a non-Google map.
 - **Stays (Hospedagem):** casa, hotel or Airbnb, with an address (searched, pasted from a link or marked on the map), check-in and check-out days, and who sleeps there. Each person's day starts and ends at their own stay, as in curitiba-trip.
-- **Who edits:** to decide. curitiba-trip lets only admins change places and days; here it could be the owner, or everyone in the trip.
+- **Who edits:** only the album's owner (the host) adds and changes places, stops and stays, and marks "Fomos!" (decided 2026-12-01). Everyone else sees the Roteiro and can add photos to a place.
 - **Photon:** the public server asks for fair use, which a few groups fit. If the app grows, run Photon on our own server (also free).
 - **Server:** tables for places, stays (and who sleeps where), days and stops, all tied to the album; endpoints for search, reading a Google link, and the route between stops (OpenStreetMap routing, or straight lines when it doesn't answer).
 
