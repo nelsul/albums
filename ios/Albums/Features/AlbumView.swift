@@ -376,7 +376,7 @@ struct AlbumView: View {
 				// On glass, so it reads over the photos; just the number when the words don't fit.
 				ViewThatFits(in: .horizontal) {
 					Text(picked.isEmpty ? "Selecione" : (picked.count == 1 ? "1 selecionada" : "\(picked.count.formatted()) selecionadas"))
-					Text(picked.isEmpty ? "–" : picked.count.formatted())
+					Text(picked.isEmpty ? "–" : picked.count.formatted()).minimumScaleFactor(0.5)
 				}
 				.font(Type.text(16, .bold, maxScale: 1.3)).foregroundStyle(p.text).monospacedDigit().lineLimit(1)
 				.padding(.horizontal, 14).frame(minHeight: 44)
@@ -525,8 +525,27 @@ private struct Arrivals: View {
 	@EnvironmentObject private var uploader: Uploader
 	@EnvironmentObject private var repo: Repo
 
+	/// This phone's uploads that reached the server but the album doesn't show ready yet.
+	private var sharpening: [String] {
+		let feed = repo.feeds[albumID] ?? []
+		let ready = Set(feed.filter { !$0.isPending }.map(\.id))
+		return uploader.jobs.filter { $0.albumID == albumID && $0.state == .done }.compactMap(\.mediaID).filter { !ready.contains($0) }
+	}
+
 	var body: some View {
 		Color.clear.frame(width: 0, height: 0)
+			// Finished here, still being optimized on the server: looked at again every 30 s until the
+			// album has it ready (no arrival comes for that; the tile stayed black until reopening).
+			.task(id: sharpening.isEmpty) {
+				while !Task.isCancelled {
+					let waiting = sharpening
+					guard !waiting.isEmpty else { return }
+					try? await Task.sleep(for: .seconds(31))
+					guard !Task.isCancelled else { return }
+					try? await repo.refreshFeed(albumID, items: waiting)
+					if let feed = repo.feeds[albumID] { uploader.forgetArrived(Set(feed.filter { !$0.isPending }.map(\.id))) }
+				}
+			}
 			.task(id: uploader.arrivals) {
 				let n = uploader.arrivals
 				guard n > handled else { return }

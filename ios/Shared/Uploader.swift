@@ -145,6 +145,8 @@ final class Uploader: ObservableObject {
 
 	/// Queues picked files for an album. The same library item already on its way is skipped.
 	func add(_ albumID: String, files: [(file: PickedFile, assetID: String?)]) {
+		// One time for the whole batch: the pill counts it as one.
+		let picked = Date()
 		for (file, assetID) in files {
 			if let assetID, jobs.contains(where: { $0.albumID == albumID && $0.assetID == assetID && $0.state != .failed }) {
 				try? FileManager.default.removeItem(at: file.url)
@@ -156,7 +158,7 @@ final class Uploader: ObservableObject {
 			let name = file.url.lastPathComponent.split(separator: "-", maxSplits: 5).last.map(String.init) ?? file.url.lastPathComponent
 			var job = UploadJob(id: UUID(), albumID: albumID, assetID: assetID, name: name,
 				mime: type?.preferredMIMEType ?? (isVideo ? "video/quicktime" : "image/jpeg"), size: size, isVideo: isVideo,
-				takenAt: nil, wifiOnly: wifiOnly, createdAt: Date())
+				takenAt: nil, wifiOnly: wifiOnly, createdAt: picked)
 			try? FileManager.default.createDirectory(at: folder(job), withIntermediateDirectories: true)
 			do {
 				try FileManager.default.moveItem(at: file.url, to: folder(job).appending(path: "original"))
