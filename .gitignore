@@ -22,3 +22,7 @@ keystore.properties
 
 # Claude Code: per-user local settings
 .claude/settings.local.json
+
+# Real people's photos for the full app's welcome cards: kept on Nelson's Mac, never in this public
+# repo. Without them the cards fall back to the album kinds' gradients.
+ios/Albums/Resources/Welcome/
