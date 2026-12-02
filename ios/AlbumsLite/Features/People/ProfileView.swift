@@ -84,7 +84,7 @@ struct ProfileView: View {
 
 					Text("Seu perfil e seus amigos são os mesmos no Cotinha e no Games Night.")
 						.font(.app(size: 12)).foregroundStyle(AppColors.faint).multilineTextAlignment(.center)
-					GhostButton(title: "Sair", color: AppColors.error) { Task { await repo.signOut() } }
+					GhostButton(title: "Sair", color: AppColors.error) { Task { await Push.shared.forget(); await repo.signOut() } }
 				}
 				.padding(.horizontal, 16).padding(.bottom, 16)
 			}

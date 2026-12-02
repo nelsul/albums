@@ -604,7 +604,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 		UIDevice.current.userInterfaceIdiom == .pad ? .all : AppDelegate.orientations
 	}
 
-	/// Push notifications: the app that wants them sets this (the full app); Lite doesn't yet.
+	/// Push notifications: `Push` sets this (Shared/Push.swift).
 	static var onDeviceToken: ((Data) -> Void)?
 
 	func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

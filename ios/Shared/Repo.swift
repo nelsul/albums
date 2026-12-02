@@ -11,7 +11,9 @@ final class Repo: ObservableObject {
 	/// The newest photo of each album: its cover unless the owner chose one (see `coverOf`).
 	@Published var covers: [String: String] = [:]
 	/// Unread notifications, for the bell.
-	@Published var unread = 0
+	@Published var unread = 0 {
+		didSet { if unread != oldValue { Push.shared.badge(unread) } }
+	}
 	/// Albums I'm invited to, and albums I asked to join: only their cover, name and owner.
 	@Published var waiting: [InvitePreview] = []
 	/// Each album's photos and videos, newest moment first.
