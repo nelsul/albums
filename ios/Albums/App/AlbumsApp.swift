@@ -55,7 +55,7 @@ struct RootView: View {
 		.task(id: repo.signedIn) {
 			if repo.signedIn && repo.account == nil { await repo.loadAccount() }
 			if repo.signedIn {
-				Push.shared.open = { route in repo.path = [route] }
+				Push.shared.open = { album, media in repo.path = [media.map { .photo(albumID: album, mediaID: $0) } ?? .album(album)] }
 				LiveUpload.shared.start(uploader: Uploader.shared, repo: repo)
 				await Push.shared.registerIfAllowed()
 			}

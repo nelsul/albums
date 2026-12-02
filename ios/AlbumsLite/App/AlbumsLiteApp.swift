@@ -16,6 +16,7 @@ struct AlbumsLiteApp: App {
 		// for each tile it has already shown.
 		images.dataCachePolicy = .storeAll
 		ImagePipeline.shared = ImagePipeline(configuration: images)
+		Push.shared.start()
 		#if DEBUG
 		// Simulator testing against the local stack: `-devToken tok-ana` signs in as a test person.
 		if let token = UserDefaults.standard.string(forKey: "devToken"), !token.isEmpty { TokenStore.shared.save(token) }
@@ -46,8 +47,15 @@ struct RootView: View {
 		.id(textSize)
 		.animation(.easeInOut(duration: 0.25), value: repo.signedIn)
 		.animation(.easeInOut(duration: 0.25), value: repo.needsProfile)
-		// A new account that closed the app halfway comes back to finish its profile.
-		.task(id: repo.signedIn) { if repo.signedIn && repo.account == nil { await repo.loadAccount() } }
+		.task(id: repo.signedIn) {
+			// A new account that closed the app halfway comes back to finish its profile.
+			if repo.signedIn && repo.account == nil { await repo.loadAccount() }
+			if repo.signedIn {
+				// A tapped push opens the album, and the photo over it when there is one.
+				Push.shared.open = { album, media in repo.path = [.album(album)] + (media.map { [.photo(albumID: album, mediaID: $0)] } ?? []) }
+				await Push.shared.registerIfAllowed()
+			}
+		}
 	}
 }
 
@@ -66,6 +74,7 @@ enum Route: Hashable {
 /// Every screen after the welcome one, in one navigation stack with the app's own headers.
 struct MainView: View {
 	@EnvironmentObject private var repo: Repo
+	@State private var offeringPush = false
 
 	var body: some View {
 		NavigationStack(path: $repo.path) {
@@ -87,6 +96,13 @@ struct MainView: View {
 					}
 					.toolbar(.hidden, for: .navigationBar)
 				}
+		}
+		.sheet(isPresented: $offeringPush) { NotificationOffer { offeringPush = false } }
+		// Notifications are offered once the person is in an album (they'd be about it), not cold.
+		.task(id: repo.albums?.isEmpty == false) {
+			guard repo.albums?.isEmpty == false, await Push.shared.canOffer() else { return }
+			try? await Task.sleep(nanoseconds: 2_000_000_000)
+			if !Task.isCancelled { offeringPush = true }
 		}
 	}
 }

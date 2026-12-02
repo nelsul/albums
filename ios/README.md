@@ -53,7 +53,7 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
   - "Só no Wi-Fi" asks iOS to hold the parts until there's Wi-Fi.
   - Progress redraws at most 4 times a second.
 - **Profile photos** go through `avatarPicker`: the photo picker, a decode at 2048 px at most (a 48 MP photo would not fit an iPhone 8), then `AvatarCropView` (pinch and drag in a circle) to a 512 px JPEG.
-- **Notifications** are in-app only for now (`NotificationsView`, the bell on the home screen): system notifications need APNs, which needs a key from the developer account.
+- **Notifications:** the list in the app (`NotificationsView`, the bell on the home screen) and push (`Shared/Push.swift`, shared with the full app): offered once the person is in an album (`NotificationOffer`), a tap opens the album or the photo, and the icon's badge follows the unread count.
 - **Album covers:** the owner picks one of the album's photos, sends a separate photo (`coverPicker`, the crop at 4:3 up to 1600 px), or goes back to automatic.
 - **Images** go through Nuke, cached on disk by their path without the query, because signed URLs change daily (`mediaKey`).
 - **Layout:** photos fill as `overlay`s on a base that takes the given size, so a `.fill` image never widens the screen.
@@ -68,14 +68,25 @@ The `Albums` target ships two extensions, built and embedded with it:
 | `AlbumsWidgets/` (`com.nelsul.albums.widgets`) | The upload Live Activity (lock screen and Dynamic Island) and the trip widget ("Dia N de M" over the cover). `AlbumsWidgets/Shared/` is compiled into the app too: the Activity's shape, the widget's snapshot and the share inbox |
 | `AlbumsShare/` (`com.nelsul.albums.share`) | "Compartilhar" from Photos, Safari or Google Maps: photos, videos and links wait in the inbox until the app opens, then go to the album picked (a Maps link becomes a place in a trip's Roteiro) |
 
-In the app: push (`App/Push.swift`), the Live Activity and widget sync (`App/LiveUpload.swift`), `BGContinuedProcessingTask` while picked photos are prepared (`App/Background.swift`), Siri and Shortcuts (`App/Intents.swift`: "Abrir álbum", "Enviar fotos para o álbum"), and iPad.
+In the app: push (`Shared/Push.swift`, the offer in `App/NotificationOffer.swift`), the Live Activity and widget sync (`App/LiveUpload.swift`), `BGContinuedProcessingTask` while picked photos are prepared (`App/Background.swift`), Siri and Shortcuts (`App/Intents.swift`: "Abrir álbum", "Enviar fotos para o álbum"), and iPad.
 
-These need capabilities that only Nelson turns on (signing and entitlements are his):
+The capabilities are in `project.yml` (`entitlements:`, written to each target's `.entitlements` by XcodeGen); automatic signing turns them on for the App IDs:
 
-- **Push Notifications** on `Albums`, plus an APNs key (.p8) from the developer account, saved as the secrets `APNS_KEY` (the .p8 file as is), `APNS_KEY_ID` and `APNS_TEAM_ID` in the repo's "production" environment; the next deploy passes them to the API.
+- **Push Notifications** on `Albums` and `AlbumsLite`. The server pushes with an APNs key (.p8) from the developer account, saved as the secrets `APNS_KEY` (the .p8 file as is), `APNS_KEY_ID` and `APNS_TEAM_ID` in the repo's "production" environment; a deploy passes them to the API.
 - **App Groups** `group.com.nelsul.albums` on `Albums`, `AlbumsWidgets` and `AlbumsShare`: the widget's data and the share inbox live there.
 
-Without them everything else works: no push, the trip widget stays empty, and the share extension says it can't hand the items over.
+Without the APNs key everything else works and the apps keep the in-app list.
+
+## TestFlight
+
+Both apps are in App Store Connect ("Albums by Nelsul" and "Albums Lite by Nelsul") and go to friends through TestFlight's internal testing. To send a new build, raise `CURRENT_PROJECT_VERSION` (each upload needs a new one), then archive and upload with automatic signing:
+
+```bash
+xcodebuild archive -project AlbumsLite.xcodeproj -scheme Albums -configuration Release -destination 'generic/platform=iOS' -archivePath build/Albums.xcarchive -allowProvisioningUpdates
+xcodebuild -exportArchive -archivePath build/Albums.xcarchive -exportOptionsPlist Config/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates
+```
+
+The same with `-scheme AlbumsLite` for Lite. `Config/ExportOptions.plist` uploads straight to App Store Connect; the build shows up in TestFlight after Apple processes it (a few minutes).
 
 ## Status
 
