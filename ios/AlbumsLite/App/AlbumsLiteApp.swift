@@ -54,7 +54,8 @@ struct RootView: View {
 enum Route: Hashable {
 	case album(String)
 	case photo(albumID: String, mediaID: String)
-	case newTrip
+	case newAlbum
+	case editAlbum(String)
 	case uploads(String)
 	case profile
 	case friends
@@ -75,7 +76,8 @@ struct MainView: View {
 						switch route {
 						case .album(let id): AlbumView(albumID: id)
 						case .photo(let albumID, let mediaID): PhotoView(albumID: albumID, mediaID: mediaID)
-						case .newTrip: NewTripView()
+						case .newAlbum: AlbumFormView()
+						case .editAlbum(let albumID): AlbumFormView(albumID: albumID)
 						case .uploads(let albumID): UploadsView(albumID: albumID)
 						case .profile: ProfileView()
 						case .friends: FriendsView()

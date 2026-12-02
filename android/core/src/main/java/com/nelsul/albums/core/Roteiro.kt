@@ -146,9 +146,10 @@ data class StayInput(
 private suspend inline fun <reified B, reified T> Api.send(method: String, path: String, body: B): T =
 	Http.json.decodeFromString(Http.execute(Http.request(base, method, path, body = Http.jsonBody(body))))
 
-/** Album edits (owner only): only what's passed changes; dates are always sent, null clears them. */
-suspend fun Api.updateAlbum(id: String, title: String, place: String, startsOn: String?, endsOn: String?): Album {
+/** Album edits (owner only): dates are always sent, null clears them; `kind` changes only when passed. */
+suspend fun Api.updateAlbum(id: String, title: String, place: String, startsOn: String?, endsOn: String?, kind: String? = null): Album {
 	val body = buildJsonObject {
+		kind?.let { put("kind", it) }
 		put("title", title); put("place", place)
 		put("starts_on", startsOn?.let { JsonPrimitive(it) } ?: JsonNull)
 		put("ends_on", endsOn?.let { JsonPrimitive(it) } ?: JsonNull)

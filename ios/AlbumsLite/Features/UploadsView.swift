@@ -89,6 +89,10 @@ private struct JobRow: View {
 	let job: UploadJob
 	let done: Int64
 	let palette: AlbumPalette
+	/// Asked first: a big video may be halfway there.
+	@State private var cancelling = false
+
+	private var cancellable: Bool { job.active || job.state == .failed }
 
 	var body: some View {
 		let p = palette
@@ -117,11 +121,24 @@ private struct JobRow: View {
 				Text(label).font(.app(size: 12, weight: .heavy)).foregroundStyle(color.ink)
 					.padding(.horizontal, 9).padding(.vertical, 5).background(color.fill, in: RoundedRectangle(cornerRadius: 10))
 			}
+			if cancellable {
+				Button { cancelling = true } label: {
+					Image(systemName: "xmark").font(.app(size: 15, weight: .semibold)).foregroundStyle(p.muted)
+						.frame(width: 44, height: 44).contentShape(Circle())
+				}
+				.buttonStyle(.plain).accessibilityLabel("Cancelar envio")
+			}
 		}
 		.padding(8)
 		.background(p.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 		.contextMenu {
-			if job.active { Button("Cancelar envio", role: .destructive) { uploader.cancel(job.id) } }
+			if cancellable { Button("Cancelar envio", role: .destructive) { cancelling = true } }
+		}
+		.confirmationDialog("Cancelar o envio?", isPresented: $cancelling, titleVisibility: .visible) {
+			Button("Cancelar envio", role: .destructive) { uploader.cancel(job.id) }
+			Button("Continuar", role: .cancel) {}
+		} message: {
+			Text("\(job.isVideo ? "O vídeo" : "A foto") não vai para o álbum. Para mandar depois, escolha de novo.")
 		}
 	}
 }

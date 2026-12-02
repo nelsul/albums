@@ -82,9 +82,9 @@ Without them everything else works: no push, the trip widget stays empty, and th
 1:1 with Android Lite:
 - login (email and code);
 - **new accounts:** the account service creates an account with just the email, so the app asks for a photo (with the crop), a name and an @ (suggested from the name, checked as you type) before anything else (`NewProfileView`);
-- albums (featured, grid, filters, joining with a code, new trip);
+- albums (featured, grid, filters, joining with a code), a new album of any kind (trip, wedding, birthday, days and nights out, other), and the owner editing its kind, name, dates and place (`AlbumFormView`);
 - the album (hero, day tickets, the whole album loaded, local tiles while sending);
-- sending photos and videos in the background;
+- sending photos and videos in the background, and cancelling one (the × on its row, or holding it);
 - photos and videos full screen, with captions, likes, comments and who liked;
 - profile (photo with the circle crop, name, @, friends, sign out), friends (requests, search by @, share my @), the person card from any avatar or name, and album members (remove, leave, invite);
 - notifications (in the app) and the album cover chosen by the owner;

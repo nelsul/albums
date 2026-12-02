@@ -124,7 +124,7 @@ val PlainPalette = AlbumPalette(AppColors.bg, Color(0xFF1C1C22), AppColors.text,
 fun paletteOf(kind: AlbumKind) = if (kind == AlbumKind.Trip) TripPalette else PlainPalette
 
 @Composable
-fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, onUploads: () -> Unit, onPeople: () -> Unit, onExpired: () -> Unit) {
+fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, onUploads: () -> Unit, onPeople: () -> Unit, onEdit: () -> Unit, onExpired: () -> Unit) {
 	val albums by Repo.albums.collectAsState()
 	val feeds by Repo.feeds.collectAsState()
 	val covers by Repo.covers.collectAsState()
@@ -236,7 +236,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			verticalArrangement = Arrangement.spacedBy(6.dp),
 		) {
 			item(span = { GridItemSpan(maxLineSpan) }) { Hero(album, com.nelsul.albums.core.coverOf(album, covers), p, onBack, onInvite = { share(ctx, album) }, onPeople = onPeople,
-				onCover = if (album.isOwner) ({ coverSheet = true }) else null, coverBusy = coverBusy) }
+				onCover = if (album.isOwner) ({ coverSheet = true }) else null, onEdit = if (album.isOwner) onEdit else null, coverBusy = coverBusy) }
 			if (days.size > 1) item(span = { GridItemSpan(maxLineSpan) }) { DayTickets(days.size, selected, p) { selected = it } }
 			item(span = { GridItemSpan(maxLineSpan) }) {
 				Row(Modifier.padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -364,7 +364,7 @@ private fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text
 }
 
 @Composable
-private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, onInvite: () -> Unit, onPeople: () -> Unit, onCover: (() -> Unit)?, coverBusy: Boolean) {
+private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, onInvite: () -> Unit, onPeople: () -> Unit, onCover: (() -> Unit)?, onEdit: (() -> Unit)?, coverBusy: Boolean) {
 	val start = Trips.parse(a.startsOn)
 	val end = Trips.parse(a.endsOn)
 	Box(Modifier.fillMaxWidth()) {
@@ -377,6 +377,13 @@ private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, 
 				Icon(Icons.back, "Voltar", Modifier.align(Alignment.Center).size(22.dp), tint = p.text)
 			}
 			Spacer(Modifier.weight(1f))
+			// The owner edits the name, kind, dates and place.
+			if (onEdit != null) {
+				Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Editar álbum", onClick = onEdit), CircleShape, color = p.glass) {
+					Icon(Icons.edit, "Editar álbum", Modifier.align(Alignment.Center).size(19.dp), tint = p.text)
+				}
+				Spacer(Modifier.size(8.dp))
+			}
 			// The owner changes the cover.
 			if (onCover != null) {
 				Glass(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !coverBusy, role = Role.Button, onClickLabel = "Mudar a capa", onClick = onCover), CircleShape, color = p.glass) {

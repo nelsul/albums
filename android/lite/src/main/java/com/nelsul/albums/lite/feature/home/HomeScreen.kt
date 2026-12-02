@@ -76,7 +76,7 @@ private val filters = listOf(null to "Todos", AlbumKind.Trip to "Viagens", Album
 
 /** The albums I'm in, as in Apple Invites: the featured one big, the others in a grid. */
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit, onExpired: () -> Unit) {
+fun HomeScreen(onOpen: (String) -> Unit, onNewAlbum: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit, onExpired: () -> Unit) {
 	val albums by Repo.albums.collectAsState()
 	val covers by Repo.covers.collectAsState()
 	val me by Repo.me.collectAsState()
@@ -124,7 +124,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 						) { Text(if (unread > 9) "9+" else "$unread", style = Type.small.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = AppColors.pillInk) }
 					}
 					Spacer(Modifier.size(8.dp))
-					GlassIconButton(Icons.plus, "Nova viagem", onNewTrip)
+					GlassIconButton(Icons.plus, "Novo álbum", onNewAlbum)
 					Spacer(Modifier.size(8.dp))
 					Box {
 						Box(Modifier.size(44.dp).clip(CircleShape).border(2.dp, Color(0x8CFFFFFF), CircleShape).clickable(role = Role.Button, onClickLabel = "Perfil e amigos", onClick = onProfile), contentAlignment = Alignment.Center) {
@@ -164,7 +164,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 			when {
 				albums == null && error == null -> item { Text("Carregando…", style = Type.label, color = AppColors.muted, modifier = Modifier.padding(24.dp)) }
 				error != null && albums == null -> item { Text(error!!, style = Type.label, color = AppColors.error, modifier = Modifier.padding(24.dp)) }
-				featured == null -> item { Empty(filter == null, onNewTrip) }
+				featured == null -> item { Empty(filter == null, onNewAlbum) }
 				else -> {
 					item { Featured(featured, coverOf(featured, covers)) { onOpen(featured.id) } }
 					if (others.isNotEmpty()) item {
@@ -284,11 +284,11 @@ private fun Small(a: Album, cover: String?, modifier: Modifier, onClick: () -> U
 }
 
 @Composable
-private fun Empty(all: Boolean, onNewTrip: () -> Unit) {
+private fun Empty(all: Boolean, onNewAlbum: () -> Unit) {
 	Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
 		Text(if (all) "Nenhum álbum ainda" else "Nenhum álbum deste tipo", style = Type.title, color = AppColors.text)
-		Text("Crie uma viagem ou entre num álbum com o código que te mandaram.", style = Type.body, color = AppColors.muted, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
-		PillButton("Criar viagem", onNewTrip, Modifier.fillMaxWidth())
+		Text("Crie um álbum ou entre num com o código que te mandaram.", style = Type.body, color = AppColors.muted, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
+		PillButton("Criar álbum", onNewAlbum, Modifier.fillMaxWidth())
 	}
 }
 
