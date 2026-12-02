@@ -65,6 +65,11 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+    # Push (Shared/Push.swift). "development" here; the App Store export signs it as production.
+    entitlements:
+      path: AlbumsLite/AlbumsLite.entitlements
+      properties:
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.lite
@@ -123,6 +128,12 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+    # Push (Shared/Push.swift), and the App Group the widget's data and the share inbox live in.
+    entitlements:
+      path: Albums/Albums.entitlements
+      properties:
+        aps-environment: development
+        com.apple.security.application-groups: [group.com.nelsul.albums]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums
@@ -150,6 +161,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: AlbumsWidgets/AlbumsWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.nelsul.albums]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.widgets
@@ -185,6 +200,10 @@ targets:
               NSExtensionActivationSupportsMovieWithMaxCount: 20
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsText: true
+    entitlements:
+      path: AlbumsShare/AlbumsShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.nelsul.albums]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.share

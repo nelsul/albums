@@ -127,7 +127,7 @@ struct NewProfileView: View {
 					.glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
 					if let error { Text(error).font(Type.label).foregroundStyle(AppColors.error).multilineTextAlignment(.center) }
 					PillButton(title: "Continuar", enabled: ready, loading: busy, action: save)
-					Button("Sair") { Task { await repo.signOut() } }.font(Type.label).foregroundStyle(AppColors.muted).touchTarget()
+					Button("Sair") { Task { await Push.shared.forget(); await repo.signOut() } }.font(Type.label).foregroundStyle(AppColors.muted).touchTarget()
 				}
 				.padding(.horizontal, 16)
 			}
