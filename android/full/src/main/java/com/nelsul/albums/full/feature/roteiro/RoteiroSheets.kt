@@ -81,6 +81,8 @@ import com.nelsul.albums.core.placeFromLink
 import com.nelsul.albums.core.putDay
 import com.nelsul.albums.core.roteiro
 import com.nelsul.albums.core.searchPlaces
+import com.nelsul.albums.core.short
+import com.nelsul.albums.core.weekdayShort
 import com.nelsul.albums.core.updatePlace
 import com.nelsul.albums.core.updateStay
 import com.nelsul.albums.full.ui.AlbumPalette
@@ -125,11 +127,15 @@ private fun Chips(options: List<Pair<String, String>>, selected: String, p: Albu
 }
 
 /**
- * Finding a place: OpenStreetMap search near the trip (through the API, free), a Google Maps link from the
- * clipboard, or one of the trip's places.
+ * Finding a place: one of the trip's places (right under the search, matched by name as you type), OpenStreetMap
+ * search near the trip (through the API, free), or a Google Maps link from the clipboard.
  */
 @Composable
-private fun PlaceFinder(near: Pair<Double, Double>, existing: List<TripPlace>, p: AlbumPalette, onFound: (PlaceResult) -> Unit, onExisting: (TripPlace) -> Unit) {
+private fun PlaceFinder(
+	near: Pair<Double, Double>, existing: List<TripPlace>, p: AlbumPalette, onFound: (PlaceResult) -> Unit, onExisting: (TripPlace) -> Unit,
+	/** The line under a trip's place (its days); the address when null. */
+	detail: ((TripPlace) -> String)? = null,
+) {
 	var q by remember { mutableStateOf("") }
 	var results by remember { mutableStateOf(emptyList<PlaceResult>()) }
 	var busy by remember { mutableStateOf(false) }
@@ -146,6 +152,11 @@ private fun PlaceFinder(near: Pair<Double, Double>, existing: List<TripPlace>, p
 		Field(q, { q = it.take(100) }, "Buscar lugar", p)
 		if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = p.text, strokeWidth = 2.dp)
 		error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C)) }
+		val mine = existing.filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) || fold(it.name).contains(fold(q.trim())) }
+		if (mine.isNotEmpty()) {
+			Text("Lugares da viagem", style = Type.label, color = p.muted, modifier = Modifier.padding(top = 4.dp))
+			mine.forEach { pl -> Row2(pl.name, detail?.invoke(pl) ?: pl.address.ifEmpty { pl.categoryLabel }, p) { onExisting(pl) } }
+		}
 		results.forEach { r -> Row2(r.name, r.detail, p) { onFound(r) } }
 		if (results.isNotEmpty()) Text("Resultados do OpenStreetMap", style = Type.small, color = p.muted)
 		Row2("Colar link do Google Maps", "No Google Maps: Compartilhar › Copiar", p, icon = Icons.link) {
@@ -156,12 +167,11 @@ private fun PlaceFinder(near: Pair<Double, Double>, existing: List<TripPlace>, p
 				try { onFound(Api.placeFromLink(text)) } catch (e: ApiError) { error = e.message } finally { busy = false }
 			}
 		}
-		if (existing.isNotEmpty() && q.isBlank()) {
-			Text("Lugares da viagem", style = Type.label, color = p.muted, modifier = Modifier.padding(top = 8.dp))
-			existing.forEach { pl -> Row2(pl.name, pl.address.ifEmpty { pl.categoryLabel }, p) { onExisting(pl) } }
-		}
 	}
 }
+
+/** Lowercase without accents: "Ópera" matches "opera". */
+private fun fold(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
 
 @Composable
 private fun Row2(title: String, detail: String, p: AlbumPalette, icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.pin, onClick: () -> Unit) {
@@ -180,11 +190,17 @@ private fun center(r: Roteiro): Pair<Double, Double> {
 	return all.sumOf { it.first } / all.size to all.sumOf { it.second } / all.size
 }
 
-/** A stop on a day: a place (found, from a link, or one of the trip's), when, what kind, how we get there. */
+/**
+ * A stop on a day: a place (one of the trip's, found, or from a link), when, what kind, how we get there. Without a day
+ * (from "Lugares"), a new place of the trip, put on a day now or later.
+ */
 @Composable
-internal fun AddStopSheet(albumId: String, day: LocalDate, n: Int, r: Roteiro, p: AlbumPalette, onClose: () -> Unit, onSaved: (Roteiro) -> Unit) {
+internal fun AddStopSheet(albumId: String, day: LocalDate?, days: List<LocalDate>, r: Roteiro, p: AlbumPalette, onClose: () -> Unit, onSaved: (Roteiro) -> Unit) {
 	var found by remember { mutableStateOf<PlaceResult?>(null) }
 	var existing by remember { mutableStateOf<TripPlace?>(null) }
+	/** For a new place: the day to put it on, or none yet. */
+	var chosenDay by remember { mutableStateOf<LocalDate?>(null) }
+	val target = day ?: chosenDay
 	var time by remember { mutableStateOf("") }
 	var category by remember { mutableStateOf("passeio") }
 	var transport by remember { mutableStateOf("") }
@@ -194,9 +210,12 @@ internal fun AddStopSheet(albumId: String, day: LocalDate, n: Int, r: Roteiro, p
 	val scope = rememberCoroutineScope()
 	Sheet(p, onClose) {
 		Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-			Text("Parada no dia $n", style = Type.heading, color = p.text)
+			Text(if (day != null) "Parada no dia ${days.indexOf(day) + 1}" else "Novo lugar", style = Type.heading, color = p.text)
 			val name = existing?.name ?: found?.name
-			if (name == null) PlaceFinder(center(r), r.places, p, onFound = { found = it }, onExisting = { existing = it })
+			// For a day: the trip's places, those on no day first.
+			val tripPlaces = if (day == null) emptyList() else r.places.filter { r.daysOf(it.id).isEmpty() } + r.places.filter { r.daysOf(it.id).isNotEmpty() }
+			if (name == null) PlaceFinder(center(r), tripPlaces, p, onFound = { found = it }, onExisting = { existing = it },
+				detail = { pl -> r.daysOf(pl.id).let { on -> listOf(pl.categoryLabel, if (on.isEmpty()) "Sem dia" else RoteiroDays.list(on)).joinToString(" · ") } })
 			else {
 				Row(verticalAlignment = Alignment.CenterVertically) {
 					Column(Modifier.weight(1f)) {
@@ -205,9 +224,15 @@ internal fun AddStopSheet(albumId: String, day: LocalDate, n: Int, r: Roteiro, p
 					}
 					Text("Trocar", style = Type.label, color = p.link, modifier = Modifier.clip(CircleShape).clickable { found = null; existing = null }.padding(12.dp))
 				}
+				if (day == null && days.isNotEmpty()) {
+					Text("Dia", style = Type.label, color = p.muted)
+					Chips(listOf("" to "Sem dia") + days.map { it.toString() to "${it.weekdayShort.lowercase().replaceFirstChar { c -> c.uppercase() }} ${it.short}" },
+						chosenDay?.toString().orEmpty(), p) { chosenDay = Trips.parse(it) }
+					Text("Dá para colocar o lugar nos dias depois, em Lugares.", style = Type.small, color = p.muted)
+				}
 				// An hour from a picker (written "9h", "14h30"), or none.
 				val ctx = androidx.compose.ui.platform.LocalContext.current
-				Row(verticalAlignment = Alignment.CenterVertically) {
+				if (target != null) Row(verticalAlignment = Alignment.CenterVertically) {
 					Text(if (time.isEmpty()) "Escolher horário (opcional)" else "Horário: $time", style = Type.label, color = if (time.isEmpty()) p.muted else p.text,
 						modifier = Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(p.bg).clickable(role = androidx.compose.ui.semantics.Role.Button) {
 							val now = com.nelsul.albums.core.Stops.minutes(time) ?: (10 * 60)
@@ -217,21 +242,27 @@ internal fun AddStopSheet(albumId: String, day: LocalDate, n: Int, r: Roteiro, p
 						modifier = Modifier.clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Tirar o horário") { time = "" }.padding(12.dp))
 				}
 				if (existing == null) Chips(listOf("passeio" to "Passeio", "comer" to "Comer", "outro" to "Outro"), category, p) { category = it }
-				Chips(listOf("" to "—", "a pé" to "A pé", "carro" to "Carro", "uber" to "Uber", "ônibus" to "Ônibus"), transport, p) { transport = it }
-				Field(note, { note = it.take(300) }, "Anotação", p)
+				if (target != null) {
+					Chips(listOf("" to "—", "a pé" to "A pé", "carro" to "Carro", "uber" to "Uber", "ônibus" to "Ônibus"), transport, p) { transport = it }
+					Field(note, { note = it.take(300) }, "Anotação", p)
+				}
 				error?.let { Text(it, style = Type.label, color = Color(0xFFFF9C9C)) }
-				TactileButton("Adicionar", {
+				TactileButton(if (day == null) "Salvar" else "Adicionar", {
 					if (busy) return@TactileButton
 					busy = true
 					scope.launch {
 						try {
 							val place = existing ?: found!!.let { f -> Api.addPlace(albumId, PlaceInput(name = f.name, category = category, address = f.detail, lat = f.lat, lng = f.lng, hours = f.hours, link = f.link)) }
-							// In time order among the day's stops (without a time, at the end).
-							val day0 = r.stops(day)
-							val at = com.nelsul.albums.core.Stops.insertionIndex(time, day0)
-							val new = StopInput(time = time.trim(), placeId = place.id, transport = transport, note = note.trim())
-							val stops = day0.map(::StopInput).toMutableList().apply { add(at, new) }
-							onSaved(Api.putDay(albumId, day, stops))
+							val on = target
+							if (on == null) onSaved(Api.roteiro(albumId))
+							else {
+								// In time order among the day's stops (without a time, at the end).
+								val day0 = r.stops(on)
+								val at = com.nelsul.albums.core.Stops.insertionIndex(time, day0)
+								val new = StopInput(time = time.trim(), placeId = place.id, transport = transport, note = note.trim())
+								val stops = day0.map(::StopInput).toMutableList().apply { add(at, new) }
+								onSaved(Api.putDay(albumId, on, stops))
+							}
 							onClose()
 						} catch (e: ApiError) { error = e.message } finally { busy = false }
 					}
@@ -248,6 +279,8 @@ internal fun PlaceSheet(
 	onClose: () -> Unit, onPhoto: (String) -> Unit, onChanged: (TripPlace) -> Unit, onDeleted: () -> Unit,
 	/** Opened from a stop of the day: whether we went, and the owner's "Fomos!". */
 	visited: Boolean? = null, onVisit: (() -> Unit)? = null,
+	/** The trip's days, those the place is on, and the owner putting it on a day or taking it off. */
+	days: List<LocalDate> = emptyList(), on: List<LocalDate> = emptyList(), onDay: ((LocalDate, Boolean) -> Unit)? = null,
 ) {
 	val ctx = LocalContext.current
 	val scope = rememberCoroutineScope()
@@ -296,6 +329,7 @@ internal fun PlaceSheet(
 				Text("Ver no Google Maps", style = Type.button, color = p.text, modifier = Modifier.height(48.dp).clip(CircleShape).background(p.bg)
 					.clickable(role = Role.Button) { open(ctx, place.link.ifEmpty { "https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}" }) }.padding(horizontal = 20.dp, vertical = 13.dp))
 			}
+			PlaceDays(days, on, p, if (album.isOwner) onDay else null)
 			if (album.isOwner && onVisit != null && visited != null) {
 				var went by remember(visited) { mutableStateOf(visited) }
 				TactileButton(if (went) "Fomos! · desmarcar" else "Fomos!", { went = !went; onVisit() }, Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
@@ -349,6 +383,36 @@ internal fun PlaceSheet(
 				ids.forEach { Api.addPlacePhoto(album.id, place.id, it) }
 				Api.roteiro(album.id).place(place.id)?.let(onChanged)
 			} catch (e: ApiError) { error = e.message }
+		}
+	}
+}
+
+/** The days a place is on; the owner puts it on days and takes it off them here. */
+@Composable
+private fun PlaceDays(days: List<LocalDate>, on: List<LocalDate>, p: AlbumPalette, onDay: ((LocalDate, Boolean) -> Unit)?) {
+	val label = if (on.isEmpty()) "Sem dia no roteiro" else "No roteiro: ${RoteiroDays.list(on)}"
+	if (onDay == null || days.isEmpty()) {
+		if (on.isNotEmpty()) Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+			Icon(Icons.calendar, null, Modifier.size(18.dp), tint = p.muted)
+			Text(label, style = Type.label, color = p.text, modifier = Modifier.padding(start = 8.dp))
+		}
+		return
+	}
+	var menu by remember { mutableStateOf(false) }
+	Box(Modifier.padding(horizontal = 20.dp)) {
+		Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(p.bg).clickable(role = Role.Button, onClickLabel = "Escolher os dias") { menu = true }
+			.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+			Icon(Icons.calendar, null, Modifier.size(20.dp), tint = p.accent)
+			Text(if (on.isEmpty()) "Colocar num dia" else label, style = Type.button, color = p.text, modifier = Modifier.padding(start = 10.dp).weight(1f))
+			Icon(Icons.down, null, Modifier.size(18.dp), tint = p.muted)
+		}
+		androidx.compose.material3.DropdownMenu(menu, { menu = false }, containerColor = p.surface, shape = RoundedCornerShape(18.dp)) {
+			Text("Em quais dias", style = Type.small, color = p.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+			days.forEachIndexed { i, d ->
+				val isOn = d in on
+				androidx.compose.material3.DropdownMenuItem({ Text(RoteiroDays.name(d, i), color = p.text) }, { menu = false; onDay(d, !isOn) },
+					trailingIcon = { if (isOn) Icon(Icons.check, "No roteiro", tint = p.accent) })
+			}
 		}
 	}
 }

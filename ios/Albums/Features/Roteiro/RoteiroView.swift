@@ -3,14 +3,20 @@ import MapKit
 import SwiftUI
 
 /// A trip's itinerary, one day at a time: the day's map on top (the stay, the numbered stops, the
-/// route between them, the way back dotted) and the day's list below. Only the owner changes it and
-/// marks "Fomos!"; the others see it. Everything is free: OpenStreetMap places, Apple's map and
-/// routes, and links that open Google Maps.
+/// route between them, the way back dotted) and the day's list below. Before the days, "Lugares":
+/// every place of the trip, those on no day yet first, each put on days or taken off them from there.
+/// Only the owner changes it and marks "Fomos!"; the others see it. Everything is free: OpenStreetMap
+/// places, Apple's map and routes, and links that open Google Maps.
 struct RoteiroView: View {
 	let albumID: String
 	@EnvironmentObject private var repo: Repo
 	@State private var roteiro: Roteiro?
 	@State private var day: Day?
+	/// The trip's places (the "Lugares" ticket) instead of a day.
+	@State private var showingPlaces = false
+	/// A stop going to another day (the swipe's "Mudar de dia" asks which).
+	@State private var moving: TripStop?
+	@State private var deletingPlace: TripPlace?
 	@State private var routes: [MKRoute] = []
 	@State private var adding = false
 	@State private var stays = false
@@ -31,12 +37,13 @@ struct RoteiroView: View {
 	private var days: [Day] { Trips.days(start, end) }
 	private var p: Palette { .of(.trip) }
 
-	private var stops: [TripStop] { day.flatMap { roteiro?.stops(on: $0) } ?? [] }
+	private var stops: [TripStop] { showingPlaces ? [] : day.flatMap { roteiro?.stops(on: $0) } ?? [] }
 	private var dayStays: (morning: TripStay?, night: TripStay?) {
-		guard let roteiro, let day else { return (nil, nil) }
+		guard let roteiro, let day, !showingPlaces else { return (nil, nil) }
 		return roteiro.stays(of: repo.me?.id, on: day)
 	}
-	/// The day's points in order: the morning stay, the stops with places, the night stay.
+	/// The day's points in order: the morning stay, the stops with places, the night stay. None for
+	/// the trip's places: no route, the map frames them all.
 	private var points: [CLLocationCoordinate2D] {
 		var out: [CLLocationCoordinate2D] = []
 		if let s = dayStays.morning { out.append(.init(latitude: s.lat, longitude: s.lng)) }
@@ -56,7 +63,7 @@ struct RoteiroView: View {
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar(.hidden, for: .tabBar)
 		.toolbar {
-			if isOwner && stops.count > 1 { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+			if isOwner && !showingPlaces && stops.count > 1 { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
 			ToolbarItem(placement: .topBarTrailing) {
 				Menu {
 					if let url = googleRoute { Link(destination: url) { Label("Rota do dia no Google Maps", systemImage: "arrow.triangle.turn.up.right.diamond") } }
@@ -66,19 +73,19 @@ struct RoteiroView: View {
 			}
 		}
 		.overlay(alignment: .bottomTrailing) {
-			if isOwner, day != nil {
+			if isOwner, showingPlaces || day != nil {
 				Button { adding = true } label: {
 					Image(systemName: "plus").font(.system(size: 26, weight: .bold)).foregroundStyle(p.accentInk)
 						.frame(width: 62, height: 62).tactile(p.accent, edge: p.accentEdge, in: Circle())
 				}
 				.buttonStyle(.plain)
-				.accessibilityLabel("Adicionar parada")
+				.accessibilityLabel(showingPlaces ? "Adicionar lugar" : "Adicionar parada")
 				.padding(20)
 			}
 		}
 		.sheet(isPresented: $adding) {
-			if let day, let roteiro {
-				AddStopSheet(albumID: albumID, day: day, roteiro: roteiro, near: center) { new in self.roteiro = new }
+			if let roteiro {
+				AddStopSheet(albumID: albumID, day: showingPlaces ? nil : day, days: days, roteiro: roteiro, near: center) { new in self.roteiro = new }
 			}
 		}
 		.sheet(isPresented: $stays) {
@@ -89,13 +96,25 @@ struct RoteiroView: View {
 		}
 		.task {
 			if day == nil { day = start.flatMap { s in Trips.today(start, end).map { s.adding(days: $0 - 1) } } ?? days.first }
+			// A trip without dates has no days: only its places.
+			if day == nil { showingPlaces = true }
 			await load()
 		}
 		.task(id: routeKey) { await route() }
 		.refreshable { await load() }
 		.confirmationDialog("Tirar esta parada do dia?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
 			Button("Tirar do dia", role: .destructive) { if let s = removing { remove(s) } }
-		} message: { Text("O lugar continua salvo na viagem.") }
+		} message: { Text("O lugar continua nos Lugares da viagem.") }
+		.confirmationDialog("Mudar para qual dia?", isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), titleVisibility: .visible) {
+			if let s = moving {
+				ForEach(Array(days.enumerated()), id: \.offset) { i, d in
+					if d.iso != s.day { Button(RoteiroDays.name(d, i)) { move(s, to: d) } }
+				}
+			}
+		}
+		.confirmationDialog("Apagar este lugar?", isPresented: Binding(get: { deletingPlace != nil }, set: { if !$0 { deletingPlace = nil } }), titleVisibility: .visible) {
+			Button("Apagar lugar", role: .destructive) { if let pl = deletingPlace { deletePlace(pl) } }
+		} message: { Text("Sai do roteiro de todos os dias, com as imagens que foram adicionadas a ele.") }
 	}
 
 	// MARK: Map
@@ -108,21 +127,26 @@ struct RoteiroView: View {
 			if routes.isEmpty, points.count > 1 {
 				MapPolyline(coordinates: points).stroke(p.accent.opacity(0.7), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [2, 8]))
 			}
-			if let s = dayStays.morning ?? dayStays.night {
+			ForEach(mapStays) { s in
 				Annotation(s.name, coordinate: .init(latitude: s.lat, longitude: s.lng)) {
 					Image(systemName: "house.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Ink.mintInk)
 						.frame(width: 34, height: 34).background(Ink.mint, in: Circle()).overlay(Circle().stroke(p.bg, lineWidth: 3))
 				}
 			}
-			if let s = dayStays.night, s.id != dayStays.morning?.id {
-				Annotation(s.name, coordinate: .init(latitude: s.lat, longitude: s.lng)) {
-					Image(systemName: "house.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Ink.mintInk)
-						.frame(width: 34, height: 34).background(Ink.mint, in: Circle()).overlay(Circle().stroke(p.bg, lineWidth: 3))
+			if showingPlaces {
+				ForEach(roteiro?.places ?? []) { pl in
+					Annotation(pl.name, coordinate: .init(latitude: pl.lat, longitude: pl.lng)) {
+						Button { openPlace = pl } label: { PlaceThumb(url: thumb(pl), size: 40) { EmptyView() } }.buttonStyle(.plain)
+					}
 				}
-			}
-			ForEach(Array(numbered.enumerated()), id: \.offset) { _, item in
-				Annotation(item.place.name, coordinate: .init(latitude: item.place.lat, longitude: item.place.lng)) {
-					PlaceThumb(url: thumb(item.place), size: 44) { pin(item.n, visited: item.stop.visitedAt != nil).scaleEffect(0.8) }
+			} else {
+				ForEach(Array(numbered.enumerated()), id: \.offset) { _, item in
+					Annotation(item.place.name, coordinate: .init(latitude: item.place.lat, longitude: item.place.lng)) {
+						Button { openPlace = item.place } label: {
+							PlaceThumb(url: thumb(item.place), size: 44) { pin(item.n, visited: item.stop.visitedAt != nil).scaleEffect(0.8) }
+						}
+						.buttonStyle(.plain)
+					}
 				}
 			}
 		}
@@ -131,6 +155,13 @@ struct RoteiroView: View {
 		.overlay(alignment: .topTrailing) {
 			Text("Lugares © OpenStreetMap").font(Type.text(11, .medium, maxScale: 1.0)).foregroundStyle(.secondary).padding(6)
 		}
+	}
+
+	/// The day's stays (where we wake and where we sleep), or every stay with the trip's places.
+	private var mapStays: [TripStay] {
+		if showingPlaces { return roteiro?.stays ?? [] }
+		let (m, n) = dayStays
+		return [m, n].compactMap { $0 }.reduce(into: []) { out, s in if !out.contains(where: { $0.id == s.id }) { out.append(s) } }
 	}
 
 	private var numbered: [(n: Int, stop: TripStop, place: TripPlace)] {
@@ -233,6 +264,8 @@ struct RoteiroView: View {
 			}
 			if roteiro == nil && error == nil {
 				ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).accessibilityLabel("Carregando o roteiro")
+			} else if showingPlaces {
+				placesSection
 			} else {
 				daySection
 			}
@@ -243,35 +276,125 @@ struct RoteiroView: View {
 		.contentMargins(.bottom, isOwner ? 96 : 16, for: .scrollContent)
 	}
 
+	/// "Lugares" stays put on the left (the days scroll to today and would hide it), then the days.
 	private var tickets: some View {
-			ScrollViewReader { proxy in
-				ScrollView(.horizontal, showsIndicators: false) {
-					HStack(spacing: 8) {
-						ForEach(Array(days.enumerated()), id: \.offset) { i, d in
-							let on = d == day
-							let today = d == Day(Date(), in: .current)
-							Button { withAnimation(.snappy) { day = d } } label: {
-								VStack(spacing: 2) {
-									Text(today ? "HOJE" : d.weekdayShort).font(Type.text(11, .heavy, maxScale: 1.3)).tracking(0.8)
-									Text(d.short).font(Type.text(15, .heavy, maxScale: 1.3)).monospacedDigit()
+		HStack(spacing: 8) {
+			let count = roteiro?.places.count ?? 0
+			Button { withAnimation(.snappy) { showingPlaces = true } } label: {
+				ticket(top: "LUGARES", bottom: roteiro == nil ? "–" : "\(count)", on: showingPlaces)
+			}
+			.buttonStyle(.plain)
+			.accessibilityLabel(count == 1 ? "Lugares da viagem, 1 lugar" : "Lugares da viagem, \(count) lugares")
+			.accessibilityAddTraits(showingPlaces ? .isSelected : [])
+			if !days.isEmpty {
+				Capsule().fill(p.text.opacity(0.18)).frame(width: 2, height: 32).accessibilityHidden(true)
+				ScrollViewReader { proxy in
+					ScrollView(.horizontal, showsIndicators: false) {
+						HStack(spacing: 8) {
+							ForEach(Array(days.enumerated()), id: \.offset) { i, d in
+								let on = !showingPlaces && d == day
+								let today = d == Day(Date(), in: .current)
+								Button { withAnimation(.snappy) { day = d; showingPlaces = false } } label: {
+									ticket(top: today ? "HOJE" : d.weekdayShort, bottom: d.short, on: on)
 								}
-								.lineLimit(1).fixedSize()
-								.foregroundStyle(on ? p.pickInk : p.text)
-								.padding(.horizontal, 6)
-								.frame(minWidth: 60, minHeight: 52)
-								.background(on ? p.pick : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+								.buttonStyle(.plain)
+								.accessibilityLabel("\(today ? "Hoje, dia" : "Dia") \(i + 1), \(d.weekdayName), \(d.spoken)")
+								.accessibilityAddTraits(on ? .isSelected : [])
+								.id(d)
 							}
-							.buttonStyle(.plain)
-							.accessibilityLabel("\(today ? "Hoje, dia" : "Dia") \(i + 1), \(d.weekdayName), \(d.spoken)")
-							.accessibilityAddTraits(on ? .isSelected : [])
-							.id(d)
 						}
 					}
+					.task(id: day) { if let day { withAnimation { proxy.scrollTo(day, anchor: UnitPoint(x: 0.3, y: 0.5)) } } }
 				}
-				.task(id: day) { if let day { withAnimation { proxy.scrollTo(day, anchor: UnitPoint(x: 0.3, y: 0.5)) } } }
 			}
-				.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-				.listRowBackground(Color.clear)
+		}
+		.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+		.listRowBackground(Color.clear)
+	}
+
+	private func ticket(top: String, bottom: String, on: Bool) -> some View {
+		VStack(spacing: 2) {
+			Text(top).font(Type.text(11, .heavy, maxScale: 1.3)).tracking(0.8)
+			Text(bottom).font(Type.text(15, .heavy, maxScale: 1.3)).monospacedDigit()
+		}
+		.lineLimit(1).fixedSize()
+		.foregroundStyle(on ? p.pickInk : p.text)
+		.padding(.horizontal, 6)
+		.frame(minWidth: 60, minHeight: 52)
+		.background(on ? p.pick : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+	}
+
+	// MARK: Places
+
+	/// Every place of the trip: those on no day first (still to plan), then by their first day and
+	/// their order in it.
+	private var tripPlaces: [TripPlace] {
+		guard let roteiro else { return [] }
+		var order: [String: Int] = [:]
+		for (i, s) in roteiro.stops.enumerated() { if let id = s.placeID, order[id] == nil { order[id] = i } }
+		let waiting = roteiro.places.filter { order[$0.id] == nil }
+		return waiting + roteiro.places.filter { order[$0.id] != nil }.sorted { order[$0.id]! < order[$1.id]! }
+	}
+
+	private var placesSection: some View {
+		let all = tripPlaces
+		let waiting = all.filter { roteiro?.days(of: $0.id).isEmpty ?? true }.count
+		return Section {
+			ForEach(all) { placeRow($0) }
+			if all.isEmpty {
+				Text(isOwner ? "Nenhum lugar ainda. Toque em + para guardar lugares e depois colocá-los nos dias." : "Nenhum lugar ainda.")
+					.font(Type.body).foregroundStyle(p.muted).listRowBackground(Color.clear)
+			}
+		} header: {
+			VStack(alignment: .leading, spacing: 2) {
+				Text("Lugares da viagem").font(Type.heading).foregroundStyle(p.text)
+				if !all.isEmpty {
+					Text([all.count == 1 ? "1 lugar" : "\(all.count) lugares", waiting == 0 ? "" : waiting == 1 ? "1 sem dia" : "\(waiting) sem dia"]
+						.filter { !$0.isEmpty }.joined(separator: " · "))
+						.font(Type.small).foregroundStyle(p.muted)
+				}
+			}
+			.textCase(nil)
+		}
+	}
+
+	private func placeRow(_ pl: TripPlace) -> some View {
+		let on = roteiro?.days(of: pl.id) ?? []
+		let went = roteiro?.stops.contains { $0.placeID == pl.id && $0.visitedAt != nil } ?? false
+		return HStack(spacing: 4) {
+			Button { openPlace = pl } label: {
+				HStack(spacing: 12) {
+					PlaceThumb(url: thumb(pl), size: 54) { EmptyView() }
+					VStack(alignment: .leading, spacing: 2) {
+						Text(pl.name).font(Type.text(15, .bold)).foregroundStyle(p.text).lineLimit(2)
+						Text(([went ? "Fomos!" : "", pl.categoryLabel] + [on.isEmpty ? "Sem dia" : RoteiroDays.list(on)]).filter { !$0.isEmpty }.joined(separator: " · "))
+							.font(Type.small).foregroundStyle(went ? Ink.mint : on.isEmpty ? Ink.peach : p.muted).lineLimit(1)
+					}
+					Spacer(minLength: 0)
+				}
+				.contentShape(Rectangle())
+			}
+			.buttonStyle(.plain)
+			if isOwner && !days.isEmpty {
+				Menu { placeMenu(pl, on: on) } label: {
+					Image(systemName: on.isEmpty ? "calendar.badge.plus" : "calendar").font(.system(size: 18, weight: .semibold)).foregroundStyle(p.accent)
+						.frame(width: 44, height: 44).contentShape(Rectangle())
+				}
+				.accessibilityLabel("Dias de \(pl.name)")
+			}
+		}
+		.listRowBackground(Color.clear)
+		.contextMenu { if isOwner { placeMenu(pl, on: on) } }
+	}
+
+	/// The trip's days, ticked where the place is (a tap puts it on the day or takes it off), and delete.
+	@ViewBuilder private func placeMenu(_ pl: TripPlace, on: [Day]) -> some View {
+		if !days.isEmpty {
+			Section("Em quais dias") {
+				PlaceDayToggles(days: days, on: on) { d, add in setPlace(pl, on: d, add) }
+			}
+		}
+		Button(role: .destructive) { deletingPlace = pl } label: { Label("Apagar lugar", systemImage: "trash") }
 	}
 
 	private var daySection: some View {
@@ -332,13 +455,23 @@ struct RoteiroView: View {
 		}
 		// A full swipe no longer removes a stop by accident: the button asks first.
 		.swipeActions(edge: .trailing, allowsFullSwipe: false) {
-			// Red like the system's delete (the app's white tint made it white on white).
-			if isOwner { Button("Tirar", role: .destructive) { removing = s }.tint(.red) }
+			if isOwner {
+				// Red like the system's delete (the app's white tint made it white on white).
+				Button("Tirar", role: .destructive) { removing = s }.tint(.red)
+				if days.count > 1 { Button("Mudar de dia") { moving = s }.tint(p.accentEdge) }
+			}
 		}
 		// The same actions without swiping (holding the row).
 		.contextMenu {
 			if isOwner {
 				Button { visit(s) } label: { Label(s.visitedAt == nil ? "Fomos!" : "Desmarcar “Fomos!”", systemImage: "checkmark.circle") }
+				if days.count > 1 {
+					Menu {
+						ForEach(Array(days.enumerated()), id: \.offset) { i, d in
+							if d.iso != s.day { Button(RoteiroDays.name(d, i)) { move(s, to: d) } }
+						}
+					} label: { Label("Mudar de dia", systemImage: "calendar") }
+				}
 				Button(role: .destructive) { removing = s } label: { Label("Tirar do dia", systemImage: "minus.circle") }
 			}
 		}
@@ -426,6 +559,58 @@ struct RoteiroView: View {
 		let on = s.visitedAt == nil
 		Task {
 			do { try await API.setVisited(albumID, s.id, on); await load() } catch { self.error = repo.handle(error) }
+		}
+	}
+
+	/// The stop goes to another day, by its time, with its "Fomos!"; it leaves this day at once.
+	private func move(_ s: TripStop, to d: Day) {
+		guard let new = roteiro?.moving(s, to: d) else { return }
+		withAnimation { roteiro?.stops.removeAll { $0.id == s.id } }
+		Task {
+			do { roteiro = try await API.putDay(albumID, d, new) } catch { self.error = repo.handle(error); await load() }
+		}
+	}
+
+	/// A place put on a day (at its end) or taken off it.
+	private func setPlace(_ pl: TripPlace, on d: Day, _ add: Bool) {
+		guard let r = roteiro else { return }
+		let new = add ? r.adding(place: pl.id, to: d) : r.removing(place: pl.id, from: d)
+		Task {
+			do { roteiro = try await API.putDay(albumID, d, new) } catch { self.error = repo.handle(error); await load() }
+		}
+	}
+
+	private func deletePlace(_ pl: TripPlace) {
+		withAnimation { roteiro?.places.removeAll { $0.id == pl.id } }
+		Task {
+			do { try await API.deletePlace(albumID, pl.id) } catch { self.error = repo.handle(error) }
+			await load()
+		}
+	}
+}
+
+/// How the Roteiro names a trip's days in menus and lists.
+enum RoteiroDays {
+	/// "Dia 3 · Seg 16/11" (`index` from 0).
+	static func name(_ d: Day, _ index: Int) -> String { "Dia \(index + 1) · \(d.weekdayShort.capitalized) \(d.short)" }
+
+	/// "16/11", "16/11 e 18/11", "15/11, 16/11 e 18/11".
+	static func list(_ days: [Day]) -> String {
+		let s = days.map(\.short)
+		guard s.count > 1 else { return s.first ?? "" }
+		return s.dropLast().joined(separator: ", ") + " e " + s.last!
+	}
+}
+
+/// The trip's days in a menu, ticked where a place is: a tap puts it on that day or takes it off.
+struct PlaceDayToggles: View {
+	let days: [Day]
+	let on: [Day]
+	let set: (Day, Bool) -> Void
+
+	var body: some View {
+		ForEach(Array(days.enumerated()), id: \.offset) { i, d in
+			Toggle(RoteiroDays.name(d, i), isOn: Binding(get: { on.contains(d) }, set: { set(d, $0) }))
 		}
 	}
 }

@@ -27,6 +27,33 @@ public struct Roteiro: Codable, Sendable, Equatable {
 	public func place(_ id: String?) -> TripPlace? { id.flatMap { id in places.first { $0.id == id } } }
 	public func stops(on day: Day) -> [TripStop] { stops.filter { $0.day == day.iso } }
 
+	/// The days a place is on, in order (none: it's only in the trip's places, waiting for a day).
+	public func days(of placeID: String) -> [Day] {
+		var out: [Day] = []
+		for s in stops where s.placeID == placeID { if let d = Day(s.day), !out.contains(d) { out.append(d) } }
+		return out.sorted()
+	}
+
+	/// What to send for `day` to put a place on it: its stops, and the place at the end.
+	public func adding(place placeID: String, to day: Day) -> [StopInput] {
+		stops(on: day).map(StopInput.init) + [StopInput(placeID: placeID)]
+	}
+
+	/// What to send for `day` to take a place off it: its stops without that place.
+	public func removing(place placeID: String, from day: Day) -> [StopInput] {
+		stops(on: day).filter { $0.placeID != placeID }.map(StopInput.init)
+	}
+
+	/// What to send for `day` to move a stop there from another day: its stops, with the stop in its
+	/// place by time (or at the end). Sent with its id, the API takes it off the other day and keeps
+	/// its "Fomos!".
+	public func moving(_ stop: TripStop, to day: Day) -> [StopInput] {
+		let current = stops(on: day).filter { $0.id != stop.id }
+		var out = current.map(StopInput.init)
+		out.insert(StopInput(stop), at: Stops.insertionIndex(stop.time, in: current))
+		return out
+	}
+
 	/// The stay someone wakes up in on a day, and the one they sleep in that night (they differ on the
 	/// day they move). A stay covers the nights from check-in to the day before check-out.
 	public func stays(of userID: String?, on day: Day) -> (morning: TripStay?, night: TripStay?) {

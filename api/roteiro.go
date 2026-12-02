@@ -458,7 +458,8 @@ type stopIn struct {
 	Note      string  `json:"note"`
 }
 
-// handlePutDay replaces a day's stops, in the order sent. Stops sent with their id keep "Fomos!".
+// handlePutDay replaces a day's stops, in the order sent. Stops sent with their id keep their id and
+// "Fomos!"; a stop of another day sent with its id moves here (it leaves that day).
 func (a *App) handlePutDay(w http.ResponseWriter, r *http.Request) {
 	al, ok := a.ownerAlbum(w, r)
 	if !ok {
@@ -482,6 +483,8 @@ func (a *App) handlePutDay(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Um dia tem no máximo 40 paradas.")
 		return
 	}
+	// The stops sent with an id: kept as they were, from this day or moved from another.
+	sent := []string{}
 	for _, s := range in.Stops {
 		if (s.PlaceID == nil || *s.PlaceID == "") && strings.TrimSpace(s.Label) == "" {
 			writeError(w, 400, "Cada parada precisa de um lugar ou de um nome.")
@@ -491,12 +494,20 @@ func (a *App) handlePutDay(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "Lugar inválido.")
 			return
 		}
+		if s.ID != nil && *s.ID != "" {
+			if !uuidRe.MatchString(*s.ID) {
+				writeError(w, 400, "Parada inválida.")
+				return
+			}
+			sent = append(sent, *s.ID)
+		}
 	}
 	ctx := r.Context()
 	err := pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
-		// What was ticked stays ticked when the same stop comes back.
+		// What was ticked stays ticked when the same stop comes back, on this day or from another.
 		visited := map[string][2]any{}
-		rows, err := tx.Query(ctx, `SELECT id, visited_at, visited_by FROM trip_stops WHERE album_id = $1 AND day = $2`, al.ID, day)
+		rows, err := tx.Query(ctx, `SELECT id, visited_at, visited_by FROM trip_stops
+			WHERE album_id = $1 AND (day = $2 OR id::text = ANY($3))`, al.ID, day, sent)
 		if err != nil {
 			return err
 		}
@@ -511,7 +522,10 @@ func (a *App) handlePutDay(w http.ResponseWriter, r *http.Request) {
 			visited[id] = [2]any{at, by}
 		}
 		rows.Close()
-		if _, err := tx.Exec(ctx, `DELETE FROM trip_stops WHERE album_id = $1 AND day = $2`, al.ID, day); err != nil {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM trip_stops WHERE album_id = $1 AND (day = $2 OR id::text = ANY($3))`, al.ID, day, sent); err != nil {
 			return err
 		}
 		if in.Title != nil || in.Note != nil {
@@ -533,15 +547,17 @@ func (a *App) handlePutDay(w http.ResponseWriter, r *http.Request) {
 				}
 				place = s.PlaceID
 			}
-			var at, by any
+			// A stop that was there keeps its id (once: the same id sent twice makes a new stop).
+			var id, at, by any
 			if s.ID != nil {
 				if v, ok := visited[*s.ID]; ok {
-					at, by = v[0], v[1]
+					id, at, by = *s.ID, v[0], v[1]
+					delete(visited, *s.ID)
 				}
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO trip_stops (album_id, day, position, time, place_id, label, transport, note, visited_at, visited_by)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-				al.ID, day, i, strings.TrimSpace(s.Time), place, strings.TrimSpace(s.Label), strings.TrimSpace(s.Transport), strings.TrimSpace(s.Note), at, by); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO trip_stops (id, album_id, day, position, time, place_id, label, transport, note, visited_at, visited_by)
+				VALUES (coalesce($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+				id, al.ID, day, i, strings.TrimSpace(s.Time), place, strings.TrimSpace(s.Label), strings.TrimSpace(s.Transport), strings.TrimSpace(s.Note), at, by); err != nil {
 				return err
 			}
 		}
