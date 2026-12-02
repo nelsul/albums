@@ -4,15 +4,15 @@ Guide for AI coding agents working in this repo. Humans: start with [README.md](
 
 ## The project
 
-Albums are shared photo and video albums for events: trips, weddings, birthdays, and days and nights out. The owner is Nelson. There will be two native Android apps (Albums Lite for Android 11+, Albums for Android 16+) on one API.
+Albums are shared photo and video albums for events: trips, weddings, birthdays, and days and nights out. The owner is Nelson. There are two native apps, each on Android and iOS, on one API: **Albums Lite** (Android 11+, iOS 16+), built for small, weak phones, and the full **Albums** (Android 16+, iOS 26+).
 
 | Folder | What | Stack |
 |---|---|---|
 | `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17, S3-compatible storage (Cloudflare R2 in production) |
 | `android/` | `:core` (API, login, uploads, `Repo`), `:lite` (Albums Lite, Android 11+) and `:full` (Albums, Android 16+). See [android/README.md](android/README.md) | Kotlin, Jetpack Compose, OkHttp, kotlinx.serialization, Coil 3, WorkManager; the full app adds Media3 and MapLibre |
-| `ios/` | Albums Lite for iOS 16+, 1:1 with Android Lite, and the full Albums for iOS 26+ (`ios/Albums/`, being built). `AlbumsKit` (Swift package: API, login, Keychain), `Shared/` (app layer for both) and the SwiftUI apps. See [ios/README.md](ios/README.md) | Swift 6, SwiftUI, Nuke, XcodeGen |
-| `.github/workflows/` | `ci.yml` (`check` for the API, `android` for the apps) | GitHub Actions |
-| `docs/research/` | Why the stack is what it is | |
+| `ios/` | Albums Lite for iOS 16+, 1:1 with Android Lite, and the full Albums for iOS 26+ (`ios/Albums/`, with the `AlbumsWidgets` and `AlbumsShare` extensions). `AlbumsKit` (Swift package: API, login, Keychain), `Shared/` (app layer for both) and the SwiftUI apps. See [ios/README.md](ios/README.md) | Swift 6, SwiftUI, Nuke, XcodeGen |
+| `.github/workflows/` | `ci.yml` (`check` for the API, `android` for the apps), `deploy.yml` (the API to production) | GitHub Actions |
+| `docs/research/` | Why the stack is what it is, and the full app's plan (`albums-full.md`) | |
 
 People, login, profiles and friends live in the shared account service ([nelsul/accounts](https://github.com/nelsul/accounts)). This API asks its internal API whose session a token is (`api/accounts.go`) and keeps a local `users` row per account. Never store passwords, codes or profile edits here.
 
@@ -51,7 +51,7 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 - The local account service has test people Ana to Lia (`<handle>@example.test`), each with the fixed session `tok-<handle>`. Ana, Bruno, Carla and Davi are friends.
 - **Media processing** (`api/process.go`) needs libvips and ffmpeg, which are in the Docker image, not on the Mac: locally it runs as the `worker` service of `docker-compose.dev.yml` (rebuild it with `--build worker` after changing `api/`). It runs two lanes, so a photo never waits behind a video: `PHOTO_WORKERS` (default 2) and `VIDEO_WORKERS` (default 1). The real processor's test runs in Docker against sample files: `docker build --target media-test -t albums-media-test . && docker run --rm -v /path/to/samples:/samples:ro albums-media-test`.
 - **Test with realistic media** (iPhone HEIC, 4K/60 HDR video), and never commit real people's photos or screenshots of them: the repo is public.
-- **Viagem import** (`api/import_viagem.go`, `api/viagem/`): a one-off that brought viagem.nelsul.com into the album "Curitiba". It matches people by email from a read-only export of the account service's database (`api/viagem/accounts.sql`) and runs on the server with `api/viagem/import-on-server.sh` (only checks and counts unless `APPLY=true`); its log is public, so it prints counts and ids, never emails, names or captions.
+- **Viagem import** (`api/import_viagem.go`, `api/import_viagem_roteiro.go`, `api/viagem/`): a one-off that brought viagem.nelsul.com, its Roteiro included, into the album "Curitiba". It matches people by email from a read-only export of the account service's database (`api/viagem/accounts.sql`) and runs on the server with `api/viagem/import-on-server.sh` (only checks and counts unless `APPLY=true`); its log is public, so it prints counts and ids, never emails, names or captions.
 - `accounts.dev.yml` is a copy of the one in nelsul/accounts. Keep it the same.
 - **Never send real emails or run migrations against production from a laptop.**
 
