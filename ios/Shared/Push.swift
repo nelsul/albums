@@ -53,12 +53,31 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
 
 	private func send(_ hex: String) async {
 		token = hex
-		#if DEBUG
-		let sandbox = true
+		try? await API.addDevice(token: hex, app: Bundle.main.bundleIdentifier ?? "", sandbox: Push.sandbox)
+	}
+
+	/// Whether this build's tokens belong to APNs' sandbox. It follows the signing, not the build
+	/// configuration: anything installed from Xcode is signed for development, Release included, and gets
+	/// sandbox tokens; TestFlight and the App Store get production ones. Told wrong, the server pushes to
+	/// the other host, APNs answers BadDeviceToken and the server forgets the phone.
+	static let sandbox: Bool = {
+		#if targetEnvironment(simulator)
+		return true
 		#else
-		let sandbox = false
+		let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+		return isSandbox(provision: url.flatMap { try? Data(contentsOf: $0) })
 		#endif
-		try? await API.addDevice(token: hex, app: Bundle.main.bundleIdentifier ?? "", sandbox: sandbox)
+	}()
+
+	/// Only development and ad-hoc builds carry `embedded.mobileprovision` (TestFlight and the App Store
+	/// strip it): a signed envelope around a plist whose entitlements name the `aps-environment`.
+	nonisolated static func isSandbox(provision: Data?) -> Bool {
+		guard let provision, let start = provision.range(of: Data("<?xml".utf8)),
+			let end = provision.range(of: Data("</plist>".utf8), in: start.lowerBound..<provision.endIndex),
+			let plist = try? PropertyListSerialization.propertyList(from: provision[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
+			let entitlements = plist["Entitlements"] as? [String: Any]
+		else { return false }
+		return entitlements["aps-environment"] as? String == "development"
 	}
 
 	/// On sign-out the phone stops getting this person's pushes.

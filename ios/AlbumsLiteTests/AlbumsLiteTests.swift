@@ -39,3 +39,28 @@ import Testing
 		#expect(mb(500) == "1 KB" && mb(3 << 20) == "3 MB" && mb(Int64(1.5 * Double(1 << 30))) == "1,5 GB")
 	}
 }
+
+@Suite struct PushTests {
+	/// A provisioning profile as iOS embeds it: binary signature bytes around the plist.
+	private func provision(aps: String?) -> Data {
+		let entitlements = aps.map { "<key>aps-environment</key><string>\($0)</string>" } ?? ""
+		let plist = """
+		<?xml version="1.0" encoding="UTF-8"?>
+		<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+		<plist version="1.0"><dict><key>Name</key><string>Équipe</string><key>Entitlements</key><dict>\(entitlements)</dict></dict></plist>
+		"""
+		return Data([0x30, 0x82, 0x4E, 0xFF, 0x06, 0x09]) + Data(plist.utf8) + Data([0xA0, 0x82, 0x0B, 0x00])
+	}
+
+	@Test func developmentSigningIsSandbox() {
+		#expect(Push.isSandbox(provision: provision(aps: "development")))
+	}
+
+	@Test func adHocAndStoreBuildsAreProduction() {
+		#expect(!Push.isSandbox(provision: provision(aps: "production")))
+		#expect(!Push.isSandbox(provision: provision(aps: nil)))
+		// TestFlight and the App Store have no embedded profile at all.
+		#expect(!Push.isSandbox(provision: nil))
+		#expect(!Push.isSandbox(provision: Data("not a profile".utf8)))
+	}
+}
