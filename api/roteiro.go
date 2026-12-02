@@ -241,29 +241,33 @@ type placeIn struct {
 
 func validCoords(lat, lng float64) bool { return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 }
 
-func (in *placeIn) check(w http.ResponseWriter, creating bool) bool {
+// validate trims the name and returns what's wrong with the place, in Portuguese, or "".
+func (in *placeIn) validate(creating bool) string {
 	if creating && (in.Name == nil || in.Lat == nil || in.Lng == nil) {
-		writeError(w, 400, "Falta o nome ou a posição do lugar.")
-		return false
+		return "Falta o nome ou a posição do lugar."
 	}
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
 		if n == "" || len([]rune(n)) > 120 {
-			writeError(w, 400, "O nome do lugar deve ter de 1 a 120 caracteres.")
-			return false
+			return "O nome do lugar deve ter de 1 a 120 caracteres."
 		}
 		in.Name = &n
 	}
 	if in.Category != nil && *in.Category != "comer" && *in.Category != "passeio" && *in.Category != "outro" {
-		writeError(w, 400, "Categoria inválida.")
-		return false
+		return "Categoria inválida."
 	}
 	if (in.Lat == nil) != (in.Lng == nil) || (in.Lat != nil && !validCoords(*in.Lat, *in.Lng)) {
-		writeError(w, 400, "Posição inválida.")
-		return false
+		return "Posição inválida."
 	}
 	if in.Link != nil && *in.Link != "" && !strings.HasPrefix(*in.Link, "https://") {
-		writeError(w, 400, "O link deve começar com https://.")
+		return "O link deve começar com https://."
+	}
+	return ""
+}
+
+func (in *placeIn) check(w http.ResponseWriter, creating bool) bool {
+	if msg := in.validate(creating); msg != "" {
+		writeError(w, 400, msg)
 		return false
 	}
 	return true
@@ -278,6 +282,16 @@ func (a *App) handleAddPlace(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) || !in.check(w, true) {
 		return
 	}
+	id, err := a.insertPlace(r.Context(), al.ID, in)
+	if err != nil {
+		a.badInput(w, r, err)
+		return
+	}
+	a.writePlace(w, r, al.ID, id, 201)
+}
+
+// insertPlace adds a place that passed validate(true) and returns its id.
+func (a *App) insertPlace(ctx context.Context, albumID string, in placeIn) (string, error) {
 	str := func(p *string, def string) string {
 		if p == nil {
 			return def
@@ -285,14 +299,10 @@ func (a *App) handleAddPlace(w http.ResponseWriter, r *http.Request) {
 		return strings.TrimSpace(*p)
 	}
 	var id string
-	err := a.db.QueryRow(r.Context(), `INSERT INTO trip_places (album_id, name, category, address, lat, lng, hours, note, link)
+	err := a.db.QueryRow(ctx, `INSERT INTO trip_places (album_id, name, category, address, lat, lng, hours, note, link)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-		al.ID, *in.Name, str(in.Category, "passeio"), str(in.Address, ""), *in.Lat, *in.Lng, str(in.Hours, ""), str(in.Note, ""), str(in.Link, "")).Scan(&id)
-	if err != nil {
-		a.badInput(w, r, err)
-		return
-	}
-	a.writePlace(w, r, al.ID, id, 201)
+		albumID, *in.Name, str(in.Category, "passeio"), str(in.Address, ""), *in.Lat, *in.Lng, str(in.Hours, ""), str(in.Note, ""), str(in.Link, "")).Scan(&id)
+	return id, err
 }
 
 func (a *App) handleUpdatePlace(w http.ResponseWriter, r *http.Request) {
@@ -854,8 +864,7 @@ func (a *App) handleAddPlaceImage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	ctype := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
-	ext := map[string]string{"image/jpeg": "jpg", "image/webp": "webp"}[ctype]
-	if ext == "" {
+	if placeImageExt[ctype] == "" {
 		writeError(w, 400, "A imagem deve ser JPEG ou WEBP.")
 		return
 	}
@@ -883,21 +892,28 @@ func (a *App) handleAddPlaceImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "A imagem pode ter até 4 MB.")
 		return
 	}
-	var id string
-	if err := a.db.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&id); err != nil {
-		a.serverError(w, r, err)
-		return
-	}
-	key := fmt.Sprintf("places/%s/%s/%s.%s", al.ID, pid, id, ext)
-	if err := a.store.PutBytes(ctx, key, data, ctype); err != nil {
-		a.serverError(w, r, err)
-		return
-	}
-	if _, err := a.db.Exec(ctx, `INSERT INTO trip_place_images (id, place_id, key) VALUES ($1, $2, $3)`, id, pid, key); err != nil {
+	if err := a.savePlaceImage(ctx, al.ID, pid, data, ctype); err != nil {
 		a.serverError(w, r, err)
 		return
 	}
 	a.writePlace(w, r, al.ID, pid, 201)
+}
+
+// placeImageExt: the picture types a place takes, and their file extension in the bucket.
+var placeImageExt = map[string]string{"image/jpeg": "jpg", "image/webp": "webp"}
+
+// savePlaceImage stores one picture of a place (ctype is a key of placeImageExt) and records it.
+func (a *App) savePlaceImage(ctx context.Context, albumID, placeID string, data []byte, ctype string) error {
+	var id string
+	if err := a.db.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&id); err != nil {
+		return err
+	}
+	key := fmt.Sprintf("places/%s/%s/%s.%s", albumID, placeID, id, placeImageExt[ctype])
+	if err := a.store.PutBytes(ctx, key, data, ctype); err != nil {
+		return err
+	}
+	_, err := a.db.Exec(ctx, `INSERT INTO trip_place_images (id, place_id, key) VALUES ($1, $2, $3)`, id, placeID, key)
+	return err
 }
 
 // DELETE /albums/{id}/roteiro/places/{placeId}/images/{imageId} → 204.

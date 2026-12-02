@@ -123,8 +123,13 @@ type App struct {
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cmd := run
-	if len(os.Args) > 1 && os.Args[1] == "import-viagem" {
-		cmd = runImportViagem // a one-off, see import_viagem.go
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "import-viagem":
+			cmd = runImportViagem // a one-off, see import_viagem.go
+		case "import-places":
+			cmd = runImportPlaces // places researched for a trip, see import_places.go
+		}
 	}
 	if err := cmd(log); err != nil {
 		log.Error("fatal", "err", err)
