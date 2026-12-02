@@ -302,3 +302,22 @@ import Testing
 		#expect(Stops.label(minutes: 545) == "9h05")
 	}
 }
+
+@Suite struct SaveQuestionTests {
+	@Test func theWordsAgreeWithWhatsSaved() {
+		let photo = SaveQuestion(count: 1, videos: 0, bytes: 1_000_000)
+		#expect(photo.title == "Salvar a foto na galeria")
+		#expect(photo.asNew == "Como nova")
+		#expect(photo.originalHint == "No dia em que foi tirada")
+		#expect(photo.note == nil)
+		#expect(photo.message == "Como nova: no topo da galeria, como se fosse de agora.\nCom a data original: no dia em que foi tirada.")
+		#expect(SaveQuestion(count: 1, videos: 1, bytes: 0).asNew == "Como novo")
+		#expect(SaveQuestion(count: 2, videos: 0, bytes: 0).asNew == "Como novas")
+		let mixed = SaveQuestion(count: 2, videos: 1, bytes: 0)
+		#expect(mixed.title == "Salvar 2 itens na galeria")
+		#expect(mixed.asNew == "Como novos")
+		#expect(mixed.originalHint == "Cada um no dia em que foi feito")
+		#expect(SaveQuestion(count: 60, videos: 0, bytes: 1_500_000_000).note == "São os originais, cerca de 1,5 GB. Use o Wi-Fi.")
+		#expect(SaveQuestion.size(2_600_000) == "3 MB")
+	}
+}

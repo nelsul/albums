@@ -24,6 +24,8 @@ struct AlbumView: View {
 	@State private var selecting = false
 	@State private var chosen: Set<String> = []
 	@ObservedObject private var saver = Saver.shared
+	/// The chosen items, while asking how they show in Photos.
+	@State private var saving: [Media]?
 
 	var body: some View {
 		if let album = repo.album(albumID) {
@@ -176,9 +178,7 @@ struct AlbumView: View {
 					TactileButton(title: chosen.isEmpty ? "Toque nas fotos" : "Baixar \(chosen.count) \(chosen.count == 1 ? "item" : "itens")",
 						systemImage: "arrow.down.to.line", fill: p.pick, edge: p.pickEdge, ink: p.pickInk, enabled: !chosen.isEmpty) {
 						guard !chosen.isEmpty else { return }
-						saver.save(items.filter { chosen.contains($0.id) })
-						selecting = false
-						chosen = []
+						saving = items.filter { chosen.contains($0.id) }
 					}
 				} else {
 					// Room for the round add button, so a pill above never sits under it.
@@ -197,6 +197,7 @@ struct AlbumView: View {
 				.padding(16)
 			}
 		}
+		.saveChoice($saving) { selecting = false; chosen = [] }
 		.confirmationDialog("Capa do álbum", isPresented: $coverMenu, titleVisibility: .visible) {
 			Button("Escolher uma foto do álbum") { choosingCover = true }
 			Button("Enviar outra foto") { pickingCover = true }

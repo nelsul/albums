@@ -35,6 +35,7 @@ struct PhotoView: View {
 	/// "Curtido · Desfazer" after a double tap.
 	@State private var undoLike: Media?
 	@State private var mapping: Media?
+	@State private var saving: [Media]?
 	@State private var person: Person?
 	/// The player, the prefetcher and the id indexes, made once for the screen (`@StateObject` builds its
 	/// value once; a `@State` default would make a new player every time the album behind redrew).
@@ -95,13 +96,14 @@ struct PhotoView: View {
 		.task(id: "\(chrome)\(video.url?.absoluteString ?? "")\(compact)") {
 			// Never with VoiceOver or Switch Control (the buttons would vanish mid-way), nor under a sheet.
 			guard compact, chrome, video.url != nil, !voiceOver, !switchControl,
-				commenting == nil, liking == nil, mapping == nil, person == nil, captioning == nil, deleting == nil else { return }
+				commenting == nil, liking == nil, mapping == nil, person == nil, captioning == nil, deleting == nil, saving == nil else { return }
 			try? await Task.sleep(for: .seconds(3))
 			if !Task.isCancelled, video.playing, !video.scrubbing { withAnimation(.easeInOut(duration: 0.25)) { chrome = false } }
 		}
 		.onAppear { Orientation.allowSideways(true) }
 		.onDisappear { video.stop(); Orientation.allowSideways(false) }
 		.sheet(item: $mapping) { m in ItemMap(media: m).presentationDetents([.medium, .large]) }
+		.saveChoice($saving)
 		.personSheet($person)
 		.sheet(item: $commenting) { m in CommentsSheet(albumID: albumID, media: m).presentationDetents([.medium, .large]) }
 		.sheet(item: $liking) { m in LikesSheet(media: m).presentationDetents([.medium]) }
@@ -281,7 +283,7 @@ struct PhotoView: View {
 					action(video.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", label: video.muted ? "Ligar o som" : "Tirar o som") { video.toggleMute() }
 				}
 				if m.lat != nil, m.lng != nil { action("mappin.and.ellipse", label: "Ver no mapa") { mapping = m } }
-				if m.canSave { action("arrow.down.to.line", label: "Salvar original na galeria") { _ = Saver.shared.save([m]) } }
+				if m.canSave { action("arrow.down.to.line", label: "Salvar original na galeria") { saving = [m] } }
 			}
 		}
 		if m.isVideo && video.url != nil { VideoControls(video: video, compact: compact) }
