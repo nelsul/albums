@@ -197,20 +197,23 @@ public enum API {
 		try await HTTP.json(Album.self, HTTP.request(base, "PUT", "/api/albums/\(albumID)/cover", body: jpeg, contentType: "image/jpeg"))
 	}
 	/// Owner only: title, place and dates (the kind stays). Empty dates are cleared.
-	public static func updateAlbum(_ albumID: String, title: String, place: String, startsOn: String?, endsOn: String?) async throws -> Album {
+	/// `kind` changes only when passed.
+	public static func updateAlbum(_ albumID: String, title: String, place: String, startsOn: String?, endsOn: String?, kind: AlbumKind? = nil) async throws -> Album {
 		struct In: Encodable {
+			let kind: String?
 			let title: String, place: String
 			let startsOn: String?, endsOn: String?
-			enum CodingKeys: String, CodingKey { case title, place, startsOn = "starts_on", endsOn = "ends_on" }
+			enum CodingKeys: String, CodingKey { case kind, title, place, startsOn = "starts_on", endsOn = "ends_on" }
 			func encode(to e: Encoder) throws {
 				var c = e.container(keyedBy: CodingKeys.self)
+				try c.encodeIfPresent(kind, forKey: .kind)
 				try c.encode(title, forKey: .title)
 				try c.encode(place, forKey: .place)
 				try c.encode(startsOn, forKey: .startsOn) // null clears the date
 				try c.encode(endsOn, forKey: .endsOn)
 			}
 		}
-		return try await send("PATCH", "/api/albums/\(albumID)", In(title: title, place: place, startsOn: startsOn, endsOn: endsOn))
+		return try await send("PATCH", "/api/albums/\(albumID)", In(kind: kind?.rawValue, title: title, place: place, startsOn: startsOn, endsOn: endsOn))
 	}
 	/// Owner only: a new code; links and codes shared before stop working.
 	public static func newInviteCode(_ albumID: String) async throws -> String {

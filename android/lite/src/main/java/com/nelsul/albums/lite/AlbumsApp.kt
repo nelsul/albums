@@ -13,7 +13,7 @@ import com.nelsul.albums.lite.feature.album.AlbumScreen
 import com.nelsul.albums.lite.feature.album.MembersScreen
 import com.nelsul.albums.lite.feature.album.PhotoScreen
 import com.nelsul.albums.lite.feature.album.UploadScreen
-import com.nelsul.albums.lite.feature.create.NewTripScreen
+import com.nelsul.albums.lite.feature.create.AlbumFormScreen
 import com.nelsul.albums.lite.feature.home.HomeScreen
 import com.nelsul.albums.lite.feature.people.FriendsScreen
 import com.nelsul.albums.lite.feature.people.NewProfileScreen
@@ -24,7 +24,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable object WelcomeRoute
 @Serializable object HomeRoute
-@Serializable object NewTripRoute
+@Serializable object NewAlbumRoute
+@Serializable data class EditAlbumRoute(val albumId: String)
 @Serializable data class AlbumRoute(val id: String)
 @Serializable data class PhotoRoute(val albumId: String, val mediaId: String)
 @Serializable data class UploadRoute(val albumId: String)
@@ -76,7 +77,7 @@ fun AlbumsApp(openNotifications: Boolean = false) {
 		composable<HomeRoute> {
 			HomeScreen(
 				onOpen = { nav.navigate(AlbumRoute(it)) },
-				onNewTrip = { nav.navigate(NewTripRoute) },
+				onNewAlbum = { nav.navigate(NewAlbumRoute) },
 				onProfile = { nav.navigate(ProfileRoute) { launchSingleTop = true } },
 				onNotifications = { nav.navigate(NotificationsRoute) { launchSingleTop = true } },
 				onExpired = expired,
@@ -92,10 +93,18 @@ fun AlbumsApp(openNotifications: Boolean = false) {
 				onExpired = expired,
 			)
 		}
-		composable<NewTripRoute> {
-			NewTripScreen(
+		composable<NewAlbumRoute> {
+			AlbumFormScreen(
 				onBack = { nav.popBackStack() },
-				onCreated = { id -> nav.navigate(AlbumRoute(id)) { popUpTo(HomeRoute) } },
+				onDone = { id -> nav.navigate(AlbumRoute(id)) { popUpTo(HomeRoute) } },
+				onExpired = expired,
+			)
+		}
+		composable<EditAlbumRoute> { entry ->
+			AlbumFormScreen(
+				albumId = entry.toRoute<EditAlbumRoute>().albumId,
+				onBack = { nav.popBackStack() },
+				onDone = { nav.popBackStack() },
 				onExpired = expired,
 			)
 		}
@@ -107,6 +116,7 @@ fun AlbumsApp(openNotifications: Boolean = false) {
 				onPhoto = { nav.navigate(PhotoRoute(id, it)) },
 				onUploads = { nav.navigate(UploadRoute(id)) },
 				onPeople = { nav.navigate(MembersRoute(id)) },
+				onEdit = { nav.navigate(EditAlbumRoute(id)) },
 				onExpired = expired,
 			)
 		}

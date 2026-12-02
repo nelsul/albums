@@ -63,7 +63,7 @@ struct AlbumView: View {
 			ScrollView {
 				VStack(alignment: .leading, spacing: 0) {
 					Hero(album: album, cover: repo.coverOf(album), palette: p, back: { dismiss() }, people: { repo.path.append(.members(albumID)) },
-					changeCover: album.isOwner ? { coverMenu = true } : nil, coverBusy: coverBusy)
+					changeCover: album.isOwner ? { coverMenu = true } : nil, edit: album.isOwner ? { repo.path.append(.editAlbum(albumID)) } : nil, coverBusy: coverBusy)
 					VStack(alignment: .leading, spacing: 0) {
 						if days.count > 1 { DayTickets(count: days.count, selected: $selected, palette: p).padding(.top, 14) }
 						HStack(spacing: 0) {
@@ -282,6 +282,8 @@ private struct Hero: View {
 	let people: () -> Void
 	/// The owner changes the cover (nil for everyone else).
 	var changeCover: (() -> Void)?
+	/// The owner edits the name, kind, dates and place (nil for everyone else).
+	var edit: (() -> Void)?
 	var coverBusy = false
 
 	var body: some View {
@@ -312,6 +314,7 @@ private struct Hero: View {
 			HStack {
 				GlassIconButton(systemName: "chevron.left", label: "Voltar", tint: palette.glass, action: back)
 				Spacer()
+				if let edit { GlassIconButton(systemName: "pencil", label: "Editar álbum", tint: palette.glass, action: edit) }
 				if let changeCover {
 					Button(action: changeCover) {
 						ZStack {

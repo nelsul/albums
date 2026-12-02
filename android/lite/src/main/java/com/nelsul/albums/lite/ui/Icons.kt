@@ -43,5 +43,6 @@ object Icons {
 	val send = icon("send", "M5 12h13M12.5 6l6 6-6 6")
 	val bell = icon("bell", "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z", "M10 20.5a2 2 0 0 0 4 0")
 	val download = icon("download", "M12 4v11M7 10l5 5 5-5", "M5 20h14")
+	val edit = icon("edit", "M4 20h4L19 9l-4-4L4 16z", "M13.5 6.5l4 4")
 	val retry = icon("retry", "M4 12a8 8 0 0 1 14-5.3M20 4v5h-5", "M20 12a8 8 0 0 1-14 5.3M4 20v-5h5")
 }
