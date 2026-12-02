@@ -53,6 +53,7 @@ struct PlaceView: View {
 						.accessibilityLabel("Como chegar")
 					}
 					if !place.hours.isEmpty { Label(Hours.portuguese(place.hours), systemImage: "clock").font(Type.text(14)).foregroundStyle(Ink.text) }
+					daysRow
 					if isOwner, let stop = stops.first {
 						Button { visit(stop) } label: {
 							Label(stop.visitedAt == nil ? "Fomos!" : "Fomos! · Desmarcar", systemImage: stop.visitedAt == nil ? "checkmark.circle" : "checkmark.circle.fill")
@@ -134,6 +135,40 @@ struct PlaceView: View {
 			PhotoView(albumID: albumID, items: photos, start: m.id).navigationTransition(.zoom(sourceID: m.id, in: zoom))
 		}
 		.task { if repo.feeds[albumID] == nil { try? await repo.loadFeed(albumID) } }
+	}
+
+	/// The days the place is on. The owner puts it on days and takes it off them here.
+	@ViewBuilder private var daysRow: some View {
+		let on = roteiro.days(of: placeID)
+		let label = on.isEmpty ? "Sem dia no roteiro" : "No roteiro: \(RoteiroDays.list(on))"
+		let tripDays = Trips.days(Day(repo.album(albumID)?.startsOn), Day(repo.album(albumID)?.endsOn ?? repo.album(albumID)?.startsOn))
+		if isOwner && !tripDays.isEmpty {
+			Menu {
+				Section("Em quais dias") {
+					PlaceDayToggles(days: tripDays, on: on) { d, add in setDay(d, add) }
+				}
+			} label: {
+				HStack {
+					Label(on.isEmpty ? "Colocar num dia" : label, systemImage: on.isEmpty ? "calendar.badge.plus" : "calendar")
+						.font(Type.text(15, .bold)).foregroundStyle(Ink.text).lineLimit(2).multilineTextAlignment(.leading)
+					Spacer(minLength: 0)
+					Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(Ink.muted)
+				}
+				.padding(.horizontal, 18)
+				.frame(maxWidth: .infinity, minHeight: 48)
+				.glassEffect(.regular.interactive(), in: Capsule())
+			}
+			.accessibilityLabel("Dias do lugar: \(on.isEmpty ? "nenhum" : RoteiroDays.list(on))")
+		} else if !on.isEmpty {
+			Label(label, systemImage: "calendar").font(Type.text(14)).foregroundStyle(Ink.text)
+		}
+	}
+
+	private func setDay(_ d: Day, _ add: Bool) {
+		let new = add ? roteiro.adding(place: placeID, to: d) : roteiro.removing(place: placeID, from: d)
+		Task {
+			do { roteiro = try await API.putDay(albumID, d, new) } catch { self.error = repo.handle(error) }
+		}
 	}
 
 	/// The owner's pictures of the place as a swipeable strip, else the album's first photo taken there.

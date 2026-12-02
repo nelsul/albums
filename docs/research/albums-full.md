@@ -76,6 +76,7 @@ The full app only; Lite keeps its fixed 3-column grid (decided 2026-11-30). In A
 Like curitiba-trip's Roteiro, but places are found, not typed in by hand. **Everything here is free:** no Google API and no paid map.
 
 - **Where it lives:** a trip's glass bar becomes Fotos · Roteiro · Mapa. Roteiro shows the day's map on top and the day's stops below, with the day tickets to switch days.
+- **Lugares:** a ticket before the days with every place of the trip (shared Google Maps links land here too). Places are the trip's, not a day's: those on no day yet come first, and each is put on days or taken off them from the list or from its page. A stop moves to another day ("Mudar de dia") in its place by time, keeping its "Fomos!".
 - **The day's map:** the stay (green house), the stops numbered in order, the street route between them, and the way back dotted, as in curitiba-trip. On iOS, Apple's map (MapKit) with Apple's free routes between stops; on Android, free OpenStreetMap tiles (MapLibre with OpenFreeMap). The places come from OpenStreetMap, credited "© OpenStreetMap".
 - **A stop:** time, place, how to get there (a pé, carro, Uber, ônibus) and a note. "Fomos!" counts for the whole group; only the owner marks it.
 - **Adding a place, three ways:**

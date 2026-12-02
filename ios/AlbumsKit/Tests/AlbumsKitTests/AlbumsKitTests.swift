@@ -193,6 +193,28 @@ import Testing
 		#expect(r.stays(of: "u2", on: Day("2026-11-15")!).night?.id == "h")
 	}
 
+	@Test func placesChangeDays() throws {
+		let r = try JSONDecoder().decode(Roteiro.self, from: Data(#"""
+		{"places":[], "stays":[], "stops":[
+		 {"id":"a","day":"2026-11-17","time":"9h","place_id":"p2","label":"","transport":"","note":"","visited_at":null},
+		 {"id":"b","day":"2026-11-17","time":"","place_id":null,"label":"Casa","transport":"","note":"","visited_at":null},
+		 {"id":"c","day":"2026-11-16","time":"8h","place_id":"p1","label":"","transport":"","note":"","visited_at":"2026-11-16T12:00:00Z"},
+		 {"id":"d","day":"2026-11-16","time":"","place_id":"p2","label":"","transport":"uber","note":"","visited_at":null},
+		 {"id":"e","day":"2026-11-15","time":"","place_id":"p2","label":"","transport":"","note":"","visited_at":null}]}
+		"""#.utf8))
+		let d16 = Day("2026-11-16")!, d17 = Day("2026-11-17")!
+		#expect(r.days(of: "p2").map(\.iso) == ["2026-11-15", "2026-11-16", "2026-11-17"])
+		#expect(r.days(of: "p3").isEmpty)
+		#expect(r.adding(place: "p3", to: d16).map { $0.placeID } == ["p1", "p2", "p3"])
+		#expect(r.adding(place: "p3", to: d16).map(\.id) == ["c", "d", nil])
+		#expect(r.removing(place: "p2", from: d16).map(\.id) == ["c"])
+		// 8h goes before 9h on the 17th, with its id (the API moves it and keeps "Fomos!").
+		#expect(r.moving(r.stops[2], to: d17).map(\.id) == ["c", "a", "b"])
+		// Without a time, at the end; moving onto its own day changes nothing.
+		#expect(r.moving(r.stops[3], to: d17).map(\.id) == ["a", "b", "d"])
+		#expect(r.moving(r.stops[3], to: d16).map(\.id) == ["c", "d"])
+	}
+
 	@Test func encodesStopsInTheAPIsShape() throws {
 		let data = try JSONEncoder().encode(StopInput(time: "9h", placeID: "p1"))
 		let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]

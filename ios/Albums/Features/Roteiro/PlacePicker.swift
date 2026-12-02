@@ -2,13 +2,16 @@ import AlbumsKit
 import MapKit
 import SwiftUI
 
-/// Finds a place, for free: search OpenStreetMap as you type, paste a Google Maps link (or the text
-/// Google Maps shares), or drop a pin on the map. Calls `picked` with the result.
+/// Finds a place, for free: one of the trip's places (`saved`, right under the search and matched by
+/// name as you type), search OpenStreetMap as you type, paste a Google Maps link (or the text Google
+/// Maps shares), or drop a pin on the map. Calls `picked` with the result.
 struct PlacePicker: View {
 	let near: CLLocationCoordinate2D
 	var saved: [TripPlace] = []
 	let picked: (PlaceResult) -> Void
 	var pickedSaved: ((TripPlace) -> Void)?
+	/// The line under a trip's place (its days); the address when nil.
+	var savedDetail: ((TripPlace) -> String)?
 	@EnvironmentObject private var repo: Repo
 	@State private var query = ""
 	@State private var results: [PlaceResult] = []
@@ -18,6 +21,14 @@ struct PlacePicker: View {
 	@State private var reading = false
 	@FocusState private var typing: Bool
 
+	/// The trip's places whose name has what's typed (all of them before typing).
+	private var savedMatches: [TripPlace] {
+		let q = query.trimmingCharacters(in: .whitespaces)
+		guard pickedSaved != nil else { return [] }
+		guard !q.isEmpty else { return saved }
+		return saved.filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+	}
+
 	var body: some View {
 		List {
 			Section {
@@ -26,16 +37,19 @@ struct PlacePicker: View {
 					TextField("Buscar lugar", text: $query).autocorrectionDisabled().focused($typing).submitLabel(.search)
 					if searching { ProgressView() }
 				}
-			} footer: {
-				if !results.isEmpty { Text("Resultados do OpenStreetMap") }
 			}
 			if let error { Text(error).foregroundStyle(Ink.error) }
+			if let pickedSaved, !savedMatches.isEmpty {
+				Section("Lugares da viagem") {
+					ForEach(savedMatches) { pl in Button { pickedSaved(pl) } label: { row(pl.name, savedDetail?(pl) ?? pl.address) } }
+				}
+			}
 			if !results.isEmpty {
 				Section {
 					ForEach(results) { r in
 						Button { picked(r) } label: { row(r.name, r.detail) }
 					}
-				}
+				} footer: { Text("Resultados do OpenStreetMap") }
 			}
 			Section("Não achou?") {
 				// The system's paste button: what was copied comes in without the "allow paste" alert.
@@ -54,11 +68,6 @@ struct PlacePicker: View {
 				}
 				Button { pinning = true } label: {
 					Label { Text("Marcar no mapa").foregroundStyle(Ink.text) } icon: { Image(systemName: "mappin.and.ellipse").foregroundStyle(Ink.mint) }
-				}
-			}
-			if let pickedSaved, !saved.isEmpty {
-				Section("Lugares da viagem") {
-					ForEach(saved) { pl in Button { pickedSaved(pl) } label: { row(pl.name, pl.address) } }
 				}
 			}
 		}
@@ -125,11 +134,13 @@ private struct PinSheet: View {
 	}
 }
 
-/// A new stop for a day: a place (found, from a link, pinned, or already in the trip), then its
-/// time, category and how to get there.
+/// A new stop for a day: a place (one of the trip's, found, from a link, or pinned), then its time,
+/// category and how to get there. Without a day (from "Lugares"), a new place of the trip, put on a
+/// day now or later.
 struct AddStopSheet: View {
 	let albumID: String
-	let day: Day
+	let day: Day?
+	let days: [Day]
 	let roteiro: Roteiro
 	let near: CLLocationCoordinate2D
 	let saved: (Roteiro) -> Void
@@ -137,6 +148,8 @@ struct AddStopSheet: View {
 	@Environment(\.dismiss) private var dismiss
 	@State private var found: PlaceResult?
 	@State private var existing: TripPlace?
+	/// For a new place: the day to put it on, or none yet.
+	@State private var chosenDay: Day?
 	@State private var hasTime = false
 	@State private var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
 	@State private var category = "passeio"
@@ -145,11 +158,24 @@ struct AddStopSheet: View {
 	@State private var busy = false
 	@State private var error: String?
 
+	/// The day the place goes on, if any.
+	private var target: Day? { day ?? chosenDay }
+
+	/// The trip's places for a day: those on no day first, the rest after.
+	private var tripPlaces: [TripPlace] {
+		let waiting = roteiro.places.filter { roteiro.days(of: $0.id).isEmpty }
+		return waiting + roteiro.places.filter { !roteiro.days(of: $0.id).isEmpty }
+	}
+
 	var body: some View {
 		NavigationStack {
 			Group {
 				if found == nil && existing == nil {
-					PlacePicker(near: near, saved: roteiro.places, picked: { found = $0 }, pickedSaved: { existing = $0 })
+					PlacePicker(near: near, saved: day == nil ? [] : tripPlaces, picked: { found = $0 }, pickedSaved: day == nil ? nil : { existing = $0 },
+						savedDetail: { pl in
+							let on = roteiro.days(of: pl.id)
+							return [pl.categoryLabel, on.isEmpty ? "Sem dia" : RoteiroDays.list(on)].joined(separator: " · ")
+						})
 				} else {
 					Form {
 						Section {
@@ -157,19 +183,31 @@ struct AddStopSheet: View {
 							if let d = existing?.address ?? found?.detail, !d.isEmpty { Text(d).foregroundStyle(Ink.muted) }
 							Button("Trocar lugar") { found = nil; existing = nil }
 						}
+						if day == nil && !days.isEmpty {
+							Section {
+								Picker("Dia", selection: $chosenDay.animation()) {
+									Text("Sem dia").tag(Day?.none)
+									ForEach(Array(days.enumerated()), id: \.offset) { i, d in Text(RoteiroDays.name(d, i)).tag(Day?.some(d)) }
+								}
+							} footer: { Text("Dá para colocar o lugar nos dias depois, em Lugares.") }
+						}
 						Section {
-							Toggle("Horário", isOn: $hasTime.animation())
-							if hasTime { DatePicker("Hora", selection: $time, displayedComponents: .hourAndMinute) }
+							if target != nil {
+								Toggle("Horário", isOn: $hasTime.animation())
+								if hasTime { DatePicker("Hora", selection: $time, displayedComponents: .hourAndMinute) }
+							}
 							if existing == nil {
 								Picker("Tipo", selection: $category) {
 									Text("Passeio").tag("passeio"); Text("Comer").tag("comer"); Text("Outro").tag("outro")
 								}
 							}
-							Picker("Como ir", selection: $transport) {
-								Text("—").tag("")
-								ForEach(Stops.transports, id: \.id) { Text($0.label).tag($0.id) }
+							if target != nil {
+								Picker("Como ir", selection: $transport) {
+									Text("—").tag("")
+									ForEach(Stops.transports, id: \.id) { Text($0.label).tag($0.id) }
+								}
+								TextField("Anotação", text: $note, axis: .vertical)
 							}
-							TextField("Anotação", text: $note, axis: .vertical)
 						}
 						if let error { Text(error).foregroundStyle(Ink.error) }
 					}
@@ -178,12 +216,12 @@ struct AddStopSheet: View {
 			.scrollContentBackground(.hidden)
 			.environment(\.locale, Locale(identifier: "pt_BR"))
 			// Short: "Parada no dia N" was cut between Cancelar and Adicionar on a 4.7" iPhone.
-			.navigationTitle("Dia \(day - (Day(repo.album(albumID)?.startsOn) ?? day) + 1)")
+			.navigationTitle(day.map { d in "Dia \(d - (days.first ?? d) + 1)" } ?? "Novo lugar")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
 				if found != nil || existing != nil {
-					ToolbarItem(placement: .confirmationAction) { Button("Adicionar", action: add).disabled(busy) }
+					ToolbarItem(placement: .confirmationAction) { Button(day == nil ? "Salvar" : "Adicionar", action: add).disabled(busy) }
 				}
 			}
 		}
@@ -198,13 +236,18 @@ struct AddStopSheet: View {
 				if placeID == nil, let f = found {
 					placeID = try await API.addPlace(albumID, PlaceInput(name: f.name, category: category, address: f.detail, lat: f.lat, lng: f.lng, hours: f.hours, link: f.link)).id
 				}
+				guard let target else {
+					saved(try await API.roteiro(albumID))
+					dismiss()
+					return
+				}
 				// "9h", "14h30", and in its place among the day's stops by time.
 				let c = Calendar.current.dateComponents([.hour, .minute], from: time)
 				let when = hasTime ? Stops.label(minutes: (c.hour ?? 0) * 60 + (c.minute ?? 0)) : ""
-				let current = roteiro.stops(on: day)
+				let current = roteiro.stops(on: target)
 				var stops = current.map(StopInput.init)
 				stops.insert(StopInput(time: when, placeID: placeID, transport: transport, note: note), at: Stops.insertionIndex(when, in: current))
-				saved(try await API.putDay(albumID, day, stops))
+				saved(try await API.putDay(albumID, target, stops))
 				dismiss()
 			} catch { self.error = repo.handle(error) }
 		}

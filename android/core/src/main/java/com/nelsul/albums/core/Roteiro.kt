@@ -23,6 +23,25 @@ data class Roteiro(
 	fun place(id: String?) = id?.let { i -> places.firstOrNull { it.id == i } }
 	fun stops(day: LocalDate) = stops.filter { it.day == day.toString() }
 
+	/** The days a place is on, in order (none: it's only in the trip's places, waiting for a day). */
+	fun daysOf(placeId: String): List<LocalDate> =
+		stops.filter { it.placeId == placeId }.mapNotNull { Trips.parse(it.day) }.distinct().sorted()
+
+	/** What to send for [day] to put a place on it: its stops, and the place at the end. */
+	fun adding(placeId: String, day: LocalDate): List<StopInput> = stops(day).map(::StopInput) + StopInput(placeId = placeId)
+
+	/** What to send for [day] to take a place off it: its stops without that place. */
+	fun removing(placeId: String, day: LocalDate): List<StopInput> = stops(day).filter { it.placeId != placeId }.map(::StopInput)
+
+	/**
+	 * What to send for [day] to move a stop there from another day: its stops, with the stop in its place by time (or at
+	 * the end). Sent with its id, the API takes it off the other day and keeps its "Fomos!".
+	 */
+	fun moving(stop: TripStop, day: LocalDate): List<StopInput> {
+		val current = stops(day).filter { it.id != stop.id }
+		return current.map(::StopInput).toMutableList().apply { add(Stops.insertionIndex(stop.time, current), StopInput(stop)) }
+	}
+
 	/**
 	 * The stay someone wakes up in on a day, and the one they sleep in that night (they differ on the day they
 	 * move). A stay covers the nights from check-in to the day before check-out.

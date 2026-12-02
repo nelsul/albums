@@ -187,6 +187,72 @@ func TestRoteiro(t *testing.T) {
 	}
 }
 
+// A stop moves to another day when that day is sent with its id: it leaves the first day, keeps its id
+// and its "Fomos!", and the place stays the trip's.
+func TestRoteiroMoveStop(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno")
+	al := newSharedAlbum(t, ta)
+	ana := ta.as("ana")
+	rt := al + "/roteiro"
+	var mercado, ponte TripPlace
+	ana.do("POST", rt+"/places", map[string]any{"name": "Mercado Público", "lat": -27.597, "lng": -48.554}, &mercado)
+	ana.do("POST", rt+"/places", map[string]any{"name": "Ponte Hercílio Luz", "lat": -27.594, "lng": -48.566}, &ponte)
+	d1, d2 := rt+"/days/2026-11-16", rt+"/days/2026-11-17"
+
+	var got Roteiro
+	ana.do("PUT", d1, map[string]any{"stops": []map[string]any{
+		{"time": "9h", "place_id": mercado.ID, "transport": "a pé", "note": "Pastel"},
+		{"time": "17h", "place_id": ponte.ID},
+	}}, &got)
+	ana.do("PUT", d2, map[string]any{"stops": []map[string]any{{"time": "10h", "label": "Praia"}}}, &got)
+	if len(got.Stops) != 3 {
+		t.Fatalf("setup: %+v", got.Stops)
+	}
+	mercadoStop := got.Stops[0]
+	if code := ana.do("POST", rt+"/stops/"+mercadoStop.ID+"/visited", map[string]any{"visited": true}, nil); code != 200 {
+		t.Fatalf("tick: %d", code)
+	}
+
+	// Mercado goes to the 17th, before the beach.
+	if code := ana.do("PUT", d2, map[string]any{"stops": []map[string]any{
+		{"id": mercadoStop.ID, "time": "9h", "place_id": mercado.ID, "transport": "a pé", "note": "Pastel"},
+		{"id": got.Stops[2].ID, "time": "10h", "label": "Praia"},
+	}}, &got); code != 200 {
+		t.Fatalf("move: %d", code)
+	}
+	if len(got.Stops) != 3 {
+		t.Fatalf("a stop was copied or lost: %+v", got.Stops)
+	}
+	first, moved := got.Stops[0], got.Stops[1]
+	if first.Day != "2026-11-16" || *first.PlaceID != ponte.ID {
+		t.Fatalf("the 16th keeps the bridge only: %+v", got.Stops)
+	}
+	if moved.Day != "2026-11-17" || moved.ID != mercadoStop.ID || moved.VisitedAt == nil || moved.Note != "Pastel" || got.Stops[2].Label != "Praia" {
+		t.Fatalf("moved stop: %+v", got.Stops)
+	}
+
+	// The same id twice is the stop and a copy of it, not an error.
+	if code := ana.do("PUT", d2, map[string]any{"stops": []map[string]any{
+		{"id": moved.ID, "place_id": mercado.ID}, {"id": moved.ID, "place_id": mercado.ID},
+	}}, &got); code != 200 || len(got.Stops) != 3 || got.Stops[1].ID != moved.ID || got.Stops[2].ID == moved.ID || got.Stops[2].VisitedAt != nil {
+		t.Fatalf("same id twice: %d %+v", code, got.Stops)
+	}
+	if code := ana.do("PUT", d2, map[string]any{"stops": []map[string]any{{"id": "x", "label": "Praia"}}}, nil); code != 400 {
+		t.Fatalf("bad stop id: %d", code)
+	}
+
+	// Another album's stop doesn't move: it's a new stop here.
+	other := newSharedAlbum(t, ta)
+	ana.do("PUT", other+"/roteiro/days/2026-11-16", map[string]any{"stops": []map[string]any{{"label": "Lá"}}}, &got)
+	theirs := got.Stops[0].ID
+	ana.do("PUT", d1, map[string]any{"stops": []map[string]any{{"id": theirs, "label": "Lá"}}}, &got)
+	var still Roteiro
+	ana.do("GET", other+"/roteiro", nil, &still)
+	if len(still.Stops) != 1 || still.Stops[0].ID != theirs {
+		t.Fatalf("other album's stop moved: %+v", still.Stops)
+	}
+}
+
 func TestPlaceImages(t *testing.T) {
 	ta := newTestApp(t, "ana", "bruno")
 	al := newSharedAlbum(t, ta)

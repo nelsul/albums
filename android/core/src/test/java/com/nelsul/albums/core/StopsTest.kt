@@ -25,6 +25,28 @@ class StopsTest {
 		assertEquals(4, Stops.insertionIndex("", day))
 	}
 
+	@Test fun placesChangeDays() {
+		val r = Roteiro(stops = listOf(
+			TripStop("a", "2026-11-17", "9h", "p2"),
+			TripStop("b", "2026-11-17", "", label = "Casa"),
+			TripStop("c", "2026-11-16", "8h", "p1", visitedAt = "2026-11-16T12:00:00Z"),
+			TripStop("d", "2026-11-16", "", "p2", transport = "uber"),
+			TripStop("e", "2026-11-15", "", "p2"),
+		))
+		val d16 = java.time.LocalDate.parse("2026-11-16")
+		val d17 = java.time.LocalDate.parse("2026-11-17")
+		assertEquals(listOf("2026-11-15", "2026-11-16", "2026-11-17"), r.daysOf("p2").map { it.toString() })
+		assertEquals(emptyList<java.time.LocalDate>(), r.daysOf("p3"))
+		assertEquals(listOf("c", "d", null), r.adding("p3", d16).map { it.id })
+		assertEquals("p3", r.adding("p3", d16).last().placeId)
+		assertEquals(listOf("c"), r.removing("p2", d16).map { it.id })
+		// 8h goes before 9h on the 17th, with its id (the API moves it and keeps "Fomos!").
+		assertEquals(listOf("c", "a", "b"), r.moving(r.stops[2], d17).map { it.id })
+		// Without a time, at the end; moving onto its own day changes nothing.
+		assertEquals(listOf("a", "b", "d"), r.moving(r.stops[3], d17).map { it.id })
+		assertEquals(listOf("c", "d"), r.moving(r.stops[3], d16).map { it.id })
+	}
+
 	@Test fun openingHoursAreMadeBrazilian() {
 		assertEquals("Segunda: 8h–20h", Hours.portuguese("Monday: 8 AM–8 PM"))
 		assertEquals("Domingo: Fechado", Hours.portuguese("Sunday: Closed"))
