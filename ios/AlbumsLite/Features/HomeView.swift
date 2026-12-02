@@ -116,7 +116,7 @@ struct HomeView: View {
 							.frame(minWidth: 20, minHeight: 20).background(AppColors.error, in: Circle()).allowsHitTesting(false)
 					}
 				}
-			GlassIconButton(systemName: "plus", label: "Nova viagem") { repo.path.append(.newTrip) }
+			GlassIconButton(systemName: "plus", label: "Novo álbum") { repo.path.append(.newAlbum) }
 			Button { repo.path.append(.profile) } label: {
 				Avatar(name: repo.me?.name ?? "", id: repo.me?.id ?? "", url: repo.me?.avatarURL ?? "", size: 40)
 					.overlay(Circle().stroke(Color(argb: 0x8CFFFFFF), lineWidth: 2).frame(width: 44, height: 44))
@@ -158,8 +158,8 @@ struct HomeView: View {
 	private var empty: some View {
 		VStack(spacing: 8) {
 			Text(filter == nil ? "Nenhum álbum ainda" : "Nenhum álbum deste tipo").font(Type.title).foregroundStyle(AppColors.text)
-			Text("Crie uma viagem ou entre num álbum com o código que te mandaram.").font(Type.body).foregroundStyle(AppColors.muted).multilineTextAlignment(.center)
-			PillButton(title: "Criar viagem") { repo.path.append(.newTrip) }.padding(.top, 12)
+			Text("Crie um álbum ou entre num com o código que te mandaram.").font(Type.body).foregroundStyle(AppColors.muted).multilineTextAlignment(.center)
+			PillButton(title: "Criar álbum") { repo.path.append(.newAlbum) }.padding(.top, 12)
 		}
 		.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 48)
 	}

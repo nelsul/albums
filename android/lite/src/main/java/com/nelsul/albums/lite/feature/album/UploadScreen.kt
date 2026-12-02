@@ -20,11 +20,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,7 @@ import coil3.compose.AsyncImage
 import com.nelsul.albums.core.upload.UploadJob
 import com.nelsul.albums.core.upload.Uploads
 import com.nelsul.albums.core.Repo
+import com.nelsul.albums.lite.ui.AppColors
 import com.nelsul.albums.lite.ui.Icons
 import com.nelsul.albums.lite.ui.StickerColor
 import com.nelsul.albums.lite.ui.Stickers
@@ -64,6 +70,8 @@ fun UploadScreen(albumId: String, onBack: () -> Unit) {
 	val done = mine.sumOf(::bytesDone)
 	val active = mine.count { it.active }
 	val p = paletteOf(album?.albumKind ?: com.nelsul.albums.core.AlbumKind.Trip)
+	// The file whose upload is about to be cancelled: asked first, a big video may be halfway there.
+	var cancelling by remember { mutableStateOf<UploadJob?>(null) }
 
 	Box(Modifier.fillMaxSize().background(p.bg)) {
 		LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -96,7 +104,7 @@ fun UploadScreen(albumId: String, onBack: () -> Unit) {
 					Text("Continua mesmo se você fechar o app.", style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted, modifier = Modifier.padding(top = 10.dp))
 				}
 			}
-			items(mine, key = { it.id }) { j -> JobRow(j, bytesDone(j), p) }
+			items(mine, key = { it.id }) { j -> JobRow(j, bytesDone(j), p, onCancel = { cancelling = j }) }
 			item {
 				Row(
 					Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.tile).clickable(role = Role.Switch) { Uploads.setWifiOnly(!wifiOnly) }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
@@ -114,10 +122,23 @@ fun UploadScreen(albumId: String, onBack: () -> Unit) {
 			TactileButton("Voltar para o álbum", { Uploads.clearFinished(); onBack() }, Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk)
 		}
 	}
+
+	cancelling?.let { j ->
+		AlertDialog(
+			onDismissRequest = { cancelling = null },
+			title = { Text("Cancelar o envio?") },
+			text = { Text("${if (j.isVideo) "O vídeo" else "A foto"} não vai para o álbum. Para mandar depois, escolha de novo.") },
+			confirmButton = {
+				TextButton(onClick = { cancelling = null; Uploads.cancel(j.id) }) { Text("Cancelar envio", color = AppColors.error) }
+			},
+			dismissButton = { TextButton(onClick = { cancelling = null }) { Text("Continuar") } },
+		)
+	}
 }
 
+/** One file: its picture, name and state; a failed one can be tried again, and any unfinished one cancelled. */
 @Composable
-private fun JobRow(j: UploadJob, done: Long, p: AlbumPalette) {
+private fun JobRow(j: UploadJob, done: Long, p: AlbumPalette, onCancel: () -> Unit) {
 	val (label, color) = when (j.state) {
 		UploadJob.State.Done -> "Pronto" to Stickers.mint
 		UploadJob.State.Failed -> "Erro" to Stickers.peach
@@ -138,6 +159,11 @@ private fun JobRow(j: UploadJob, done: Long, p: AlbumPalette) {
 					Icon(Icons.retry, "Tentar de novo", Modifier.size(20.dp), tint = p.text)
 				}
 			} else Text(label, style = Type.small.copy(fontWeight = FontWeight.ExtraBold), color = color.ink, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(color.fill).padding(horizontal = 9.dp, vertical = 5.dp))
+			if (j.active || j.state == UploadJob.State.Failed) {
+				Box(Modifier.padding(start = 6.dp).size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Cancelar envio", onClick = onCancel), contentAlignment = Alignment.Center) {
+					Icon(Icons.close, "Cancelar envio", Modifier.size(18.dp), tint = p.muted)
+				}
+			}
 		}
 	}
 }
