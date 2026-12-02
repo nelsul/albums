@@ -2,6 +2,10 @@ package com.nelsul.albums.full
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -33,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -72,6 +77,12 @@ import kotlinx.serialization.Serializable
 @Serializable object ProfileRoute
 @Serializable object FriendsRoute
 @Serializable object NewProfileRoute
+
+/**
+ * Leaving a photo: its black page fades away at the pace the photo shrinks back into its tile (the shared
+ * bounds' default spring), like Photos. The page itself doesn't move or shrink.
+ */
+private val photoExit = fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
 
 /** Where something outside the app asked to go: a notification, the widget, a shortcut, a share. */
 sealed interface Entry {
@@ -114,7 +125,12 @@ fun AlbumsApp(entry: Entry? = null, onEntryUsed: () -> Unit = {}) {
 
 	SharedTransitionLayout {
 		CompositionLocalProvider(LocalShared provides this) {
-			NavHost(nav, startDestination = if (TokenStore.token != null) TabsRoute() else WelcomeRoute) {
+			NavHost(
+				nav, startDestination = if (TokenStore.token != null) TabsRoute() else WelcomeRoute,
+				// The back gesture's default shrinks the screen to 70%, still opaque: leaving a photo, that was a
+				// black frame around the photo already back in its tile. A photo's page fades instead.
+				predictivePopExitTransition = { if (initialState.destination.hasRoute<PhotoRoute>()) photoExit else scaleOut(targetScale = 0.7f) },
+			) {
 				composable<WelcomeRoute> {
 					WelcomeScreen(onSignedIn = { needsProfile ->
 						nav.navigate(if (needsProfile) NewProfileRoute else TabsRoute()) { popUpTo(0) { inclusive = true } }
@@ -150,7 +166,7 @@ fun AlbumsApp(entry: Entry? = null, onEntryUsed: () -> Unit = {}) {
 						)
 					}
 				}
-				composable<PhotoRoute> { e ->
+				composable<PhotoRoute>(popExitTransition = { photoExit }) { e ->
 					val r = e.toRoute<PhotoRoute>()
 					CompositionLocalProvider(LocalNavScope provides this) {
 						PhotoScreen(r.albumId, r.mediaId, r.day, onBack = { nav.popBackStack() }, onProfile = { nav.navigate(ProfileRoute) { launchSingleTop = true } })
