@@ -43,12 +43,32 @@ To run everything locally (Postgres, S3, the account service and the API), see "
 
 ## Screenshots
 
-Early Albums Lite on Android (2026-11-30), on the emulator at 720×1280 (360×640 dp) with test data. The apps have changed since.
+Version 0.1.1 against the local stack, with test people and generated pictures (no real photos).
 
-| Boas-vindas | Início | Viagem | Foto | Envio |
+### Albums
+
+iOS 26, iPhone 17:
+
+| Início | Álbuns | Viagem | Roteiro | Foto | Aniversário |
+|---|---|---|---|---|---|
+| ![Início](docs/screenshots/albums-ios-inicio.jpg) | ![Álbuns](docs/screenshots/albums-ios-albuns.jpg) | ![Viagem](docs/screenshots/albums-ios-viagem.jpg) | ![Roteiro](docs/screenshots/albums-ios-roteiro.jpg) | ![Foto](docs/screenshots/albums-ios-foto.jpg) | ![Aniversário](docs/screenshots/albums-ios-aniversario.jpg) |
+
+Android 16+, at 1080×2400 (411×914 dp):
+
+| Início | Álbuns | Viagem | Roteiro | Rolê de noite | Casamento |
+|---|---|---|---|---|---|
+| ![Início](docs/screenshots/albums-android-inicio.jpg) | ![Álbuns](docs/screenshots/albums-android-albuns.jpg) | ![Viagem](docs/screenshots/albums-android-viagem.jpg) | ![Roteiro](docs/screenshots/albums-android-roteiro.jpg) | ![Rolê de noite](docs/screenshots/albums-android-show.jpg) | ![Casamento](docs/screenshots/albums-android-casamento.jpg) |
+
+### Albums Lite
+
+Android, at 720×1280 (360×640 dp):
+
+| Início | Viagem | Foto | Notificações | Pessoas do álbum |
 |---|---|---|---|---|
-| ![](docs/screenshots/lite-boas-vindas.png) | ![](docs/screenshots/lite-inicio.png) | ![](docs/screenshots/lite-viagem.png) | ![](docs/screenshots/lite-foto.png) | ![](docs/screenshots/lite-envio.png) |
+| ![Início](docs/screenshots/lite-android-inicio.jpg) | ![Viagem](docs/screenshots/lite-android-viagem.jpg) | ![Foto](docs/screenshots/lite-android-foto.jpg) | ![Notificações](docs/screenshots/lite-android-notificacoes.jpg) | ![Pessoas do álbum](docs/screenshots/lite-android-pessoas.jpg) |
 
-| Perfil | Amigos | Pessoas do álbum |
+iOS, iPhone SE (4.7"):
+
+| Início | Viagem | Foto |
 |---|---|---|
-| ![](docs/screenshots/lite-perfil.png) | ![](docs/screenshots/lite-amigos.png) | ![](docs/screenshots/lite-pessoas.png) |
+| ![Início](docs/screenshots/lite-ios-inicio.jpg) | ![Viagem](docs/screenshots/lite-ios-viagem.jpg) | ![Foto](docs/screenshots/lite-ios-foto.jpg) |
