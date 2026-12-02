@@ -22,8 +22,8 @@ android {
 		// Albums: Android 16 and up (live blur, Live Updates, predictive back), designed for 360×640 dp first.
 		minSdk = 36
 		targetSdk = 37
-		versionCode = 1
-		versionName = "0.1.0"
+		versionCode = 2
+		versionName = "0.1.1"
 		// Every Android 16 phone is 64-bit ARM; x86_64 is for the emulator. MapLibre's native code is most of the app,
 		// so the old 32-bit builds are left out.
 		ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
