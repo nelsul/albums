@@ -75,7 +75,6 @@ import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.Media
 import com.nelsul.albums.core.Repo
-import com.nelsul.albums.core.Saver
 import com.nelsul.albums.core.Trips
 import com.nelsul.albums.core.formatMoment
 import com.nelsul.albums.full.feature.map.Pin
@@ -139,6 +138,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 	var commentsFor by remember { mutableStateOf<String?>(null) }
 	var likesFor by remember { mutableStateOf<String?>(null) }
 	var mapFor by remember { mutableStateOf<Media?>(null) }
+	var saving by remember { mutableStateOf<Media?>(null) }
 	var burst by remember { mutableIntStateOf(0) }
 	var menu by remember { mutableStateOf(false) }
 	val scope = rememberCoroutineScope()
@@ -296,7 +296,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 						Action(Icons.comment, "${current.commentCount}", Color.White, "Comentários") { commentsFor = current.id }
 						if (current.lat != null && current.lng != null) Action(Icons.pin, null, Color.White, "Ver no mapa") { mapFor = current }
 						if (current.canSave) Action(Icons.download, null, Color.White, "Salvar original na galeria") {
-							android.widget.Toast.makeText(ctx, Saver.message(Saver.save(ctx, listOf(current)), 1), android.widget.Toast.LENGTH_SHORT).show()
+							saving = current
 						}
 					}
 					// Sideways the screen is short: in a row, clear of the top bar's menu.
@@ -335,6 +335,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 	likesFor?.let { id -> LikesSheet(id, p, onClose = { likesFor = null }, onPerson = { person = it }) }
 	person?.let { PersonSheet(it, onClose = { person = null }, onProfile = { person = null; onProfile() }) }
 	mapFor?.let { m -> ItemMap(m, p) { mapFor = null } }
+	saving?.let { m -> SaveChoice(listOf(m), onDismiss = { saving = null }) }
 
 	if (confirm) AlertDialog(
 		onDismissRequest = { confirm = false },

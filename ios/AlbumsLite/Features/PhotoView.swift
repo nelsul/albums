@@ -12,6 +12,7 @@ struct PhotoView: View {
 
 	@State private var currentID: String?
 	@State private var confirmDelete = false
+	@State private var saving: [Media]?
 	@State private var error: String?
 	@State private var commentsFor: String?
 	@State private var likesFor: String?
@@ -71,6 +72,7 @@ struct PhotoView: View {
 		.fullScreenCover(item: Binding(get: { playing.map(Sheet.init) }, set: { playing = $0.flatMap { URL(string: $0.id) } })) { s in
 			VideoScreen(url: URL(string: s.id)!)
 		}
+		.saveChoice($saving)
 		.confirmationDialog(current?.isVideo == true ? "Apagar este vídeo?" : "Apagar esta foto?", isPresented: $confirmDelete, titleVisibility: .visible) {
 			Button("Apagar", role: .destructive) { if let current { delete(current, remaining: items.count) } }
 		} message: {
@@ -167,7 +169,7 @@ struct PhotoView: View {
 				Spacer()
 				// Anyone can save the original (full quality, as sent) to their Photos.
 				if m.canSave {
-					Button { saver.save([m]) } label: {
+					Button { saving = [m] } label: {
 						Image(systemName: "arrow.down.to.line").font(.app(size: 17, weight: .semibold)).foregroundStyle(p.text)
 							.frame(width: 44, height: 44).background(p.surface, in: Circle())
 					}

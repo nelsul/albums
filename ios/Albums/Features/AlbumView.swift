@@ -45,7 +45,8 @@ struct AlbumView: View {
 	@State private var loading: Task<Void, Never>?
 	@State private var handledArrivals = Uploader.shared.arrivals
 	/// Saving many at once asks first (a whole album is gigabytes of originals).
-	@State private var confirmSave: [Media]?
+	/// The items to save, while asking how they show in Photos (as new, or on their own day).
+	@State private var saving: [Media]?
 	/// The album split by trip day once per feed, so switching days is a lookup.
 	@State private var byDay = DayIndex()
 
@@ -112,11 +113,7 @@ struct AlbumView: View {
 		.confirmationDialog("Apagar para todo mundo?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
 			Button("Apagar", role: .destructive) { deleteItem() }
 		} message: { Text("Some do álbum para todos, com curtidas e comentários.") }
-		.confirmationDialog("Salvar \((confirmSave?.count ?? 0).formatted()) itens na galeria?", isPresented: Binding(get: { confirmSave != nil }, set: { if !$0 { confirmSave = nil } }), titleVisibility: .visible) {
-			Button("Salvar \((confirmSave?.count ?? 0).formatted())") { if let list = confirmSave { Saver.shared.save(list); selection = nil } }
-		} message: {
-			Text("São os originais, cerca de \(ByteCountFormatter.string(fromByteCount: (confirmSave ?? []).reduce(0) { $0 + $1.sizeBytes }, countStyle: .file)). Use o Wi-Fi.")
-		}
+		.saveChoice($saving) { selection = nil }
 		.task(id: albumID) {
 			// "Adicionar fotos a … no Albums" (Siri, Shortcuts) opens the picker right away.
 			if IntentRouter.pickPhotosIn == albumID { IntentRouter.pickPhotosIn = nil; picking = true }
@@ -338,7 +335,7 @@ struct AlbumView: View {
 	/// Holding a tile: save it, see where it was, start selecting, or delete it (who sent it, or the owner).
 	private func tileMenu(_ m: Media) -> UIMenu? {
 		var actions: [UIMenuElement] = []
-		if m.canSave { actions.append(UIAction(title: "Salvar na galeria", image: UIImage(systemName: "arrow.down.to.line")) { _ in Saver.shared.save([m]) }) }
+		if m.canSave { actions.append(UIAction(title: "Salvar na galeria", image: UIImage(systemName: "arrow.down.to.line")) { _ in saving = [m] }) }
 		if m.lat != nil, m.lng != nil { actions.append(UIAction(title: "Ver no mapa", image: UIImage(systemName: "mappin.and.ellipse")) { _ in mapping = m }) }
 		actions.append(UIAction(title: "Selecionar", image: UIImage(systemName: "checkmark.circle")) { _ in selection = [m.id] })
 		if m.uploader.id == repo.me?.id || album?.isOwner == true {
@@ -409,7 +406,7 @@ struct AlbumView: View {
 				} else {
 					Button {
 						let picked = items.filter { selection.contains($0.id) }
-						if picked.count > 50 { confirmSave = picked } else { Saver.shared.save(picked); self.selection = nil }
+						saving = picked
 					} label: {
 						Label("Salvar \(selection.count.formatted())", systemImage: "arrow.down.to.line")
 							.font(Type.text(16, .bold)).foregroundStyle(p.pickInk).lineLimit(1)

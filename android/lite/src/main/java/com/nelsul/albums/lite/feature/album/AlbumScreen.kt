@@ -142,6 +142,8 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 	// Choosing items to save to the gallery, all at once.
 	var selecting by rememberSaveable { mutableStateOf(false) }
 	var chosen by remember { mutableStateOf(emptySet<String>()) }
+	// The picked items, while asking how they show in the gallery.
+	var saving by remember { mutableStateOf<List<com.nelsul.albums.core.Media>?>(null) }
 	androidx.activity.compose.BackHandler(enabled = selecting) { selecting = false; chosen = emptySet() }
 	fun changeCover(call: suspend () -> com.nelsul.albums.core.Album) {
 		coverBusy = true; error = null
@@ -300,11 +302,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			if (selecting) TactileButton(
 				if (chosen.isEmpty()) "Toque nas fotos" else "Baixar ${chosen.size} ${if (chosen.size == 1) "item" else "itens"}",
 				{
-					if (chosen.isNotEmpty()) {
-						val picked = items.filter { it.id in chosen }
-						android.widget.Toast.makeText(ctx, com.nelsul.albums.core.Saver.message(com.nelsul.albums.core.Saver.save(ctx, picked), picked.size), android.widget.Toast.LENGTH_LONG).show()
-						selecting = false; chosen = emptySet()
-					}
+					if (chosen.isNotEmpty()) saving = items.filter { it.id in chosen }
 				},
 				Modifier.fillMaxWidth(), fill = p.pick, edge = p.pickEdge, ink = p.pickInk, icon = Icons.download, enabled = chosen.isNotEmpty(),
 			)
@@ -324,6 +322,7 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 			automatic = { coverSheet = false; changeCover { com.nelsul.albums.core.Api.clearCover(albumId) } })
 		com.nelsul.albums.lite.feature.people.AvatarCropHost(coverPicker)
 	}
+	saving?.let { picked -> SaveChoice(picked, onDismiss = { saving = null }) { selecting = false; chosen = emptySet() } }
 }
 
 /** A small word-button in the grid's header, 44 dp tall to tap. */

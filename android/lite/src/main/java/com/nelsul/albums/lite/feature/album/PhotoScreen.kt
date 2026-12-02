@@ -82,6 +82,7 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 	val startIndex = items.indexOfFirst { it.id == mediaId }.coerceAtLeast(0)
 	val pager = rememberPagerState(initialPage = startIndex) { items.size }
 	var confirm by remember { mutableStateOf(false) }
+	var saving by remember { mutableStateOf<com.nelsul.albums.core.Media?>(null) }
 	var error by remember { mutableStateOf<String?>(null) }
 	var person by remember { mutableStateOf<PersonRef?>(null) }
 	var commentsFor by remember { mutableStateOf<String?>(null) }
@@ -220,7 +221,7 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 					// Anyone can save the original (full quality, as sent) to their gallery.
 					if (current.canSave) Box(
 						Modifier.padding(end = 8.dp).size(44.dp).clip(CircleShape).background(p.surface).clickable(role = Role.Button, onClickLabel = "Salvar na galeria") {
-							android.widget.Toast.makeText(ctx, com.nelsul.albums.core.Saver.message(com.nelsul.albums.core.Saver.save(ctx, listOf(current)), 1), android.widget.Toast.LENGTH_SHORT).show()
+							saving = current
 						},
 						contentAlignment = Alignment.Center,
 					) { Icon(Icons.download, "Salvar na galeria", Modifier.size(20.dp), tint = p.text) }
@@ -260,6 +261,8 @@ fun PhotoScreen(albumId: String, mediaId: String, onBack: () -> Unit, onProfile:
 	}
 	likesFor?.let { id -> LikesSheet(id, p, onClose = { likesFor = null }, onPerson = { person = it }) }
 	person?.let { PersonSheet(it, onClose = { person = null }, onProfile = { person = null; onProfile() }) }
+
+	saving?.let { m -> SaveChoice(listOf(m), onDismiss = { saving = null }) }
 
 	if (confirm) AlertDialog(
 		onDismissRequest = { confirm = false },

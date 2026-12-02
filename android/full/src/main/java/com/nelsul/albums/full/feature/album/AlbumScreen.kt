@@ -65,7 +65,6 @@ import com.nelsul.albums.core.AlbumKind
 import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.Repo
-import com.nelsul.albums.core.Saver
 import com.nelsul.albums.core.Trips
 import com.nelsul.albums.core.coverOf
 import com.nelsul.albums.core.upload.MediaReader
@@ -128,7 +127,8 @@ fun AlbumScreen(
 	var levelShown by remember { mutableStateOf(GalleryLevel.saved(ctx)) }
 	val zoom = rememberZoomState { levelShown = it }
 	var deleting by remember { mutableStateOf<com.nelsul.albums.core.Media?>(null) }
-	var confirmSave by remember { mutableStateOf<List<com.nelsul.albums.core.Media>?>(null) }
+	// The items to save, while asking how they show in the gallery (as new, or on their own day).
+	var saving by remember { mutableStateOf<List<com.nelsul.albums.core.Media>?>(null) }
 	val me by Repo.me.collectAsState()
 	BackHandler(enabled = selection != null || choosingCover || tab == AlbumTab.Map) {
 		when {
@@ -225,13 +225,8 @@ fun AlbumScreen(
 	// A shorter cover on a short phone, so the photos (and the size button) start above the bottom bar.
 	val heroHeight = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 700) 340.dp else 400.dp
 	val batch = remember(jobs) { Uploads.batch(albumId, jobs) }
-	fun saveNow(picked: List<com.nelsul.albums.core.Media>) {
-		android.widget.Toast.makeText(ctx, Saver.message(Saver.save(ctx, picked), picked.size), android.widget.Toast.LENGTH_LONG).show()
-		selection = null
-		dragBase = null
-	}
 	val latestMenu by rememberUpdatedState<(com.nelsul.albums.core.Media) -> List<TileAction>>({ m -> buildList {
-		if (m.canSave) add(TileAction("Salvar na galeria", Icons.download) { saveNow(listOf(m)) })
+		if (m.canSave) add(TileAction("Salvar na galeria", Icons.download) { saving = listOf(m) })
 		if (m.lat != null && m.lng != null) add(TileAction("Ver no mapa", Icons.map) { mapFocus = m.id; tab = AlbumTab.Map })
 		add(TileAction("Selecionar", Icons.check) { tab = AlbumTab.Photos; selection = if (m.canSave) setOf(m.id) else emptySet() })
 		if (album.isOwner || m.uploader.id == me?.id) add(TileAction("Apagar", Icons.trash, destructive = true) { deleting = m })
@@ -360,8 +355,7 @@ fun AlbumScreen(
 				if (sel.isEmpty()) Glass(Modifier.weight(1f).height(52.dp), CircleShape, color = p.glass) {
 					Text("Escolha fotos", style = Type.button, color = p.muted, modifier = Modifier.align(Alignment.Center))
 				} else TactileButton("Salvar ${sel.size}", {
-					val picked = items.filter { it.id in sel }
-					if (picked.size > 50) confirmSave = picked else saveNow(picked)
+					saving = items.filter { it.id in sel }
 				}, Modifier.weight(1f), fill = p.pick, edge = p.pickEdge, ink = p.pickInk, icon = Icons.download)
 			} else if ((isTrip || tab == AlbumTab.Map) && !choosingCover) Box(Modifier.fillMaxWidth().padding(end = if (tab == AlbumTab.Photos) 64.dp else 0.dp), contentAlignment = Alignment.Center) {
 				TabBar(tab, if (isTrip) AlbumTab.entries else listOf(AlbumTab.Photos, AlbumTab.Map), p) { tab = it }
@@ -378,14 +372,8 @@ fun AlbumScreen(
 		com.nelsul.albums.full.feature.people.AvatarCropHost(coverPicker)
 	}
 
-	confirmSave?.let { picked ->
-		androidx.compose.material3.AlertDialog(
-			onDismissRequest = { confirmSave = null },
-			title = { Text("Salvar ${picked.size} itens?") },
-			text = { Text("Os originais vão para a galeria do celular (pasta Albums). Pode levar um tempo e ocupar espaço.") },
-			confirmButton = { androidx.compose.material3.TextButton({ confirmSave = null; saveNow(picked) }) { Text("Salvar") } },
-			dismissButton = { androidx.compose.material3.TextButton({ confirmSave = null }) { Text("Cancelar") } },
-		)
+	saving?.let { picked ->
+		SaveChoice(picked, onDismiss = { saving = null }) { selection = null; dragBase = null }
 	}
 	deleting?.let { m ->
 		androidx.compose.material3.AlertDialog(
