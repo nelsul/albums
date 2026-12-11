@@ -22,8 +22,8 @@ android {
 		// Albums Lite: Android 11 and up, designed for 4.7" 720p phones (360×640 dp).
 		minSdk = 30
 		targetSdk = 37
-		versionCode = 2
-		versionName = "0.1.1"
+		versionCode = 3
+		versionName = "0.1.2"
 	}
 
 	signingConfigs {
