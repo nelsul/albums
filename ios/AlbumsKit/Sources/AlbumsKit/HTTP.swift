@@ -197,7 +197,8 @@ public enum API {
 		try await HTTP.json(Album.self, HTTP.request(base, "PUT", "/api/albums/\(albumID)/cover", body: jpeg, contentType: "image/jpeg"))
 	}
 	/// Owner only: title, place and dates (the kind stays). Empty dates are cleared.
-	/// `kind` changes only when passed.
+	/// `kind` changes only when passed. The kinds this app knows go along, so the API lets `other`
+	/// replace one of them (api/API.md).
 	public static func updateAlbum(_ albumID: String, title: String, place: String, startsOn: String?, endsOn: String?, kind: AlbumKind? = nil) async throws -> Album {
 		struct In: Encodable {
 			let kind: String?
@@ -213,7 +214,9 @@ public enum API {
 				try c.encode(endsOn, forKey: .endsOn)
 			}
 		}
-		return try await send("PATCH", "/api/albums/\(albumID)", In(kind: kind?.rawValue, title: title, place: place, startsOn: startsOn, endsOn: endsOn))
+		var r = HTTP.request(base, "PATCH", "/api/albums/\(albumID)", body: HTTP.body(In(kind: kind?.rawValue, title: title, place: place, startsOn: startsOn, endsOn: endsOn)))
+		r.setValue(AlbumKind.known, forHTTPHeaderField: "X-Albums-Kinds")
+		return try await HTTP.json(Album.self, r)
 	}
 	/// Owner only: a new code; links and codes shared before stop working.
 	public static func newInviteCode(_ albumID: String) async throws -> String {

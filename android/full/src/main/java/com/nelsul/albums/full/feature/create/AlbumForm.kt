@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,6 +59,8 @@ import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.NewAlbum
 import com.nelsul.albums.core.Trips
 import com.nelsul.albums.core.Repo
+import com.nelsul.albums.full.feature.album.Confetti
+import com.nelsul.albums.full.feature.album.Snow
 import com.nelsul.albums.full.ui.Icons
 import com.nelsul.albums.full.ui.TactileButton
 import com.nelsul.albums.full.ui.TripColors
@@ -122,18 +127,22 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 				// The kind sets the album's look, so it's picked first and the screen takes its colors.
 				// Cards in each kind's own colors: the look the album will have inside.
 				androidx.compose.foundation.lazy.LazyRow(Modifier.padding(top = 18.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-					items(listOf(AlbumKind.Trip, AlbumKind.Wedding, AlbumKind.Birthday, AlbumKind.DayOut, AlbumKind.NightOut, AlbumKind.Other).size) { i ->
-						val k = listOf(AlbumKind.Trip, AlbumKind.Wedding, AlbumKind.Birthday, AlbumKind.DayOut, AlbumKind.NightOut, AlbumKind.Other)[i]
+					items(AlbumKind.entries.size) { i ->
+						val k = AlbumKind.entries[i]
 						val on = k == kind
 						val kp = paletteOf(k)
 						Box(
 							Modifier.size(112.dp, 84.dp).clip(RoundedCornerShape(18.dp)).background(com.nelsul.albums.full.ui.kindBrush(k))
 								.border(if (on) 3.dp else 1.dp, if (on) kp.pick else p.line, RoundedCornerShape(18.dp))
-								.selectable(on, role = Role.RadioButton) { kind = k }.padding(10.dp),
-							contentAlignment = Alignment.BottomStart,
+								.selectable(on, role = Role.RadioButton) { kind = k },
 						) {
-							Text(k.label, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = androidx.compose.ui.graphics.Color.White, maxLines = 2)
-							if (on) Icon(Icons.check, null, Modifier.align(Alignment.TopEnd).size(18.dp), tint = androidx.compose.ui.graphics.Color.White)
+							// The cover's decoration too, as inside the album, above the name so it stays easy to read.
+							val above = Modifier.fillMaxWidth().fillMaxHeight(0.62f)
+							if (kp.confetti) Confetti(above)
+							if (kp.snow) Snow(above)
+							Text(k.label, style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = androidx.compose.ui.graphics.Color.White, maxLines = 2,
+								modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
+							if (on) Icon(Icons.check, null, Modifier.align(Alignment.TopEnd).padding(10.dp).size(18.dp), tint = androidx.compose.ui.graphics.Color.White)
 						}
 					}
 				}
@@ -202,20 +211,24 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 				initialSelectedEndDateMillis = end?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() },
 			)
 			MaterialTheme(darkColorScheme(primary = p.accent, onPrimary = p.accentInk, surface = p.surface, onSurface = p.text, surfaceContainerHigh = p.surface)) {
+				// The accent fills the picked days; words and today's outline take p.accentText, which reads as small text
+				// on the surface (Christmas red doesn't).
+				val words = ButtonDefaults.textButtonColors(contentColor = p.accentText)
 				DatePickerDialog(
 					onDismissRequest = { picking = false },
 					confirmButton = {
-						TextButton(onClick = {
+						TextButton(colors = words, onClick = {
 							fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
 							start = day(state.selectedStartDateMillis)
 							end = day(state.selectedEndDateMillis) ?: start
 							picking = false
 						}) { Text("Pronto") }
 					},
-					dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancelar") } },
+					dismissButton = { TextButton(colors = words, onClick = { picking = false }) { Text("Cancelar") } },
 				) {
 					DateRangePicker(
 						state, Modifier.height(480.dp),
+						colors = DatePickerDefaults.colors(todayContentColor = p.accentText, todayDateBorderColor = p.accentText),
 						title = { Text("Datas", Modifier.padding(start = 24.dp, top = 16.dp)) },
 						headline = {
 							fun fmt(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("d 'de' MMM", java.util.Locale.forLanguageTag("pt-BR"))) }
@@ -236,6 +249,7 @@ private fun hint(k: AlbumKind) = when (k) {
 	AlbumKind.Birthday -> "Ex.: 30 da Carla"
 	AlbumKind.DayOut -> "Ex.: Piquenique no parque"
 	AlbumKind.NightOut -> "Ex.: Show de sexta"
+	AlbumKind.Christmas -> "Ex.: Amigo oculto da família"
 	AlbumKind.Other -> "Ex.: Formatura"
 }
 

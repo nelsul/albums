@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,11 +73,12 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-private val kinds = listOf(AlbumKind.Trip, AlbumKind.Wedding, AlbumKind.Birthday, AlbumKind.DayOut, AlbumKind.NightOut, AlbumKind.Other)
+private val kinds = AlbumKind.entries
 
 /**
  * A new album of any kind, or the owner editing one (`albumId`): the kind, name, dates and where, in the look
- * the album will have inside (trips in blue, the other kinds in the app's colors). Dates are optional.
+ * the album will have inside (trips in blue, Christmas in pine green and red, the other kinds in the app's colors).
+ * Dates are optional.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +104,7 @@ fun AlbumFormScreen(albumId: String? = null, onBack: () -> Unit, onDone: (String
 		scope.launch {
 			try {
 				if (albumId != null) {
-					val a = Api.updateAlbum(albumId, title.trim(), place.trim(), start, end ?: start, kind.id.takeIf { it != editing?.kind })
+					val a = Api.updateAlbum(albumId, title.trim(), place.trim(), start, end ?: start, editing?.kindChange(kind))
 					Repo.put(a)
 					onDone(a.id)
 				} else {
@@ -122,11 +125,13 @@ fun AlbumFormScreen(albumId: String? = null, onBack: () -> Unit, onDone: (String
 				Text(if (albumId != null) "Editar álbum" else "Novo álbum", style = Type.title, color = p.text, modifier = Modifier.padding(start = 12.dp))
 			}
 
-			// The kind sets the album's look, so it comes first: all six in sight, two rows of three.
+			// The kind sets the album's look, so it comes first: all of them in sight, in rows of three.
 			Text("Tipo", style = Type.small, color = p.muted, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp, start = 4.dp))
 			kinds.chunked(3).forEach { row ->
 				Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					row.forEach { k -> KindCard(k, k == kind, p, Modifier.weight(1f)) { kind = k } }
+					// A short last row keeps the cards' width, as in a grid.
+					repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
 				}
 			}
 			Spacer(Modifier.height(12.dp))
@@ -175,20 +180,24 @@ fun AlbumFormScreen(albumId: String? = null, onBack: () -> Unit, onDone: (String
 				initialSelectedEndDateMillis = end?.let { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() },
 			)
 			MaterialTheme(darkColorScheme(primary = p.accent, onPrimary = p.accentInk, surface = p.surface, onSurface = p.text, surfaceContainerHigh = p.surface)) {
+				// The accent fills the picked days; words and today's outline take p.accentText, which reads as small text
+				// on the surface (Christmas red doesn't).
+				val words = ButtonDefaults.textButtonColors(contentColor = p.accentText)
 				DatePickerDialog(
 					onDismissRequest = { picking = false },
 					confirmButton = {
-						TextButton(onClick = {
+						TextButton(colors = words, onClick = {
 							fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
 							start = day(state.selectedStartDateMillis)
 							end = day(state.selectedEndDateMillis) ?: start
 							picking = false
 						}) { Text("Pronto") }
 					},
-					dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancelar") } },
+					dismissButton = { TextButton(colors = words, onClick = { picking = false }) { Text("Cancelar") } },
 				) {
 					DateRangePicker(
 						state, Modifier.height(480.dp),
+						colors = DatePickerDefaults.colors(todayContentColor = p.accentText, todayDateBorderColor = p.accentText),
 						title = { Text(if (trip) "Ida e volta" else "Datas", Modifier.padding(start = 24.dp, top = 16.dp)) },
 						// Material's own headline and typing mode come in the phone's language: ours is in Portuguese.
 						headline = {
@@ -229,6 +238,7 @@ private fun hint(k: AlbumKind) = when (k) {
 	AlbumKind.Birthday -> "Ex.: 30 da Carla"
 	AlbumKind.DayOut -> "Ex.: Piquenique no parque"
 	AlbumKind.NightOut -> "Ex.: Show de sexta"
+	AlbumKind.Christmas -> "Ex.: Amigo oculto da família"
 	AlbumKind.Other -> "Ex.: Formatura"
 }
 
@@ -238,6 +248,7 @@ private fun placeHint(k: AlbumKind) = when (k) {
 	AlbumKind.Birthday -> "Ex.: Casa da Carla"
 	AlbumKind.DayOut -> "Ex.: Parque Barigui"
 	AlbumKind.NightOut -> "Ex.: Ópera de Arame"
+	AlbumKind.Christmas -> "Ex.: Casa da vó"
 	AlbumKind.Other -> "Ex.: Teatro Guaíra"
 }
 
@@ -264,7 +275,7 @@ private fun DateCell(label: String, value: String?, p: AlbumPalette, modifier: M
 		Text(
 			value?.let { Trips.range(LocalDate.parse(it), null) + " " + LocalDate.parse(it).year } ?: "Escolher",
 			style = Type.body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-			color = if (value == null) p.accent else p.text,
+			color = if (value == null) p.accentText else p.text,
 		)
 	}
 }

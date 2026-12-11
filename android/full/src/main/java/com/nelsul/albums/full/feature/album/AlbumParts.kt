@@ -48,7 +48,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -86,8 +88,11 @@ import com.nelsul.albums.full.ui.sharedCover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
-/** The cover moves at half speed while the grid scrolls (parallax); confetti for birthdays, a glow for nights out. */
+/** The cover moves at half speed while the grid scrolls (parallax); confetti for birthdays, snow for Christmas, a glow for nights out. */
 @Composable
 internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState, onPeople: () -> Unit, height: androidx.compose.ui.unit.Dp = 400.dp, live: Boolean = true) {
 	val start = Trips.parse(a.startsOn)
@@ -100,6 +105,7 @@ internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState
 		}) {
 			Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 1200)
 			if (p.confetti) Confetti(Modifier.fillMaxSize())
+			if (p.snow) Snow(Modifier.fillMaxSize())
 		}
 		Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.62f to Color.Transparent, 1f to p.bg)))
 		// Below the back and menu buttons, however short the cover.
@@ -122,7 +128,7 @@ internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState
 
 /** Falling confetti over a birthday's cover: a fixed pattern drawn once, not animated (cheap). */
 @Composable
-private fun Confetti(modifier: Modifier) {
+internal fun Confetti(modifier: Modifier) {
 	val colors = listOf(Color(0xFFFFD36E), Color(0xFFFF5FA2), Color(0xFF7EE0B0), Color(0xFF9CCBFF), Color(0xFFFFB08A))
 	Canvas(modifier) {
 		for (i in 0 until 70) {
@@ -134,6 +140,70 @@ private fun Confetti(modifier: Modifier) {
 			}
 		}
 	}
+}
+
+/**
+ * Snow over a Christmas cover: soft dots of a few sizes, some six-armed flakes and a few gold glints. Like the
+ * confetti, a fixed pattern drawn once, not animated (cheap). How much snow follows the size, so the kind's small
+ * card in the new-album form reads as snow too. The same pattern as the iOS app's `Snow` (Theme.swift).
+ */
+@Composable
+internal fun Snow(modifier: Modifier) {
+	val snow = Color(0xFFFFF8EC)
+	val gold = Color(0xFFF2C14E)
+	Canvas(modifier) {
+		val unit = 1.dp.toPx()
+		val w = size.width / unit
+		val h = size.height / unit
+		val area = w * h
+		// Clear of the bottom, where the title sits.
+		val deep = h * 0.82f
+		// Far away: dots, most small and soft, a few bigger and brighter.
+		for (i in 0 until (area / 1500).toInt().coerceIn(24, 140)) {
+			val r = 0.8f + 1.8f * snowRandom(i, 2).let { it * it }
+			drawCircle(snow.copy(alpha = 0.45f + 0.5f * snowRandom(i, 3)), r * unit, Offset(snowRandom(i, 0) * w * unit, snowRandom(i, 1) * deep * unit))
+		}
+		// Close by: flakes, six arms with a little V on each, one per column so they never pile up.
+		val arm = (w / 40).coerceIn(3.5f, 7f)
+		val flakes = (area / 16000).toInt().coerceIn(2, 10)
+		val stroke = maxOf(1f, arm / 6) * unit
+		for (i in 0 until flakes) {
+			val c = Offset((i + 0.15f + 0.7f * snowRandom(i, 4)) / flakes * w * unit, (0.06f + 0.9f * snowRandom(i, 5)) * deep * unit)
+			val turn = snowRandom(i, 6) * PI.toFloat() / 3
+			for (k in 0 until 6) {
+				val a = turn + k * PI.toFloat() / 3
+				fun along(from: Offset, angle: Float, length: Float) = Offset(from.x + cos(angle) * length * unit, from.y + sin(angle) * length * unit)
+				drawLine(snow.copy(alpha = 0.9f), c, along(c, a, arm), stroke, StrokeCap.Round)
+				val mid = along(c, a, arm * 0.55f)
+				for (side in listOf(-1f, 1f)) drawLine(snow.copy(alpha = 0.9f), mid, along(mid, a + side * PI.toFloat() / 4, arm * 0.35f), stroke, StrokeCap.Round)
+			}
+		}
+		// A little gold: four-pointed glints, also one per column.
+		val glints = (area / 26000).toInt().coerceIn(1, 6)
+		for (i in 0 until glints) {
+			val cx = (i + 0.2f + 0.6f * snowRandom(i, 7)) / glints * w * unit
+			val cy = (0.05f + 0.9f * snowRandom(i, 8)) * deep * unit
+			val g = arm * 0.9f * unit
+			val glint = Path().apply {
+				moveTo(cx, cy - g)
+				quadraticTo(cx, cy, cx + g, cy)
+				quadraticTo(cx, cy, cx, cy + g)
+				quadraticTo(cx, cy, cx - g, cy)
+				quadraticTo(cx, cy, cx, cy - g)
+				close()
+			}
+			drawPath(glint, gold.copy(alpha = 0.95f))
+		}
+	}
+}
+
+/** 0..<1, the same for the same index and channel every time (a SplitMix64 step, as on iOS): looks random, never changes. */
+private fun snowRandom(i: Int, channel: Int): Float {
+	var x = i.toULong() * 0x9E3779B97F4A7C15uL + channel.toULong() * 0xBF58476D1CE4E5B9uL
+	x = (x xor (x shr 30)) * 0xBF58476D1CE4E5B9uL
+	x = (x xor (x shr 27)) * 0x94D049BB133111EBuL
+	x = x xor (x shr 31)
+	return ((x shr 11).toDouble() / (1uL shl 53).toDouble()).toFloat()
 }
 
 /** The days of the trip as boarding passes: "TUDO" with the count, then QUA 11/11, HOJE 12/11… */

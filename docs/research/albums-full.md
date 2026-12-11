@@ -13,7 +13,7 @@ This is a planning note, not research checked against sources. The API names com
   - the photo map (photos with GPS as pins, by day), on Apple's map;
   - the Roteiro (§4), on Apple's map with Apple's free routes between stops.
   - the gallery levels 1 to 15 per row (UIKit), the photo zooming out of its tile, Reels-style photos and videos;
-  - each album kind's look (wedding, birthday, day out, night out);
+  - each album kind's look (wedding, birthday, day out, night out, Christmas);
   - push notifications, the upload Live Activity, `BGContinuedProcessingTask`, the share extension (Maps links into the Roteiro), the trip widget, Siri and Shortcuts, and iPad;
   - its own icon.
   Not yet: HDR (§3, the server's media pipeline), passkeys (the account service and an associated-domains entitlement), the privacy manifest, TestFlight, UI tests and an accessibility pass.
@@ -33,7 +33,7 @@ This is a planning note, not research checked against sources. The API names com
 | Opening a photo | The viewer just appears. | The grid tile grows into the full-screen photo and shrinks back. Android: Compose shared elements with predictive back. iOS: `.navigationTransition(.zoom)`. |
 | Scrolling | Plain, to stay cheap. | Parallax on the album cover, day tickets reacting to the scroll (`scrollTransition` on iOS), and smooth 120 Hz. |
 | Fonts | System sans (`Type` is the one place to change). | Inter and Bricolage Grotesque. This could also go to Lite. |
-| Album kinds | Only trips have their own look (blue, tactile buttons, stickers, boarding-pass days). | The other kinds get theirs: wedding (paper, serif, gold), birthday (confetti), day out (sky tones), night out (neon). This could also go to Lite. |
+| Album kinds | Only trips have their own look (blue, tactile buttons, stickers, boarding-pass days). | The other kinds get theirs: wedding (paper, serif, gold), birthday (confetti), day out (sky tones), night out (neon), Christmas (pine green, red and gold, snow; its colors also in Lite). This could also go to Lite. |
 
 ## 2. The gallery: pinch to zoom, like Apple Photos
 

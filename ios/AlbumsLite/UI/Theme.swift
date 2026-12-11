@@ -92,8 +92,8 @@ func scaledSize(_ size: CGFloat) -> CGFloat {
 	return UIFontMetrics.default.scaledValue(for: size, compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
 }
 
-/// The colors an album's screens use. Trips have their own; the other kinds use the app's. The same as
-/// Android's AlbumPalette.
+/// The colors an album's screens use. Trips and Christmas have their own; the other kinds use the app's.
+/// The same as Android's AlbumPalette.
 struct AlbumPalette {
 	let bg, surface, text, muted, dashed, accent, accentInk, accentEdge, ticketEdge: Color
 	/// Floating controls over the photos.
@@ -110,17 +110,34 @@ struct AlbumPalette {
 	let link: Color
 	/// Saying yes to someone (Aprovar).
 	let ok, okInk: Color
+	/// The main color as small text on the album's surfaces (a date still to pick). The accent itself,
+	/// unless it's too dark to read there (Christmas red on pine).
+	let accentText: Color
 
 	static let trip = AlbumPalette(bg: TripColors.bg, surface: TripColors.surface2, text: TripColors.text, muted: TripColors.muted, dashed: TripColors.dashed,
 		accent: TripColors.accent, accentInk: TripColors.accentInk, accentEdge: TripColors.accentShadow, ticketEdge: TripColors.pressedShadow,
 		glass: TripColors.glass, soft: TripColors.soft, tile: TripColors.surface, line: TripColors.line,
-		pick: Stickers.butter.fill, pickEdge: Stickers.butter.edge, pickInk: Stickers.butter.ink, link: Stickers.peach.fill, ok: Stickers.mint.fill, okInk: Stickers.mint.ink)
+		pick: Stickers.butter.fill, pickEdge: Stickers.butter.edge, pickInk: Stickers.butter.ink, link: Stickers.peach.fill, ok: Stickers.mint.fill, okInk: Stickers.mint.ink, accentText: TripColors.accent)
 	static let plain = AlbumPalette(bg: AppColors.bg, surface: Color(hex: 0x1C1C22), text: AppColors.text, muted: AppColors.muted, dashed: Color(hex: 0x3A3A44),
 		accent: AppColors.pill, accentInk: AppColors.pillInk, accentEdge: Color(hex: 0x9A9AA4), ticketEdge: Color(hex: 0x0E0E12),
 		glass: AppColors.glass, soft: Color(hex: 0xD1D1D6), tile: Color(hex: 0x16161C), line: Color(hex: 0x2A2A32),
-		pick: AppColors.pill, pickEdge: Color(hex: 0x9A9AA4), pickInk: AppColors.pillInk, link: AppColors.text, ok: AppColors.pill, okInk: AppColors.pillInk)
+		pick: AppColors.pill, pickEdge: Color(hex: 0x9A9AA4), pickInk: AppColors.pillInk, link: AppColors.text, ok: AppColors.pill, okInk: AppColors.pillInk, accentText: AppColors.pill)
 
-	static func of(_ kind: AlbumKind) -> AlbumPalette { kind == .trip ? .trip : .plain }
+	/// A winter night: pine green, Christmas red for the main button, gold for what's chosen, cream text.
+	/// The full app's colors, without its snow (Lite draws no decorations).
+	static let christmas = AlbumPalette(bg: Color(hex: 0x0B1A12), surface: Color(hex: 0x1F2C24), text: Color(hex: 0xFFF8EC), muted: Color(hex: 0xB9C9B4),
+		dashed: Color(hex: 0x3F4A40), accent: Color(hex: 0xD7263D), accentInk: Color(hex: 0xFFF8EC), accentEdge: Color(hex: 0xA01B2D), ticketEdge: Color(hex: 0x111F17),
+		glass: Color(argb: 0x990B1A12), soft: Color(hex: 0xC8C6BB), tile: Color(hex: 0x17251C), line: Color(hex: 0x2C382F),
+		pick: Color(hex: 0xF2C14E), pickEdge: Color(hex: 0xB8891F), pickInk: Color(hex: 0x2A1C00), link: Color(hex: 0xF2C14E),
+		ok: Stickers.mint.fill, okInk: Stickers.mint.ink, accentText: Color(hex: 0xF2C14E))
+
+	static func of(_ kind: AlbumKind) -> AlbumPalette {
+		switch kind {
+		case .trip: .trip
+		case .christmas: .christmas
+		default: .plain
+		}
+	}
 }
 
 /// Stand-in covers until an album has photos: one mood per kind.
@@ -132,6 +149,11 @@ func kindGradient(_ kind: AlbumKind) -> LinearGradient {
 	case .birthday: colors = [0x6A2F57, 0xB23A7A, 0x2B1630]
 	case .dayOut: colors = [0x8FD3F4, 0xC9ECFA, 0x7CC26B, 0x2F6B33]
 	case .nightOut: return LinearGradient(colors: [Color(hex: 0xFF2E93), Color(hex: 0x7A5CFF), Color(hex: 0x0E0A1A)], startPoint: .topLeading, endPoint: .bottomTrailing)
+	case .christmas:
+		// Pine, a short turn into Christmas red (a long one goes brown), a thin gold ribbon across the red,
+		// then the night: the same as the full app.
+		let stops: [(UInt32, Double)] = [(0x1F5A3A, 0), (0x14402A, 0.36), (0x8E1B2B, 0.54), (0xC8963A, 0.6), (0x8E1B2B, 0.66), (0x07140D, 1)]
+		return LinearGradient(stops: stops.map { .init(color: Color(hex: $0.0), location: $0.1) }, startPoint: .top, endPoint: .bottom)
 	case .other: colors = [0x3A3A46, 0x16161C]
 	}
 	return LinearGradient(colors: colors.map { Color(hex: $0) }, startPoint: .top, endPoint: .bottom)

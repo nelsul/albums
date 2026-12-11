@@ -36,6 +36,7 @@ func TestAlbumValidation(t *testing.T) {
 	}{
 		{"ok", albumFields{Kind: "trip", Title: "  Praia do Rosa  ", StartsOn: str("2027-01-12"), EndsOn: str("2027-01-18")}, ""},
 		{"one day", albumFields{Kind: "night_out", Title: "Sexta", StartsOn: str("2027-01-12"), EndsOn: str("2027-01-12")}, ""},
+		{"christmas", albumFields{Kind: "christmas", Title: "Amigo oculto", StartsOn: str("2026-12-24")}, ""},
 		{"no kind", albumFields{Kind: "party", Title: "x"}, "Escolha o tipo do álbum."},
 		{"no title", albumFields{Kind: "trip", Title: "   "}, "Dê um nome ao álbum."},
 		{"long title", albumFields{Kind: "trip", Title: strings.Repeat("á", 81)}, "O nome pode ter até 80 letras."},
@@ -46,6 +47,69 @@ func TestAlbumValidation(t *testing.T) {
 		if got := c.f.validate(); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// Christmas albums are stored and read back, created as such or turned into one; the
+// database accepts the kind too.
+func TestChristmasAlbum(t *testing.T) {
+	ta := newTestApp(t, "ana")
+	ana := ta.as("ana")
+
+	var al Album
+	if code := ana.do("POST", "/api/albums", map[string]any{"kind": "christmas", "title": "Amigo oculto", "starts_on": "2026-12-24"}, &al); code != 201 || al.Kind != "christmas" {
+		t.Fatalf("create: %d %+v", code, al)
+	}
+	var got Album
+	if code := ana.do("GET", "/api/albums/"+al.ID, nil, &got); code != 200 || got.Kind != "christmas" {
+		t.Fatalf("get: %d %+v", code, got)
+	}
+
+	var other Album
+	if code := ana.do("POST", "/api/albums", map[string]any{"kind": "other", "title": "Ceia"}, &other); code != 201 {
+		t.Fatalf("create other: %d", code)
+	}
+	if code := ana.do("PATCH", "/api/albums/"+other.ID, map[string]any{"kind": "christmas"}, &got); code != 200 || got.Kind != "christmas" || got.Title != "Ceia" {
+		t.Fatalf("edit to christmas: %d %+v", code, got)
+	}
+	var e apiError
+	if code := ana.do("PATCH", "/api/albums/"+other.ID, map[string]any{"kind": "natal"}, &e); code != 400 || e.Error != "Escolha o tipo do álbum." {
+		t.Fatalf("unknown kind: %d %q", code, e.Error)
+	}
+
+	var list []Album
+	if code := ana.do("GET", "/api/albums", nil, &list); code != 200 || len(list) != 2 || list[0].Kind != "christmas" || list[1].Kind != "christmas" {
+		t.Fatalf("list: %d %+v", code, list)
+	}
+}
+
+// Albums Lite 0.1.1 on Android shows a Christmas album as Other and sends that kind with every
+// edit: the album stays Christmas. Apps that know the kind say so, and can make it other.
+func TestOldAppsKeepAKindTheyDontKnow(t *testing.T) {
+	ta := newTestApp(t, "ana")
+	ana := ta.as("ana")
+
+	var al, got Album
+	if code := ana.do("POST", "/api/albums", map[string]any{"kind": "christmas", "title": "Amigo oculto"}, &al); code != 201 {
+		t.Fatalf("create: %d", code)
+	}
+	if code := ana.do("PATCH", "/api/albums/"+al.ID, map[string]any{"kind": "other", "title": "Amigo oculto 2026"}, &got); code != 200 || got.Kind != "christmas" || got.Title != "Amigo oculto 2026" {
+		t.Fatalf("old app: %d %+v", code, got)
+	}
+	// An old app can still pick a kind it knows.
+	if code := ana.do("PATCH", "/api/albums/"+al.ID, map[string]any{"kind": "birthday"}, &got); code != 200 || got.Kind != "birthday" {
+		t.Fatalf("old app picks a kind: %d %+v", code, got)
+	}
+	if code := ana.do("PATCH", "/api/albums/"+al.ID, map[string]any{"kind": "other"}, &got); code != 200 || got.Kind != "other" {
+		t.Fatalf("old app, a kind it knows: %d %+v", code, got)
+	}
+
+	if code := ana.do("PATCH", "/api/albums/"+al.ID, map[string]any{"kind": "christmas"}, &got); code != 200 || got.Kind != "christmas" {
+		t.Fatalf("back to christmas: %d %+v", code, got)
+	}
+	ana.header = http.Header{"X-Albums-Kinds": {"trip,wedding,birthday,day_out,night_out,christmas,other"}}
+	if code := ana.do("PATCH", "/api/albums/"+al.ID, map[string]any{"kind": "other"}, &got); code != 200 || got.Kind != "other" {
+		t.Fatalf("new app: %d %+v", code, got)
 	}
 }
 

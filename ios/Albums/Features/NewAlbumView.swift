@@ -15,7 +15,7 @@ struct NewAlbumView: View {
 	@State private var busy = false
 	@State private var error: String?
 
-	private let kinds: [AlbumKind] = [.trip, .wedding, .birthday, .dayOut, .nightOut]
+	private let kinds: [AlbumKind] = [.trip, .wedding, .birthday, .dayOut, .nightOut, .christmas]
 
 	var body: some View {
 		NavigationStack {
@@ -60,10 +60,14 @@ struct NewAlbumView: View {
 	/// A kind in its own look: its colors, its name, picked or not.
 	private func kindCard(_ k: AlbumKind) -> some View {
 		let on = kind == k
+		let look = Palette.of(k)
 		return Button { withAnimation(.snappy) { kind = k } } label: {
 			VStack(alignment: .leading, spacing: 6) {
 				RoundedRectangle(cornerRadius: 14, style: .continuous).fill(kindGradient(k))
-					.overlay { if Palette.of(k).confetti { Confetti() } }
+					.overlay { if look.confetti { Confetti() } }
+					.overlay { if look.snow { Snow() } }
+					// The decorations stay inside the card, as on Android.
+					.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 					.frame(width: 96, height: 72)
 					.overlay(alignment: .topTrailing) {
 						if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(Ink.text, Ink.bg).padding(6) }

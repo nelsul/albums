@@ -182,6 +182,7 @@ struct AlbumView: View {
 		ParallaxCover(scroll: scroll, kind: kind, url: album.flatMap(repo.coverOf), still: reduceMotion)
 			.frame(height: scroll.cover)
 			.overlay { if p.confetti { Confetti() } }
+			.overlay { if p.snow { Snow() } }
 			.overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, p.bg], startPoint: .top, endPoint: .bottom))
 			.overlay(alignment: .bottomLeading) {
 				VStack(alignment: .leading, spacing: 10) {

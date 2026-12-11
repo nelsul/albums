@@ -72,7 +72,7 @@ import com.nelsul.albums.lite.ui.PillButton
 import com.nelsul.albums.lite.ui.Type
 import kotlinx.coroutines.launch
 
-private val filters = listOf(null to "Todos", AlbumKind.Trip to "Viagens", AlbumKind.Wedding to "Casamentos", AlbumKind.Birthday to "Aniversários", AlbumKind.DayOut to "Rolês de dia", AlbumKind.NightOut to "Rolês de noite")
+private val filters = listOf(null to "Todos", AlbumKind.Trip to "Viagens", AlbumKind.Wedding to "Casamentos", AlbumKind.Birthday to "Aniversários", AlbumKind.DayOut to "Rolês de dia", AlbumKind.NightOut to "Rolês de noite", AlbumKind.Christmas to "Natal")
 
 /** The albums I'm in, as in Apple Invites: the featured one big, the others in a grid. */
 @Composable

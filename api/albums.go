@@ -43,7 +43,24 @@ type Album struct {
 }
 
 // albumKinds are the kinds of event. Each has its own look and extras in the apps.
-var albumKinds = map[string]bool{"trip": true, "wedding": true, "birthday": true, "day_out": true, "night_out": true, "other": true}
+var albumKinds = map[string]bool{"trip": true, "wedding": true, "birthday": true, "day_out": true, "night_out": true, "christmas": true, "other": true}
+
+// firstKinds are the kinds every version of the apps knows. An app shows a kind it doesn't know
+// as other; apps that came with christmas or later list the kinds they know in the X-Albums-Kinds header.
+var firstKinds = map[string]bool{"trip": true, "wedding": true, "birthday": true, "day_out": true, "night_out": true, "other": true}
+
+// knowsKind says whether the app that sent r knows kind (rather than showing it as other).
+func knowsKind(r *http.Request, kind string) bool {
+	if firstKinds[kind] {
+		return true
+	}
+	for _, k := range strings.Split(r.Header.Get("X-Albums-Kinds"), ",") {
+		if strings.TrimSpace(k) == kind {
+			return true
+		}
+	}
+	return false
+}
 
 const (
 	maxTitle = 80
@@ -279,6 +296,11 @@ func (a *App) handleUpdateAlbum(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "Requisição inválida.")
 			return
 		}
+	}
+	// An app that doesn't know the album's kind shows it as other, and Albums Lite 0.1.1 on Android
+	// sends the kind it shows with every edit, so an other from such an app keeps the album's kind.
+	if f.Kind == "other" && !knowsKind(r, al.Kind) {
+		f.Kind = al.Kind
 	}
 	if msg := f.validate(); msg != "" {
 		writeError(w, 400, msg)

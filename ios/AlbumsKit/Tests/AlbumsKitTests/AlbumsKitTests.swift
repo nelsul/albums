@@ -86,6 +86,21 @@ import Testing
 		#expect(a.albumKind == .nightOut && a.isOwner && a.memberCount == 1)
 		#expect(AlbumKind.of("party") == .other)
 	}
+
+	@Test func christmas() throws {
+		// Games Night's Amigo oculto albums come as this kind.
+		let a = try JSONDecoder().decode(Album.self, from: Data(#"{"id":"a","kind":"christmas","title":"Amigo oculto","role":"member"}"#.utf8))
+		#expect(a.albumKind == .christmas && a.albumKind.label == "Natal" && !a.isOwner)
+		#expect(AlbumKind.of("christmas") == .christmas)
+		#expect(NewAlbum(kind: .christmas, title: "Natal da família").kind == "christmas")
+		// Before Other, the catch-all, which stays last in every list of kinds.
+		#expect(Array(AlbumKind.allCases.suffix(2)) == [.christmas, .other])
+	}
+
+	@Test func editsSayWhichKindsTheAppKnows() {
+		// The X-Albums-Kinds header: with it, the API lets an edit turn a Christmas album into Other.
+		#expect(AlbumKind.known == "trip,wedding,birthday,day_out,night_out,christmas,other")
+	}
 }
 
 @Suite struct FeedTests {

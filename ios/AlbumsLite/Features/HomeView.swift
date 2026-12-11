@@ -3,6 +3,7 @@ import SwiftUI
 
 private let filters: [(AlbumKind?, String)] = [
 	(nil, "Todos"), (.trip, "Viagens"), (.wedding, "Casamentos"), (.birthday, "Aniversários"), (.dayOut, "Rolês de dia"), (.nightOut, "Rolês de noite"),
+	(.christmas, "Natal"),
 ]
 
 /// The albums I'm in, as in Apple Invites: the featured one big, the others in a grid.
