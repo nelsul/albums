@@ -146,7 +146,10 @@ data class StayInput(
 private suspend inline fun <reified B, reified T> Api.send(method: String, path: String, body: B): T =
 	Http.json.decodeFromString(Http.execute(Http.request(base, method, path, body = Http.jsonBody(body))))
 
-/** Album edits (owner only): dates are always sent, null clears them; `kind` changes only when passed. */
+/**
+ * Album edits (owner only): dates are always sent, null clears them; `kind` changes only when passed. The kinds
+ * this app knows go along, so the API lets "other" replace one of them (api/API.md).
+ */
 suspend fun Api.updateAlbum(id: String, title: String, place: String, startsOn: String?, endsOn: String?, kind: String? = null): Album {
 	val body = buildJsonObject {
 		kind?.let { put("kind", it) }
@@ -154,8 +157,9 @@ suspend fun Api.updateAlbum(id: String, title: String, place: String, startsOn: 
 		put("starts_on", startsOn?.let { JsonPrimitive(it) } ?: JsonNull)
 		put("ends_on", endsOn?.let { JsonPrimitive(it) } ?: JsonNull)
 	}
-	return Http.json.decodeFromString(Http.execute(Http.request(base, "PATCH", "/api/albums/$id",
-		body = body.toString().toRequestBody("application/json".toMediaType()))))
+	val req = Http.request(base, "PATCH", "/api/albums/$id", body = body.toString().toRequestBody("application/json".toMediaType()))
+		.newBuilder().header("X-Albums-Kinds", AlbumKind.known).build()
+	return Http.json.decodeFromString(Http.execute(req))
 }
 
 /** A new invite code: links shared before stop working. */

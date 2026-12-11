@@ -75,7 +75,7 @@ import com.nelsul.albums.full.ui.Type
 import com.nelsul.albums.full.ui.sharedCover
 import kotlinx.coroutines.launch
 
-private val filters = listOf(null to "Tudo", AlbumKind.Trip to "Viagens", AlbumKind.Wedding to "Casamentos", AlbumKind.Birthday to "Aniversários", AlbumKind.DayOut to "Rolês de dia", AlbumKind.NightOut to "Rolês de noite")
+private val filters = listOf(null to "Tudo", AlbumKind.Trip to "Viagens", AlbumKind.Wedding to "Casamentos", AlbumKind.Birthday to "Aniversários", AlbumKind.DayOut to "Rolês de dia", AlbumKind.NightOut to "Rolês de noite", AlbumKind.Christmas to "Natal")
 
 /** The albums I'm in, as in Apple Invites: the featured one big, the others in a grid. */
 @Composable

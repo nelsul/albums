@@ -93,7 +93,8 @@ The same with `-scheme AlbumsLite` for Lite. `Config/ExportOptions.plist` upload
 1:1 with Android Lite:
 - login (email and code);
 - **new accounts:** the account service creates an account with just the email, so the app asks for a photo (with the crop), a name and an @ (suggested from the name, checked as you type) before anything else (`NewProfileView`);
-- albums (featured, grid, filters, joining with a code), a new album of any kind (trip, wedding, birthday, days and nights out, other), and the owner editing its kind, name, dates and place (`AlbumFormView`);
+- albums (featured, grid, filters, joining with a code), a new album of any kind (trip, wedding, birthday, days and nights out, Christmas, other), and the owner editing its kind, name, dates and place (`AlbumFormView`);
+- **Christmas** ("Natal", `AlbumKind.christmas`; Games Night's Amigo oculto albums are this kind): its own palette inside the album in both apps (pine green, red main button, gold picks, cream text: `AlbumPalette.christmas` in Lite, `Palette.of(.christmas)` in the full app, the same colors as Android) and a stand-in cover from pine to red with a thin gold ribbon; the full app adds `Snow` over the cover, like a birthday's `Confetti`. An app older than this shows these albums as Other; edits send the kinds the app knows (`X-Albums-Kinds`), so the API keeps a Christmas album's kind when an older app sends Other back (api/API.md);
 - the album (hero, day tickets, the whole album loaded, local tiles while sending);
 - sending photos and videos in the background, and cancelling one (the × on its row, or holding it);
 - photos and videos full screen, with captions, likes, comments and who liked;

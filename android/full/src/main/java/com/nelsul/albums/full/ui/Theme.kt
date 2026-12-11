@@ -85,14 +85,24 @@ object Type {
 }
 
 /** Stand-in covers until an album has photos: one mood per kind (the same as the iOS app). */
-fun kindBrush(kind: AlbumKind): Brush = Brush.verticalGradient(when (kind) {
-	AlbumKind.Trip -> listOf(Color(0xFF8EC5E8), Color(0xFF3C7A8A), Color(0xFF183C47))
-	AlbumKind.Wedding -> listOf(Color(0xFFF2E6D8), Color(0xFFE4CFA8), Color(0xFFB79560))
-	AlbumKind.Birthday -> listOf(Color(0xFF3A1C5C), Color(0xFFB8337A), Color(0xFFFF8A5B))
-	AlbumKind.DayOut -> listOf(Color(0xFFB7D3E9), Color(0xFF7FA36B), Color(0xFF2F5D3A))
-	AlbumKind.NightOut -> listOf(Color(0xFF1B2A4A), Color(0xFF3B4F7A), Color(0xFF7A3E8A))
-	AlbumKind.Other -> listOf(Color(0xFF2B3B5C), Color(0xFF5B4A55), Color(0xFF1B1B22))
-})
+fun kindBrush(kind: AlbumKind): Brush = when (kind) {
+	AlbumKind.Trip -> Brush.verticalGradient(listOf(Color(0xFF8EC5E8), Color(0xFF3C7A8A), Color(0xFF183C47)))
+	AlbumKind.Wedding -> Brush.verticalGradient(listOf(Color(0xFFF2E6D8), Color(0xFFE4CFA8), Color(0xFFB79560)))
+	AlbumKind.Birthday -> Brush.verticalGradient(listOf(Color(0xFF3A1C5C), Color(0xFFB8337A), Color(0xFFFF8A5B)))
+	AlbumKind.DayOut -> Brush.verticalGradient(listOf(Color(0xFFB7D3E9), Color(0xFF7FA36B), Color(0xFF2F5D3A)))
+	AlbumKind.NightOut -> Brush.verticalGradient(listOf(Color(0xFF1B2A4A), Color(0xFF3B4F7A), Color(0xFF7A3E8A)))
+	AlbumKind.Christmas -> ChristmasBrush
+	AlbumKind.Other -> Brush.verticalGradient(listOf(Color(0xFF2B3B5C), Color(0xFF5B4A55), Color(0xFF1B1B22)))
+}
+
+/**
+ * Pine, a short turn into Christmas red (a long one goes brown), a thin gold ribbon across the red, then the
+ * night. The same in all four apps.
+ */
+private val ChristmasBrush = Brush.verticalGradient(
+	0f to Color(0xFF1F5A3A), 0.36f to Color(0xFF14402A), 0.54f to Color(0xFF8E1B2B),
+	0.6f to Color(0xFFC8963A), 0.66f to Color(0xFF8E1B2B), 1f to Color(0xFF07140D),
+)
 
 /** The colors of an album's screens: each kind has its own look inside the album (iOS: Palette in Theme.swift). */
 data class AlbumPalette(
@@ -117,6 +127,10 @@ data class AlbumPalette(
 	val glow: Color? = null,
 	/** Confetti over the cover (birthdays). */
 	val confetti: Boolean = false,
+	/** Snow falling over the cover (Christmas). */
+	val snow: Boolean = false,
+	/** The accent as small text on the album's surfaces (the date dialog): the accent, unless it's too dark to read there (Christmas red). */
+	val accentText: Color = accent,
 ) {
 	/** The album's title type: the brand's grotesque, or a serif for weddings. */
 	fun display(size: Int): TextStyle = if (serif) TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = size.sp, lineHeight = (size * 1.08).sp)
@@ -125,7 +139,7 @@ data class AlbumPalette(
 
 private fun palette(
 	bg: Long, accent: Long, accentEdge: Long, accentInk: Long, text: Long = 0xFFF5F5F7, muted: Long = 0xFFA9B4C6,
-	pick: StickerColor = Stickers.butter, serif: Boolean = false, glow: Color? = null, confetti: Boolean = false,
+	pick: StickerColor = Stickers.butter, serif: Boolean = false, glow: Color? = null, confetti: Boolean = false, snow: Boolean = false,
 ): AlbumPalette {
 	val b = Color(bg)
 	val t = Color(text)
@@ -136,7 +150,7 @@ private fun palette(
 		accent = Color(accent), accentInk = Color(accentInk), accentEdge = Color(accentEdge), ticketEdge = lift(0.03f),
 		glass = b.copy(alpha = 0.6f), soft = lift(0.8f), tile = lift(0.06f), line = lift(0.16f),
 		pick = pick.fill, pickEdge = pick.edge, pickInk = pick.ink, link = Color(accent),
-		ok = Stickers.mint.fill, okInk = Stickers.mint.ink, serif = serif, glow = glow, confetti = confetti,
+		ok = Stickers.mint.fill, okInk = Stickers.mint.ink, serif = serif, glow = glow, confetti = confetti, snow = snow,
 	)
 }
 
@@ -156,6 +170,9 @@ fun paletteOf(kind: AlbumKind): AlbumPalette = when (kind) {
 	// Neon: near black, pink and cyan, a glowing title.
 	AlbumKind.NightOut -> palette(0xFF07050E, 0xFFFF2E93, 0xFFB0105F, 0xFF2B0016, text = 0xFFFFF2FA, muted = 0xFFB9A7C9,
 		pick = StickerColor(Color(0xFF3BF0FF), Color(0xFF0FA8B8), Color(0xFF00262B)), glow = Color(0xFFFF2E93))
+	// Christmas: a pine-green night, Christmas red, gold picks and words (red is too dark to read as small text), snow on the cover.
+	AlbumKind.Christmas -> palette(0xFF0B1A12, 0xFFD7263D, 0xFFA01B2D, 0xFFFFF8EC, text = 0xFFFFF8EC, muted = 0xFFB9C9B4,
+		pick = StickerColor(Color(0xFFF2C14E), Color(0xFFB8891F), Color(0xFF2A1C00)), snow = true).copy(link = Color(0xFFF2C14E), accentText = Color(0xFFF2C14E))
 	AlbumKind.Other -> palette(0xFF0B0B10, 0xFFF5F5F7, 0xFF9A9AA2, 0xFF0B0B10)
 }
 

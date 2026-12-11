@@ -95,7 +95,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The colors of an album's screens. Trips have their own; the other kinds use the app's (iOS: AlbumPalette in Theme.swift). */
+/** The colors of an album's screens. Trips and Christmas have their own; the other kinds use the app's (iOS: AlbumPalette in Theme.swift). */
 data class AlbumPalette(
 	val bg: Color, val surface: Color, val text: Color, val muted: Color, val dashed: Color,
 	val accent: Color, val accentInk: Color, val accentEdge: Color, val ticketEdge: Color,
@@ -112,6 +112,8 @@ data class AlbumPalette(
 	val link: Color,
 	/** Saying yes to someone (Aprovar). */
 	val ok: Color, val okInk: Color,
+	/** Words in the accent's place ("Escolher" a date): the accent, unless it's too dark to read as text (Christmas red). */
+	val accentText: Color = accent,
 )
 
 val TripPalette = AlbumPalette(TripColors.bg, TripColors.surface2, TripColors.text, TripColors.muted, TripColors.dashed, TripColors.accent, TripColors.accentInk, TripColors.accentShadow, TripColors.pressedShadow,
@@ -121,7 +123,20 @@ val PlainPalette = AlbumPalette(AppColors.bg, Color(0xFF1C1C22), AppColors.text,
 	AppColors.glass, Color(0xFFD1D1D6), Color(0xFF16161C), Color(0xFF2A2A32),
 	AppColors.pill, Color(0xFF9A9AA4), AppColors.pillInk, AppColors.text, AppColors.pill, AppColors.pillInk)
 
-fun paletteOf(kind: AlbumKind) = if (kind == AlbumKind.Trip) TripPalette else PlainPalette
+/** Christmas: a pine-green night, Christmas red for the main button, gold for what's picked and for words to tap. */
+val ChristmasPalette = AlbumPalette(
+	bg = Color(0xFF0B1A12), surface = Color(0xFF1F2C24), text = Color(0xFFFFF8EC), muted = Color(0xFFB9C9B4), dashed = Color(0xFF3F4A40),
+	accent = Color(0xFFD7263D), accentInk = Color(0xFFFFF8EC), accentEdge = Color(0xFFA01B2D), ticketEdge = Color(0xFF111F17),
+	glass = Color(0x990B1A12), soft = Color(0xFFC8C6BB), tile = Color(0xFF17251C), line = Color(0xFF2C382F),
+	pick = Color(0xFFF2C14E), pickEdge = Color(0xFFB8891F), pickInk = Color(0xFF2A1C00),
+	link = Color(0xFFF2C14E), ok = Stickers.mint.fill, okInk = Stickers.mint.ink, accentText = Color(0xFFF2C14E),
+)
+
+fun paletteOf(kind: AlbumKind) = when (kind) {
+	AlbumKind.Trip -> TripPalette
+	AlbumKind.Christmas -> ChristmasPalette
+	AlbumKind.Wedding, AlbumKind.Birthday, AlbumKind.DayOut, AlbumKind.NightOut, AlbumKind.Other -> PlainPalette
+}
 
 @Composable
 fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, onUploads: () -> Unit, onPeople: () -> Unit, onEdit: () -> Unit, onExpired: () -> Unit) {

@@ -148,7 +148,7 @@ struct HomeView: View {
 			GlassEffectContainer(spacing: 8) {
 				HStack(spacing: 8) {
 					chip("Tudo", nil)
-					ForEach([AlbumKind.trip, .wedding, .birthday, .dayOut, .nightOut], id: \.self) { chip(plural($0), $0) }
+					ForEach([AlbumKind.trip, .wedding, .birthday, .dayOut, .nightOut, .christmas], id: \.self) { chip(plural($0), $0) }
 				}
 			}
 			.padding(.horizontal, 20)
@@ -178,6 +178,7 @@ struct HomeView: View {
 		case .birthday: "Aniversários"
 		case .dayOut: "Rolês de dia"
 		case .nightOut: "Rolês de noite"
+		case .christmas: "Natal"
 		default: k.label
 		}
 	}

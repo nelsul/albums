@@ -78,6 +78,12 @@ fun kindBrush(kind: AlbumKind): Brush = when (kind) {
 	AlbumKind.Birthday -> Brush.verticalGradient(listOf(Color(0xFF6A2F57), Color(0xFFB23A7A), Color(0xFF2B1630)))
 	AlbumKind.DayOut -> Brush.verticalGradient(listOf(Color(0xFF8FD3F4), Color(0xFFC9ECFA), Color(0xFF7CC26B), Color(0xFF2F6B33)))
 	AlbumKind.NightOut -> Brush.linearGradient(listOf(Color(0xFFFF2E93), Color(0xFF7A5CFF), Color(0xFF0E0A1A)))
+	// Pine, a short turn into Christmas red (a long one goes brown), a thin gold ribbon across the red, then
+	// the night: the same as the full app.
+	AlbumKind.Christmas -> Brush.verticalGradient(
+		0f to Color(0xFF1F5A3A), 0.36f to Color(0xFF14402A), 0.54f to Color(0xFF8E1B2B),
+		0.6f to Color(0xFFC8963A), 0.66f to Color(0xFF8E1B2B), 1f to Color(0xFF07140D),
+	)
 	AlbumKind.Other -> Brush.verticalGradient(listOf(Color(0xFF3A3A46), Color(0xFF16161C)))
 }
 

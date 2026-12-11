@@ -25,7 +25,9 @@ Without a valid session the API answers 401 `Entre para continuar.`. If the acco
 
 ## Albums
 
-An album is one event. `kind` is one of `trip`, `wedding`, `birthday`, `day_out`, `night_out`, `other`.
+An album is one event. `kind` is one of `trip`, `wedding`, `birthday`, `day_out`, `night_out`, `christmas`, `other`.
+
+`christmas` ("Natal": a family dinner, an office party, a Secret Santa exchange) came later. Apps older than it show those albums as `other`, since both apps map a kind they don't know to Other, and they can't pick it. Albums Lite 0.1.1 on Android also sends the kind it shows with every edit, so an owner editing a Christmas album there would turn it into `other`. To keep it, a `PATCH` with `kind: "other"` on an album of a kind the app doesn't know leaves the kind as it is. Apps from this version on list the kinds they know in the `X-Albums-Kinds` header of the `PATCH` (`trip,wedding,birthday,day_out,night_out,christmas,other`); without it, the API takes the first six (all but `christmas`).
 
 ```json
 {
@@ -53,7 +55,7 @@ An album is one event. `kind` is one of `trip`, `wedding`, `birthday`, `day_out`
 | `GET /api/albums` | the albums I'm in, newest event first |
 | `POST /api/albums` `{kind, title, place?, starts_on?, ends_on?}` | 201 with the album; I'm its owner |
 | `GET /api/albums/{id}` | one album. 404 if it doesn't exist or I'm not in it |
-| `PATCH /api/albums/{id}` `{kind?, title?, place?, starts_on?, ends_on?}` | owner only. Only the fields sent change; `null` clears a date |
+| `PATCH /api/albums/{id}` `{kind?, title?, place?, starts_on?, ends_on?}` | owner only. Only the fields sent change; `null` clears a date. `kind: "other"` keeps a kind the app doesn't know (header `X-Albums-Kinds`, above) |
 | `DELETE /api/albums/{id}` | owner only, 204. Gone for everyone |
 
 Rules: `title` 1–80 letters, `place` up to 120, `ends_on` not before `starts_on`.

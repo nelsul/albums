@@ -25,11 +25,15 @@ public struct Person: Codable, Hashable, Sendable, Identifiable {
 	}
 }
 
-/// The kinds of album. Each one has its own look inside the album.
+/// The kinds of album. Each one has its own look inside the album. `other` is the catch-all and stays
+/// last; an id this version doesn't know (a kind added on the server later) shows as `other`.
 public enum AlbumKind: String, CaseIterable, Sendable {
-	case trip, wedding, birthday, dayOut = "day_out", nightOut = "night_out", other
+	case trip, wedding, birthday, dayOut = "day_out", nightOut = "night_out", christmas, other
 
 	public static func of(_ id: String) -> AlbumKind { AlbumKind(rawValue: id) ?? .other }
+
+	/// The kinds this app knows, as edits send them in `X-Albums-Kinds` (api/API.md).
+	public static var known: String { allCases.map(\.rawValue).joined(separator: ",") }
 
 	public var label: String {
 		switch self {
@@ -38,6 +42,7 @@ public enum AlbumKind: String, CaseIterable, Sendable {
 		case .birthday: "Aniversário"
 		case .dayOut: "Rolê de dia"
 		case .nightOut: "Rolê de noite"
+		case .christmas: "Natal"
 		case .other: "Outro"
 		}
 	}

@@ -2,8 +2,8 @@ import AlbumsKit
 import SwiftUI
 
 /// A new album of any kind, or the owner editing one (`albumID`): the kind, name, dates and where, in the look
-/// the album will have inside (trips in blue, the other kinds in the app's colors). Dates are optional. The same
-/// as Android's AlbumFormScreen.
+/// the album will have inside (trips in blue, Christmas in pine green and red, the other kinds in the app's
+/// colors). Dates are optional. The same as Android's AlbumFormScreen.
 struct AlbumFormView: View {
 	var albumID: String?
 	@EnvironmentObject private var repo: Repo
@@ -41,7 +41,8 @@ struct AlbumFormView: View {
 					}
 					.padding(.top, 6)
 
-					// The kind sets the album's look, so it comes first: all six in sight, two rows of three.
+					// The kind sets the album's look, so it comes first: all of them in sight, in rows of three (a
+					// short last row keeps the cards' width).
 					Text("Tipo").font(Type.small).foregroundStyle(p.muted).padding(.top, 18).padding(.bottom, 8).padding(.leading, 4)
 					LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
 						ForEach(AlbumKind.allCases, id: \.self) { k in
@@ -127,7 +128,7 @@ struct AlbumFormView: View {
 			VStack(alignment: .leading, spacing: 4) {
 				Text(label).font(Type.small).foregroundStyle(p.muted)
 				Text(date.map(Self.label) ?? "Escolher").font(.app(size: 15, weight: .semibold))
-					.foregroundStyle(date == nil ? p.accent : p.text)
+					.foregroundStyle(date == nil ? p.accentText : p.text)
 			}
 			.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).padding(.horizontal, 16)
 			.contentShape(Rectangle())
@@ -154,6 +155,7 @@ struct AlbumFormView: View {
 		case .birthday: "Ex.: 30 da Carla"
 		case .dayOut: "Ex.: Piquenique no parque"
 		case .nightOut: "Ex.: Show de sexta"
+		case .christmas: "Ex.: Amigo oculto da família"
 		case .other: "Ex.: Formatura"
 		}
 	}
@@ -165,6 +167,7 @@ struct AlbumFormView: View {
 		case .birthday: "Ex.: Casa da Carla"
 		case .dayOut: "Ex.: Parque Barigui"
 		case .nightOut: "Ex.: Ópera de Arame"
+		case .christmas: "Ex.: Casa da vó"
 		case .other: "Ex.: Teatro Guaíra"
 		}
 	}
@@ -250,11 +253,13 @@ private struct DaySheet: View {
 			HStack {
 				Text(title).font(.app(size: 20, weight: .heavy)).foregroundStyle(palette.text)
 				Spacer()
-				Button("Pronto") { done(date) }.font(.app(size: 16, weight: .bold)).foregroundStyle(palette.accent).touchTarget()
+				Button("Pronto") { done(date) }.font(.app(size: 16, weight: .bold)).foregroundStyle(palette.accentText).touchTarget()
 			}
+			// accentText, not the accent: the calendar draws today, the picked day and its arrows in the tint, as
+			// text on the surface, and Christmas red is too dark there. Android Lite's dialog uses it the same way.
 			DatePicker("", selection: $date, in: (from ?? .distantPast)..., displayedComponents: .date)
 				.datePickerStyle(.graphical)
-				.tint(palette.accent)
+				.tint(palette.accentText)
 				.environment(\.locale, Locale(identifier: "pt_BR"))
 		}
 		.padding(16)

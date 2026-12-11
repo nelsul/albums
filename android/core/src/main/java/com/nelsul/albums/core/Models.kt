@@ -21,10 +21,15 @@ enum class AlbumKind(val id: String, val label: String) {
 	Birthday("birthday", "Aniversário"),
 	DayOut("day_out", "Rolê de dia"),
 	NightOut("night_out", "Rolê de noite"),
+	Christmas("christmas", "Natal"),
 	Other("other", "Outro");
 
 	companion object {
+		/** Kinds this app doesn't know yet (added on the server later) show as Other. */
 		fun of(id: String) = entries.firstOrNull { it.id == id } ?: Other
+
+		/** The kinds this app knows, as edits send them in `X-Albums-Kinds` (api/API.md). */
+		val known get() = entries.joinToString(",") { it.id }
 	}
 }
 
@@ -48,6 +53,12 @@ data class Album(
 ) {
 	val albumKind get() = AlbumKind.of(kind)
 	val isOwner get() = role == "owner"
+
+	/**
+	 * The `kind` an edit sends: null unless the owner picked another kind. A kind this app doesn't know shows
+	 * as Other, so leaving the picker there keeps it.
+	 */
+	fun kindChange(picked: AlbumKind): String? = picked.takeIf { it != albumKind }?.id
 }
 
 @Serializable

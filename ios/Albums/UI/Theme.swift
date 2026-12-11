@@ -36,6 +36,8 @@ struct Palette {
 	var glow: Color?
 	/// Confetti over the cover (birthday).
 	var confetti = false
+	/// Snow over the cover (Christmas).
+	var snow = false
 
 	func display(_ size: CGFloat) -> Font {
 		serif ? .system(size: size, weight: .semibold, design: .serif) : Type.display(size)
@@ -66,6 +68,12 @@ struct Palette {
 			Palette(bg: Color(hex: 0x07050E), text: Color(hex: 0xFFF2FA), muted: Color(hex: 0xB9A7C9),
 				accent: Color(hex: 0xFF2E93), accentEdge: Color(hex: 0xB0105F), accentInk: Color(hex: 0x2B0016),
 				pick: Color(hex: 0x3BF0FF), pickEdge: Color(hex: 0x0FA8B8), pickInk: Color(hex: 0x00262B), glow: Color(hex: 0xFF2E93))
+		case .christmas:
+			// A winter night: pine green, Christmas red, gold picks, cream text, snow on the cover. The
+			// same colors as Android (AlbumKind.Christmas).
+			Palette(bg: Color(hex: 0x0B1A12), text: Color(hex: 0xFFF8EC), muted: Color(hex: 0xB9C9B4),
+				accent: Color(hex: 0xD7263D), accentEdge: Color(hex: 0xA01B2D), accentInk: Color(hex: 0xFFF8EC),
+				pick: Color(hex: 0xF2C14E), pickEdge: Color(hex: 0xB8891F), pickInk: Color(hex: 0x2A1C00), snow: true)
 		default:
 			Palette(bg: Ink.bg, accent: Ink.text, accentEdge: Color(hex: 0x9A9AA2), accentInk: Ink.bg)
 		}
@@ -127,6 +135,12 @@ extension Color {
 
 /// The gradient an album shows before (or without) a cover photo.
 func kindGradient(_ kind: AlbumKind) -> LinearGradient {
+	// Pine, a short turn into Christmas red (a long one goes brown), a thin gold ribbon across the red, then
+	// the night. The same in all four apps.
+	if kind == .christmas {
+		let stops: [(UInt32, Double)] = [(0x1F5A3A, 0), (0x14402A, 0.36), (0x8E1B2B, 0.54), (0xC8963A, 0.6), (0x8E1B2B, 0.66), (0x07140D, 1)]
+		return LinearGradient(stops: stops.map { .init(color: Color(hex: $0.0), location: $0.1) }, startPoint: .top, endPoint: .bottom)
+	}
 	let c: [UInt32] = switch kind {
 	case .trip: [0x8EC5E8, 0x3C7A8A, 0x183C47]
 	case .wedding: [0xF2E6D8, 0xE4CFA8, 0xB79560]
@@ -181,5 +195,70 @@ struct Confetti: View {
 		}
 		.allowsHitTesting(false)
 		.accessibilityHidden(true)
+	}
+}
+
+/// Snow over a Christmas cover: soft dots of a few sizes, some six-armed flakes and a few gold glints.
+/// A fixed pattern drawn once on a Canvas, not animated (cheap). How much snow follows the size, so the
+/// kind's small card in the new-album form reads as snow too.
+struct Snow: View {
+	var body: some View {
+		Canvas { ctx, size in
+			let snow = Color(hex: 0xFFF8EC), gold = Color(hex: 0xF2C14E)
+			let area = size.width * size.height
+			// Clear of the bottom, where the title sits.
+			let deep = size.height * 0.82
+			// Far away: dots, most small and soft, a few bigger and brighter.
+			for i in 0..<min(140, max(24, Int(area / 1500))) {
+				let x = Self.random(i, 0) * size.width, y = Self.random(i, 1) * deep
+				let r = 0.8 + 1.8 * pow(Self.random(i, 2), 2)
+				ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(snow.opacity(0.45 + 0.5 * Self.random(i, 3))))
+			}
+			// Close by: flakes, six arms with a little V on each, one per column so they never pile up.
+			let arm = min(7, max(3.5, size.width / 40))
+			let flakes = min(10, max(2, Int(area / 16000)))
+			for i in 0..<flakes {
+				let c = CGPoint(x: (Double(i) + 0.15 + 0.7 * Self.random(i, 4)) / Double(flakes) * size.width, y: (0.06 + 0.9 * Self.random(i, 5)) * deep)
+				let turn = Self.random(i, 6) * .pi / 3
+				var flake = Path()
+				for k in 0..<6 {
+					let a = turn + Double(k) * .pi / 3
+					flake.move(to: c)
+					flake.addLine(to: CGPoint(x: c.x + cos(a) * arm, y: c.y + sin(a) * arm))
+					let mid = CGPoint(x: c.x + cos(a) * arm * 0.55, y: c.y + sin(a) * arm * 0.55)
+					for side in [-1.0, 1.0] {
+						let b = a + side * .pi / 4
+						flake.move(to: mid)
+						flake.addLine(to: CGPoint(x: mid.x + cos(b) * arm * 0.35, y: mid.y + sin(b) * arm * 0.35))
+					}
+				}
+				ctx.stroke(flake, with: .color(snow.opacity(0.9)), style: StrokeStyle(lineWidth: max(1, arm / 6), lineCap: .round))
+			}
+			// A little gold: four-pointed glints, also one per column.
+			let glints = min(6, max(1, Int(area / 26000)))
+			for i in 0..<glints {
+				let c = CGPoint(x: (Double(i) + 0.2 + 0.6 * Self.random(i, 7)) / Double(glints) * size.width, y: (0.05 + 0.9 * Self.random(i, 8)) * deep)
+				let s = arm * 0.9
+				var glint = Path()
+				glint.move(to: CGPoint(x: c.x, y: c.y - s))
+				glint.addQuadCurve(to: CGPoint(x: c.x + s, y: c.y), control: c)
+				glint.addQuadCurve(to: CGPoint(x: c.x, y: c.y + s), control: c)
+				glint.addQuadCurve(to: CGPoint(x: c.x - s, y: c.y), control: c)
+				glint.addQuadCurve(to: CGPoint(x: c.x, y: c.y - s), control: c)
+				ctx.fill(glint, with: .color(gold.opacity(0.95)))
+			}
+		}
+		.allowsHitTesting(false)
+		.accessibilityHidden(true)
+	}
+
+	/// 0..<1, the same for the same index and channel every time (a SplitMix64 step): the pattern looks
+	/// random but never changes.
+	private nonisolated static func random(_ i: Int, _ channel: UInt64) -> Double {
+		var x = UInt64(truncatingIfNeeded: i) &* 0x9E37_79B9_7F4A_7C15 &+ channel &* 0xBF58_476D_1CE4_E5B9
+		x = (x ^ (x >> 30)) &* 0xBF58_476D_1CE4_E5B9
+		x = (x ^ (x >> 27)) &* 0x94D0_49BB_1331_11EB
+		x ^= x >> 31
+		return Double(x >> 11) / Double(UInt64(1) << 53)
 	}
 }

@@ -13,12 +13,12 @@ Behind them are a Go API with Postgres, live at https://albums.nelsul.com, and t
 
 ## What the apps do
 
-**Both apps:** login with an email code, albums of every kind (trip, wedding, birthday, day out, night out, other) that the owner can edit, photos and videos sent in full quality in the background, captions, likes and comments, friends, inviting friends or joining with a code, album covers, notifications, and saving the originals to the phone (as new, or with the original date).
+**Both apps:** login with an email code, albums of every kind (trip, wedding, birthday, day out, night out, Christmas, other) that the owner can edit, photos and videos sent in full quality in the background, captions, likes and comments, friends, inviting friends or joining with a code, album covers, notifications, and saving the originals to the phone (as new, or with the original date).
 
 **Albums adds:**
 
 - a gallery you pinch like Apple Photos (1 to 9 photos per row), and photos and videos full screen like Reels;
-- each album kind's own look inside the album (trips in blue, weddings in paper and gold, birthdays with confetti, days out in green, nights out in neon);
+- each album kind's own look inside the album (trips in blue, weddings in paper and gold, birthdays with confetti, days out in green, nights out in neon, Christmas in pine green, red and gold with falling snow);
 - for trips, the **Roteiro** (the itinerary: days, stops, places and stays) and maps of the album's photos;
 - the system around the app: the upload as a Live Activity (iOS) or Live Update (Android), a trip widget, sharing photos and Google Maps links into an album, Siri, Shortcuts and iPad (iOS), and shortcuts on the app icon (Android).
 
@@ -72,3 +72,11 @@ iOS, iPhone SE (4.7"):
 | Início | Viagem | Foto |
 |---|---|---|
 | ![Início](docs/screenshots/lite-ios-inicio.jpg) | ![Viagem](docs/screenshots/lite-ios-viagem.jpg) | ![Foto](docs/screenshots/lite-ios-foto.jpg) |
+
+### Christmas albums (Natal)
+
+Both apps, on a 4.7" iPhone SE (iOS 26.4) and a 720×1280 Android:
+
+| Albums iOS | Albums Android | Novo álbum (iOS) | Lite iOS | Lite Android |
+|---|---|---|---|---|
+| ![Natal no Albums iOS](docs/screenshots/albums-ios-natal.jpg) | ![Natal no Albums Android](docs/screenshots/albums-android-natal.jpg) | ![Novo álbum de Natal](docs/screenshots/albums-ios-novo-natal.jpg) | ![Natal no Lite iOS](docs/screenshots/lite-ios-natal.jpg) | ![Natal no Lite Android](docs/screenshots/lite-android-natal.jpg) |
