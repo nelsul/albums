@@ -171,7 +171,9 @@ struct AlbumView: View {
 				if !selecting && (copying > 0 || sending > 0 || failed > 0) {
 					Button { repo.path.append(.uploads(albumID)) } label: {
 						Text(copying > 0 ? "Preparando \(copying) \(copying == 1 ? "arquivo" : "arquivos")…"
-							: failed > 0 ? "\(failed) com erro · ver envios" : "Enviando \(sending) \(sending == 1 ? "arquivo" : "arquivos")…")
+							: failed > 0 ? "\(failed) com erro · ver envios"
+							: uploader.offline ? "Sem conexão · \(sending) \(sending == 1 ? "arquivo espera" : "arquivos esperam")"
+							: "Enviando \(sending) \(sending == 1 ? "arquivo" : "arquivos")…")
 							.font(Type.label).foregroundStyle(failed > 0 && copying == 0 ? Color(hex: 0xFFB38A) : p.text)
 							.padding(.horizontal, 14).frame(minHeight: 44)
 							.glass(Capsule(), tint: p.glass)

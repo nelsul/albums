@@ -30,6 +30,9 @@ struct NewAlbumView: View {
 				Section {
 					TextField(kind == .trip ? "Para onde? Ex.: Floripa" : "Nome do álbum", text: $title)
 					TextField("Lugar (opcional)", text: $place)
+				} footer: {
+					// Right under the name: below the dates it sat behind the keyboard, and "Criar" seemed to do nothing.
+					if let error { Text(error).font(Type.label).foregroundStyle(Ink.error) }
 				}
 				Section {
 					// A trip always has its days (they become the album's tickets).
@@ -41,7 +44,6 @@ struct NewAlbumView: View {
 				} footer: {
 					if kind == .trip { Text("Os dias da viagem viram os bilhetes do álbum: Dia 1, Dia 2…") }
 				}
-				if let error { Text(error).foregroundStyle(Ink.error) }
 			}
 			.environment(\.locale, Locale(identifier: "pt_BR"))
 			.scrollContentBackground(.hidden)

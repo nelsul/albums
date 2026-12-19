@@ -14,19 +14,26 @@ final class LiveUpload {
 	private var activity: Activity<UploadActivityAttributes>?
 	private var bag: Set<AnyCancellable> = []
 	private var lastUpdate = Date.distantPast
+	/// For the album's name (set once the person is in).
+	weak var repo: Repo?
 
-	func start(uploader: Uploader, repo: Repo) {
+	/// Called as the app starts, also when iOS starts it in the background for uploads that finished:
+	/// the activity follows them without the app on screen.
+	func start(uploader: Uploader) {
 		guard bag.isEmpty else { return }
+		// The activity of a launch that was closed mid-upload is taken over: it goes on, or ends, with the
+		// real numbers, instead of staying on the Lock Screen at its last ones.
+		activity = Activity<UploadActivityAttributes>.activities.first
 		uploader.$progressTick.combineLatest(uploader.$jobs)
 			.receive(on: RunLoop.main)
-			.sink { [weak self, weak uploader, weak repo] _, jobs in
-				guard let self, let uploader, let repo else { return }
-				self.refresh(jobs: jobs, uploader: uploader, repo: repo)
+			.sink { [weak self, weak uploader] _, jobs in
+				guard let self, let uploader else { return }
+				self.refresh(jobs: jobs, uploader: uploader)
 			}
 			.store(in: &bag)
 	}
 
-	private func refresh(jobs: [UploadJob], uploader: Uploader, repo: Repo) {
+	private func refresh(jobs: [UploadJob], uploader: Uploader) {
 		let active = jobs.filter(\.active)
 		guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 		if active.isEmpty {
@@ -49,7 +56,7 @@ final class LiveUpload {
 			let box = ActivityBox(activity!)
 			Task.detached { await box.activity.update(content) }
 		} else {
-			let title = albums.count == 1 ? (repo.album(albums.first!)?.title ?? "o álbum") : "\(albums.count) álbuns"
+			let title = albums.count == 1 ? (repo?.album(albums.first!)?.title ?? "o álbum") : "\(albums.count) álbuns"
 			activity = try? Activity.request(attributes: UploadActivityAttributes(albumTitle: title), content: ActivityContent(state: s, staleDate: nil))
 			lastUpdate = Date()
 		}

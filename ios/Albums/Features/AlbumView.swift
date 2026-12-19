@@ -622,8 +622,11 @@ private struct UploadPill: View {
 		if copying > 0 || active || failed > 0 {
 			Button(action: open) {
 				HStack(spacing: 8) {
-					if copying > 0 || active { ProgressView().tint(palette.text).scaleEffect(0.8) } else { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Ink.error) }
-					Text(copying > 0 ? "Preparando \(copying)…" : active ? "Enviando \(jobs.filter { $0.state == .done }.count) de \(jobs.count)" : (failed == 1 ? "1 envio com erro" : "\(failed) envios com erro"))
+					// Waiting for a connection isn't an error: it says so, and goes on by itself.
+					let waiting = copying == 0 && active && uploader.offline
+					if waiting { Image(systemName: "wifi.slash").foregroundStyle(palette.text) }
+					else if copying > 0 || active { ProgressView().tint(palette.text).scaleEffect(0.8) } else { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Ink.error) }
+					Text(copying > 0 ? "Preparando \(copying)…" : waiting ? "Sem conexão · \(jobs.filter { $0.state == .done }.count) de \(jobs.count)" : active ? "Enviando \(jobs.filter { $0.state == .done }.count) de \(jobs.count)" : (failed == 1 ? "1 envio com erro" : "\(failed) envios com erro"))
 						.font(Type.text(14, .semibold)).foregroundStyle(palette.text).monospacedDigit().lineLimit(1)
 					Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(palette.muted)
 				}

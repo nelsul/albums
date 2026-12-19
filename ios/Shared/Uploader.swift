@@ -3,6 +3,7 @@ import AlbumsKit
 import CoreTransferable
 import Foundation
 import ImageIO
+import Network
 import UIKit
 import UniformTypeIdentifiers
 import os
@@ -34,8 +35,14 @@ struct UploadJob: Codable, Identifiable, Sendable, Equatable {
 	var doneAt: Date?
 	/// When it was picked: the uploads pill counts the batch still going, not older finished ones.
 	var createdAt: Date?
+	/// It failed for the lack of a connection: tried again by itself when the app comes back.
+	var lostConnection: Bool?
 
 	var active: Bool { [.waiting, .preparing, .uploading, .finishing].contains(state) }
+	/// Failed, and worth trying again without being asked (older versions only left the message).
+	var triesAgain: Bool {
+		state == .failed && (lostConnection == true || error?.hasPrefix("Sem conexão") == true || error?.hasPrefix("Conexão instável") == true)
+	}
 }
 
 /// A file the picker handed over: copied into our folder, in its original encoding (HEIC, MOV…), so its
@@ -51,14 +58,29 @@ struct PickedFile: Transferable, Sendable {
 
 /// Sends originals to the bucket with the multipart flow of api/API.md, through a background
 /// `URLSession`: once a file's parts are queued, iOS keeps sending them with the app suspended or
-/// closed. Each 16 MiB part is a file on disk (background uploads need one), and "complete" goes through
-/// the same session. The same design as Viagem's iOS uploader, on the Albums API.
+/// closed. Each 16 MiB part is a file on disk (background uploads need one). The same design as
+/// Viagem's iOS uploader, on the Albums API.
+///
+/// What it does so a batch survives a bad connection and a closed app:
+/// - **Everything picked is handed to iOS at once** (not two files at a time). Only what's already
+///   queued in the session travels with the app closed: what the app queues when iOS wakes it in the
+///   background waits for the system's good moment, which can be the next time the app opens.
+/// - **No connection is not an error**: starting a file, asking for its links and "complete" wait and
+///   try again by themselves (in a moment, when the connection is back, when the app is). A file only
+///   fails when the server says no, or the phone has no room.
+/// - **"Complete" is asked directly while the app runs**, also in the seconds iOS gives it when a
+///   file's last part arrives with the app closed; without a connection it goes to the session.
 final class Uploader: ObservableObject {
 	static let shared = Uploader()
 	static let sessionID = "com.nelsul.albums.lite.uploads"
 	private static let maxAttempts = 8
-	/// How many files are prepared (split into parts) ahead of the ones being sent.
-	private static let maxActive = 2
+	/// How many files are prepared at a time (each is two small requests and a copy).
+	private static let preparingAtOnce = 3
+	/// One part's size (api/API.md): a file up to this is a single part, a free copy on disk.
+	private static let onePart: Int64 = 16 << 20
+	/// A bigger file is cut into part files, its size again on disk until they're sent: such files wait
+	/// while this much is already cut. Photos all go at once.
+	private static let cutAhead: Int64 = 1 << 30
 
 	@Published private(set) var jobs: [UploadJob] = []
 	/// Bytes in flight per job and part (not saved; from iOS's callbacks). Not published itself: iOS
@@ -84,8 +106,24 @@ final class Uploader: ObservableObject {
 		config.httpMaximumConnectionsPerHost = 3
 		return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
 	}()
-	private var pumping = false
 	private var started = false
+	/// The queue was read and matched with what iOS still has: nothing starts before that.
+	private var reconciled = false
+	/// Files being prepared right now, and files whose "complete" is being asked.
+	private var preparing: Set<UUID> = []
+	private var completing: Set<UUID> = []
+	/// Uploads whose part links couldn't be asked for: asked again when the connection is back.
+	private var needLinks: Set<UUID> = []
+	/// A request got no answer: nothing new starts before this moment, then it's tried again.
+	private var holdUntil = Date.distantPast
+	private var stumbles = 0
+	private var again: Task<Void, Never>?
+	/// The last request got no answer: the queue is waiting for a connection (shown, not an error).
+	@Published private(set) var offline = false
+	private let monitor = NWPathMonitor()
+	/// Preparing or finishing files: iOS's half minute after the person leaves the app is asked for.
+	private var working = 0
+	private var awake: UIBackgroundTaskIdentifier = .invalid
 
 	nonisolated static let dir: URL = {
 		let d = URL.applicationSupportDirectory.appending(path: "Uploads", directoryHint: .isDirectory)
@@ -124,12 +162,23 @@ final class Uploader: ObservableObject {
 	}
 
 	private init() {
-		if let data = try? Data(contentsOf: Self.stateFile), let saved = try? JSONDecoder().decode([UploadJob].self, from: data) {
+		let fm = FileManager.default
+		let data = try? Data(contentsOf: Self.stateFile)
+		let saved = data.flatMap { try? JSONDecoder().decode([UploadJob].self, from: $0) }
+		if let saved {
 			// Finished a day ago or more (or before `doneAt` existed): nothing left to show.
 			let old = Date().addingTimeInterval(-86_400)
 			let gone = saved.filter { $0.state == .done && ($0.doneAt ?? .distantPast) < old }
-			for job in gone { try? FileManager.default.removeItem(at: Self.dir.appending(path: job.id.uuidString, directoryHint: .isDirectory)) }
 			jobs = saved.filter { j in !gone.contains { $0.id == j.id } }
+		}
+		// Left by a launch that was cut short: files the picker handed over that never became an upload,
+		// and folders of uploads no longer in the list. (Not when there is a list and it can't be read.)
+		guard saved != nil || data == nil else { return }
+		let known = Set(jobs.map(\.id.uuidString))
+		for f in (try? fm.contentsOfDirectory(at: Self.pickedDir, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: f) }
+		for f in (try? fm.contentsOfDirectory(at: Self.dir, includingPropertiesForKeys: nil)) ?? []
+		where f.hasDirectoryPath && f.lastPathComponent != Self.pickedDir.lastPathComponent && !known.contains(f.lastPathComponent) {
+			try? fm.removeItem(at: f)
 		}
 	}
 
@@ -140,6 +189,15 @@ final class Uploader: ObservableObject {
 		guard !started else { return }
 		started = true
 		_ = session
+		// The connection came back, or the person did: what was waiting goes on at once.
+		monitor.pathUpdateHandler = { path in
+			guard path.status == .satisfied else { return }
+			Task { @MainActor in Uploader.shared.wake() }
+		}
+		monitor.start(queue: .global(qos: .utility))
+		NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+			Task { @MainActor in Uploader.shared.wake(failedToo: true) }
+		}
 		Task { await reconcile() }
 	}
 
@@ -175,12 +233,14 @@ final class Uploader: ObservableObject {
 	func retry(_ id: UUID) {
 		guard let job = jobs.first(where: { $0.id == id }) else { return }
 		let hasParts = (1...max(job.partCount, 1)).contains { FileManager.default.fileExists(atPath: partFile(job, $0).path) }
-		update(id) { $0.error = nil; $0.attempts = [:] }
+		update(id) { $0.error = nil; $0.attempts = [:]; $0.lostConnection = nil }
 		if job.mediaID != nil, job.partCount > 0, hasParts || job.etags.count == job.partCount {
 			update(id) { $0.state = .uploading }
 			Task { await resumeParts(id) }
 		} else if FileManager.default.fileExists(atPath: folder(job).appending(path: "original").path) {
-			update(id) { $0.state = .waiting; $0.mediaID = nil; $0.etags = [:]; $0.urls = [:]; $0.partCount = 0 }
+			// Prepared again from the original, for the same upload on the server when it has one (a
+			// new one each time would leave its preview in the album, never arriving).
+			update(id) { $0.state = .waiting; $0.etags = [:]; $0.urls = [:] }
 			pump()
 		} else {
 			fail(id, "O arquivo não está mais no iPhone. Escolha de novo.")
@@ -239,19 +299,89 @@ final class Uploader: ObservableObject {
 		return min(job.size, finished + (inflight[job.id]?.values.reduce(0, +) ?? 0))
 	}
 
+	/// Every failed upload of an album, tried again.
+	func retryFailed(_ albumID: String) {
+		for job in jobs where job.albumID == albumID && job.state == .failed { retry(job.id) }
+	}
+
 	// MARK: - Preparing
 
+	/// Prepares what's waiting, a few files at a time, until everything is in iOS's hands.
 	private func pump() {
-		guard !pumping else { return }
-		pumping = true
-		Task {
-			defer { pumping = false }
-			while true {
-				let active = jobs.filter { $0.state == .preparing || $0.state == .uploading }.count
-				guard active < Self.maxActive, let next = jobs.first(where: { $0.state == .waiting }) else { break }
-				await prepare(next.id)
+		guard reconciled, Date() >= holdUntil else { return }
+		while preparing.count < Self.preparingAtOnce, let next = nextToPrepare() {
+			let id = next.id
+			preparing.insert(id)
+			update(id) { $0.state = .preparing; $0.error = nil }
+			busy(1)
+			Task {
+				await prepare(id)
+				preparing.remove(id)
+				busy(-1)
+				pump()
 			}
 		}
+	}
+
+	/// The oldest waiting file there's room to prepare: any photo, and a big file while the ones
+	/// already cut into parts don't hold too much of the disk.
+	private func nextToPrepare() -> UploadJob? {
+		let cut = jobs.filter { ($0.state == .preparing || $0.state == .uploading) && $0.size > Self.onePart }
+			.reduce(Int64(0)) { sum, job in sum + job.size - job.etags.keys.reduce(Int64(0)) { sent, n in sent + partBytes(job, n) } }
+		return jobs.first { $0.state == .waiting && ($0.size <= Self.onePart || cut == 0 || cut + $0.size <= Self.cutAhead) }
+	}
+
+	/// While files are being prepared or finished, iOS's half minute after the person leaves the app is
+	/// asked for: a batch picked and left at once is still all handed to the system.
+	private func busy(_ change: Int) {
+		working += change
+		if working > 0, awake == .invalid {
+			awake = UIApplication.shared.beginBackgroundTask(withName: "uploads") { [weak self] in self?.rest() }
+		} else if working <= 0 {
+			rest()
+		}
+	}
+
+	private func rest() {
+		guard awake != .invalid else { return }
+		UIApplication.shared.endBackgroundTask(awake)
+		awake = .invalid
+	}
+
+	/// A request got no answer: the queue holds, and is tried again in a moment (2 s, 4 s… a minute at
+	/// most), or as soon as the connection or the app is back.
+	private func stall() {
+		offline = true
+		guard Date() >= holdUntil else { return }
+		stumbles += 1
+		let delay = min(60, pow(2, Double(stumbles)))
+		holdUntil = Date().addingTimeInterval(delay)
+		again?.cancel()
+		again = Task { [weak self] in
+			try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
+			guard !Task.isCancelled else { return }
+			self?.wake()
+		}
+	}
+
+	/// The server answered: the connection is there.
+	private func answered() {
+		if offline { offline = false }
+		stumbles = 0
+	}
+
+	/// Tries now what was waiting for a connection and, when the person comes back to the app, what had
+	/// failed for the lack of one.
+	private func wake(failedToo: Bool = false) {
+		guard reconciled else { return }
+		again?.cancel()
+		again = nil
+		holdUntil = .distantPast
+		if failedToo { for job in jobs where job.triesAgain { retry(job.id) } }
+		let links = needLinks
+		needLinks = []
+		for id in links { Task { await resumeParts(id) } }
+		pump()
 	}
 
 	private func update(_ id: UUID, _ change: (inout UploadJob) -> Void) {
@@ -260,44 +390,77 @@ final class Uploader: ObservableObject {
 		save()
 	}
 
-	private func fail(_ id: UUID, _ message: String) {
+	private func fail(_ id: UUID, _ message: String, lostConnection: Bool = false) {
+		// A file that reached the server stays reached, whatever a late callback says.
+		guard let job = jobs.first(where: { $0.id == id }), job.state != .done else { return }
 		log.error("upload \(id) failed: \(message, privacy: .public)")
-		update(id) { $0.state = .failed; $0.error = message }
+		update(id) { $0.state = .failed; $0.error = message; $0.lostConnection = lostConnection ? true : nil }
 		inflight[id] = nil
 		pump()
 	}
 
 	/// Starts the upload on the server, sends a preview, splits the original into parts and queues them.
+	/// Each step is done once: a file stopped midway (no connection, the app closed) goes on from there,
+	/// for the same upload on the server.
 	private func prepare(_ id: UUID) async {
-		update(id) { $0.state = .preparing; $0.error = nil }
-		guard let job = jobs.first(where: { $0.id == id }) else { return }
+		guard var job = jobs.first(where: { $0.id == id }) else { return }
+		let fm = FileManager.default
 		let original = folder(job).appending(path: "original")
-		guard FileManager.default.fileExists(atPath: original.path) else { return fail(id, "O arquivo não está mais no iPhone. Escolha de novo.") }
+		guard fm.fileExists(atPath: original.path) else { return fail(id, "O arquivo não está mais no iPhone. Escolha de novo.") }
 
 		// A small picture first: the tile here, and the preview everyone sees while the original travels.
-		let jpeg = await Self.previewJPEG(original, isVideo: job.isVideo)
-		if let jpeg { try? jpeg.write(to: previewFile(job)) }
-		let taken = await Self.takenAt(original, isVideo: job.isVideo)
-		update(id) { $0.takenAt = taken }
-
-		let started: API.Started
-		do {
-			started = try await API.startUpload(job.albumID, filename: job.name, contentType: job.mime, size: job.size, takenAt: taken)
-		} catch {
-			if (error as? APIError)?.isUnauthorized == true { return fail(id, "Sua sessão expirou. Entre de novo e toque em “Tentar de novo”.") }
-			return fail(id, (error as? APIError)?.message ?? "Conexão instável. Toque em “Tentar de novo”.")
+		var jpeg = try? Data(contentsOf: previewFile(job))
+		if jpeg == nil {
+			// AVFoundation tells a video by its extension, and "original" has none: a link with the file's own.
+			var readable = original
+			if job.isVideo {
+				let ext = (job.name as NSString).pathExtension
+				let link = folder(job).appending(path: "video.\(ext.isEmpty ? "mov" : ext)")
+				try? fm.removeItem(at: link)
+				if (try? fm.linkItem(at: original, to: link)) != nil { readable = link }
+			}
+			jpeg = await Self.previewJPEG(readable, isVideo: job.isVideo)
+			if let jpeg { try? jpeg.write(to: previewFile(job)) }
+			let taken = await Self.takenAt(readable, isVideo: job.isVideo)
+			if readable != original { try? fm.removeItem(at: readable) }
+			update(id) { $0.takenAt = taken }
 		}
-		update(id) { $0.mediaID = started.media.id; $0.partSize = started.partSize; $0.partCount = started.partCount }
-		if let jpeg, (try? await API.sendPreview(started.media.id, jpeg: jpeg)) != nil {
+
+		if job.mediaID == nil || job.partCount == 0 {
+			let started: API.Started
+			do {
+				started = try await API.startUpload(job.albumID, filename: job.name, contentType: job.mime, size: job.size, takenAt: jobs.first { $0.id == id }?.takenAt)
+			} catch {
+				let e = error as? APIError
+				if e?.isUnauthorized == true { return fail(id, "Sua sessão expirou. Entre de novo e toque em “Tentar de novo”.") }
+				// No connection (or the server stumbling): it waits its turn again, and the queue with it.
+				guard let e, !e.isTemporary else { update(id) { $0.state = .waiting }; return stall() }
+				return fail(id, e.message)
+			}
+			answered()
+			// Cancelled meanwhile: the server shouldn't keep waiting for it.
+			guard jobs.contains(where: { $0.id == id }) else {
+				let gone = started.media.id
+				Task { try? await API.deleteMedia(gone) }
+				return
+			}
+			update(id) { $0.mediaID = started.media.id; $0.partSize = started.partSize; $0.partCount = started.partCount; $0.previewSent = false }
+		}
+		guard let now = jobs.first(where: { $0.id == id }), let mediaID = now.mediaID else { return }
+		job = now
+		if !job.previewSent, let jpeg, (try? await API.sendPreview(mediaID, jpeg: jpeg)) != nil {
 			update(id) { $0.previewSent = true }
 			arrivals += 1
 		}
 		do {
-			try await Self.split(original, partSize: started.partSize, partCount: started.partCount, into: folder(job))
+			// Parts of an earlier try may be half written.
+			for f in (try? fm.contentsOfDirectory(at: folder(job), includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("part-") { try? fm.removeItem(at: f) }
+			try await Self.split(original, partSize: job.partSize, partCount: job.partCount, into: folder(job))
 		} catch {
 			return fail(id, "Sem espaço no iPhone para preparar o envio.")
 		}
-		update(id) { $0.state = .uploading }
+		guard jobs.contains(where: { $0.id == id }) else { return }
+		update(id) { $0.state = .uploading; $0.etags = [:] }
 		await resumeParts(id)
 	}
 
@@ -385,14 +548,27 @@ final class Uploader: ObservableObject {
 				update(id) { j in for (n, u) in urls { j.urls[n] = u } }
 			}
 		} catch {
-			if (error as? APIError)?.status == 409 { return finish(id) } // the server already has it
-			return fail(id, (error as? APIError)?.message ?? "Conexão instável. Toque em “Tentar de novo”.")
+			let e = error as? APIError
+			if e?.status == 409 { return finish(id) } // the server already has it
+			if e?.isUnauthorized == true { return fail(id, "Sua sessão expirou. Entre de novo e toque em “Tentar de novo”.") }
+			// No connection: asked again when it's back, the parts already in flight go on meanwhile.
+			guard let e, !e.isTemporary else { needLinks.insert(id); return stall() }
+			if e.status == 404 {
+				// The server no longer has this upload (left unfinished for 3 days, or removed from the
+				// album): trying again is a new one, from the original.
+				update(id) { $0.mediaID = nil; $0.partCount = 0; $0.etags = [:]; $0.urls = [:]; $0.previewSent = false }
+				return fail(id, "Este envio foi cancelado. Toque em “Tentar de novo” para enviar outra vez.")
+			}
+			return fail(id, e.message)
 		}
+		answered()
 		for n in missing { queuePart(id, n) }
 	}
 
 	private func queuePart(_ id: UUID, _ n: Int, delay: TimeInterval = 0) {
-		guard let job = jobs.first(where: { $0.id == id }), let raw = job.urls[n], let url = URL(string: raw) else { return }
+		guard let job = jobs.first(where: { $0.id == id }), job.state == .uploading, job.etags[n] == nil, let raw = job.urls[n], let url = URL(string: raw) else { return }
+		// A background upload of a file that isn't there is an exception, not an error: cut it again.
+		guard FileManager.default.fileExists(atPath: partFile(job, n).path) else { return recut(id) }
 		var req = URLRequest(url: url)
 		req.httpMethod = "PUT"
 		// "Só no Wi-Fi": iOS holds the part, even with the app closed, until the phone is on Wi-Fi.
@@ -405,20 +581,54 @@ final class Uploader: ObservableObject {
 		task.resume()
 	}
 
-	/// "Complete" also goes through the background session (a small JSON file), so a file can be finished
-	/// while the app sleeps.
+	/// A part's file is gone before it was sent: the parts are cut from the original again.
+	private func recut(_ id: UUID) {
+		guard let job = jobs.first(where: { $0.id == id }), job.state == .uploading else { return }
+		guard FileManager.default.fileExists(atPath: folder(job).appending(path: "original").path) else {
+			return fail(id, "O arquivo não está mais no iPhone. Escolha de novo.")
+		}
+		update(id) { $0.state = .waiting; $0.etags = [:]; $0.attempts = [:] }
+		Task {
+			for t in await session.allTasks where t.taskDescription?.hasPrefix(id.uuidString) == true { t.cancel() }
+			pump()
+		}
+	}
+
+	/// Every part is in: "complete", asked right away while the app runs (iOS wakes it for a file's last
+	/// part, and a request queued in the session from there would wait for the system's good moment).
+	/// Without a connection it goes to the session, which sends it when there is one, the app closed or not.
 	private func finish(_ id: UUID, delay: TimeInterval = 0) {
-		guard let job = jobs.first(where: { $0.id == id }), let mediaID = job.mediaID else { return }
+		guard !completing.contains(id), let job = jobs.first(where: { $0.id == id }), let mediaID = job.mediaID else { return }
 		update(id) { $0.state = .finishing }
+		let etags = job.etags.sorted { $0.key < $1.key }.map(\.value)
+		completing.insert(id)
+		busy(1)
+		Task {
+			defer { completing.remove(id); busy(-1) }
+			if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1e9)) }
+			do {
+				try await API.completeUpload(mediaID, etags: etags)
+				answered()
+				completedFinish(id, status: 200, failed: false)
+			} catch let e as APIError where !e.offline {
+				completedFinish(id, status: e.status, failed: false)
+			} catch {
+				if (error as? APIError)?.offline == true { offline = true }
+				finishInSession(id, mediaID: mediaID, etags: etags)
+			}
+		}
+	}
+
+	private func finishInSession(_ id: UUID, mediaID: String, etags: [String]) {
+		guard let job = jobs.first(where: { $0.id == id }), job.state == .finishing else { return }
 		let file = folder(job).appending(path: "complete.json")
 		do {
-			try API.completeBody(etags: job.etags.sorted { $0.key < $1.key }.map(\.value)).write(to: file)
+			try API.completeBody(etags: etags).write(to: file)
 		} catch {
 			return fail(id, "Sem espaço no iPhone.")
 		}
 		let task = session.uploadTask(with: API.completeRequest(mediaID), fromFile: file)
 		task.taskDescription = "\(id.uuidString)|complete"
-		if delay > 0 { task.earliestBeginDate = Date().addingTimeInterval(delay) }
 		task.resume()
 	}
 
@@ -438,16 +648,21 @@ final class Uploader: ObservableObject {
 
 	/// After a relaunch: anything that was midway gets picked up again.
 	private func reconcile() async {
+		// What finished while the app was away is reported as the session comes up: let it land first,
+		// so a part that's already in isn't queued again.
+		try? await Task.sleep(nanoseconds: 400_000_000)
 		let live = Set(await session.allTasks.compactMap(\.taskDescription))
 		for job in jobs {
 			switch job.state {
-			case .preparing: update(job.id) { $0.state = .waiting; $0.mediaID = nil; $0.urls = [:]; $0.etags = [:] }
+			// Stopped while being prepared: prepared again, for the same upload when the server knew of it.
+			case .preparing: update(job.id) { $0.state = .waiting; $0.urls = [:]; $0.etags = [:] }
 			case .uploading: await resumeParts(job.id)
 			case .finishing where !live.contains("\(job.id.uuidString)|complete"): finish(job.id)
 			default: break
 			}
 		}
-		pump()
+		reconciled = true
+		wake(failedToo: true)
 	}
 
 	// MARK: - Callbacks from the background session
@@ -460,12 +675,19 @@ final class Uploader: ObservableObject {
 			inflight[id, default: [:]][n] = bytes
 		}
 		progressTick += 1
+		// Bytes are leaving: the connection is back, and what waited for it can go on.
+		if offline, !sent.isEmpty { answered(); wake() }
+	}
+
+	/// iOS is holding a part until there's a connection.
+	fileprivate func partsWaiting() {
+		if jobs.contains(where: { $0.state == .uploading }) { offline = true }
 	}
 
 	fileprivate func completed(_ desc: String?, status: Int, etag: String?, failed: Bool) {
 		guard let (id, part) = parse(desc), let job = jobs.first(where: { $0.id == id }) else { return }
 		inflight[id]?[part ?? 0] = nil
-		guard let n = part else { return completedFinish(job, status: status, failed: failed) }
+		guard let n = part else { return completedFinish(id, status: status, failed: failed) }
 
 		if !failed, (200..<300).contains(status), let etag {
 			try? FileManager.default.removeItem(at: partFile(job, n))
@@ -473,9 +695,12 @@ final class Uploader: ObservableObject {
 			if let j = jobs.first(where: { $0.id == id }), j.etags.count == j.partCount, j.state == .uploading { finish(id) }
 			return
 		}
+		// A second copy of a part that's already in (queued twice around a relaunch), or a part of a file
+		// that isn't being sent anymore: nothing to try again.
+		guard job.etags[n] == nil, job.state == .uploading else { return }
 		// A failed part: try again with backoff. A 403 usually means the link expired.
 		let attempt = (job.attempts[n] ?? 0) + 1
-		if attempt >= Self.maxAttempts { return fail(id, "Conexão instável. Toque em “Tentar de novo”.") }
+		if attempt >= Self.maxAttempts { return fail(id, "Conexão instável. Toque em “Tentar de novo”.", lostConnection: true) }
 		update(id) { j in
 			j.attempts[n] = attempt
 			if status == 403 || status == 400 { j.urls[n] = nil }
@@ -491,7 +716,8 @@ final class Uploader: ObservableObject {
 		}
 	}
 
-	private func completedFinish(_ job: UploadJob, status: Int, failed: Bool) {
+	private func completedFinish(_ id: UUID, status: Int, failed: Bool) {
+		guard let job = jobs.first(where: { $0.id == id }), job.state == .finishing else { return }
 		// 409: the server already finished it (an earlier "complete" got through).
 		if !failed, (200..<300).contains(status) || status == 409 {
 			for f in (try? FileManager.default.contentsOfDirectory(at: folder(job), includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent != "preview.jpg" {
@@ -505,8 +731,12 @@ final class Uploader: ObservableObject {
 		}
 		if status == 401 { return fail(job.id, "Sua sessão expirou. Entre de novo e toque em “Tentar de novo”.") }
 		if status == 400 {
-			// The parts didn't add up (the file changed, or a part was lost): start over from the original.
-			update(job.id) { $0.mediaID = nil; $0.etags = [:]; $0.urls = [:]; $0.partCount = 0; $0.state = .waiting }
+			// The parts didn't add up (the file changed, a part was lost, or an earlier "complete" was cut
+			// off halfway): start over from the original. The upload the server has is taken back, or its
+			// preview would stay in the album without ever arriving.
+			let old = job.mediaID
+			update(job.id) { $0.mediaID = nil; $0.etags = [:]; $0.urls = [:]; $0.partCount = 0; $0.previewSent = false; $0.state = .waiting }
+			if let old { Task { try? await API.deleteMedia(old) } }
 			return pump()
 		}
 		let attempt = (job.attempts[0] ?? 0) + 1
@@ -517,9 +747,15 @@ final class Uploader: ObservableObject {
 		finish(job.id, delay: min(60, pow(2, Double(attempt))))
 	}
 
+	/// iOS woke the app for transfers that finished, and waits to be told the app is done with them:
+	/// not before the "complete" they led to got its answer (a few seconds; iOS allows about thirty).
 	fileprivate func eventsFinished() {
-		backgroundCompletion?()
-		backgroundCompletion = nil
+		Task {
+			let limit = Date().addingTimeInterval(20)
+			while working > 0, Date() < limit { try? await Task.sleep(nanoseconds: 200_000_000) }
+			backgroundCompletion?()
+			backgroundCompletion = nil
+		}
 	}
 
 	private func parse(_ desc: String?) -> (UUID, Int?)? {
@@ -563,6 +799,10 @@ private final class SessionDelegate: NSObject, URLSessionDataDelegate, @unchecke
 		if now.timeIntervalSince(lastHop) > 0.25 { batch = pending; pending = [:]; lastHop = now }
 		lock.unlock()
 		if let batch { Task { @MainActor in Uploader.shared.progress(batch) } }
+	}
+
+	nonisolated func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
+		Task { @MainActor in Uploader.shared.partsWaiting() }
 	}
 
 	nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

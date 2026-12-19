@@ -47,8 +47,13 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums.lite -d
   - grids are lazy.
 - **Uploads** (`Shared/Uploader.swift`):
   - The photo picker hands over copies in their original encoding (HEIC, MOV), with their EXIF and GPS ("Location is included"), so no photo library permission is asked.
-  - Each original is cut into the API's 16 MiB parts, one file each, and sent by a background `URLSession`. iOS keeps sending with the app suspended or closed. "Complete" goes the same way, and `AppDelegate` hands iOS's wake-ups to the uploader.
-  - A ~480 px JPEG goes first as the album's preview.
+  - Each original is cut into the API's 16 MiB parts, one file each, and sent by a background `URLSession`. iOS keeps sending with the app suspended or closed, and `AppDelegate` hands iOS's wake-ups to the uploader.
+  - **Everything picked is handed to iOS at once** (three files prepared at a time; big videos wait while 1 GB of parts is already cut). Only what's queued in the session travels with the app closed: what the app queues when iOS wakes it in the background waits for the system's good moment, which can be the next time the app opens. iOS's half minute after the person leaves is asked for, to finish handing over.
+  - **No connection is not an error.** Starting a file, asking for its links and "complete" wait and try again by themselves: in a moment (2 s up to a minute), when the connection is back (`NWPathMonitor`), when the app is. The album says "Sem conexão" meanwhile. A file fails only when the server says no or the phone has no room; what failed for the connection (a part after 8 tries) is tried again when the app opens.
+  - **"Complete" is asked directly while the app runs**, also in the seconds iOS gives it when the last part arrives with the app closed; without a connection it goes to the session. iOS wakes a closed app when *all* its transfers are done, so a batch sent with the app closed turns ready together, at the end.
+  - A file stopped midway (the app closed while preparing, a part's file gone) goes on for the same upload on the server; when it has to start over, the old upload is taken back, so no preview stays in the album without arriving.
+  - Force-quitting the app (swiping it away) makes iOS cancel its transfers: they start again when the app opens.
+  - A ~480 px JPEG goes first as the album's preview (a video's first frame: AVFoundation reads it through a link with the file's extension, the stored original has none).
   - The queue is saved in `Application Support/Uploads/jobs.json` and picked up again on launch.
   - "Só no Wi-Fi" asks iOS to hold the parts until there's Wi-Fi.
   - Progress redraws at most 4 times a second.

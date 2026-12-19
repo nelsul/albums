@@ -33,6 +33,7 @@ struct AlbumsApp: App {
 		images.dataLoadingQueue.maxConcurrentOperationCount = Self.picturesAtATime
 		ImagePipeline.shared = ImagePipeline(configuration: images)
 		Push.shared.start()
+		LiveUpload.shared.start(uploader: Uploader.shared)
 		#if DEBUG
 		// Simulator testing against the local stack: `-devToken tok-ana` signs in as a test person.
 		if let token = UserDefaults.standard.string(forKey: "devToken"), !token.isEmpty { TokenStore.shared.save(token) }
@@ -74,7 +75,7 @@ struct RootView: View {
 			if repo.signedIn && repo.account == nil { await repo.loadAccount() }
 			if repo.signedIn {
 				Push.shared.open = { album, media in repo.path = [media.map { .photo(albumID: album, mediaID: $0) } ?? .album(album)] }
-				LiveUpload.shared.start(uploader: Uploader.shared, repo: repo)
+				LiveUpload.shared.repo = repo
 				await Push.shared.registerIfAllowed()
 			}
 		}

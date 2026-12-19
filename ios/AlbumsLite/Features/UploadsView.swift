@@ -100,7 +100,7 @@ private struct JobRow: View {
 			switch job.state {
 			case .done: return ("Pronto", Stickers.mint)
 			case .failed: return ("Erro", Stickers.peach)
-			case .waiting, .preparing: return (job.wifiOnly ? "Esperando Wi-Fi" : "Na fila", StickerColor(fill: p.surface, edge: p.surface, ink: p.soft))
+			case .waiting, .preparing: return (uploader.offline ? "Sem conexão" : job.wifiOnly ? "Esperando Wi-Fi" : "Na fila", StickerColor(fill: p.surface, edge: p.surface, ink: p.soft))
 			default: return ("\(Int(done * 100 / max(job.size, 1)))%", StickerColor(fill: p.accent, edge: p.accent, ink: p.accentInk))
 			}
 		}()
