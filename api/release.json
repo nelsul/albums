@@ -1,0 +1,12 @@
+{
+  "android": {
+    "version": "0.2.3",
+    "build": 7,
+    "url": "https://github.com/nelsul/albums/releases/download/v0.2.3/Albums-0.2.3-android.apk"
+  },
+  "ios": {
+    "version": "0.2.3",
+    "build": 8,
+    "url": "https://beta.itunes.apple.com/v1/app/6841737669"
+  }
+}

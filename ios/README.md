@@ -99,6 +99,8 @@ xcodebuild -exportArchive -archivePath build/Albums.xcarchive -exportOptionsPlis
 
 `Config/ExportOptions.plist` uploads straight to App Store Connect; the build shows up in TestFlight after Apple processes it (a few minutes).
 
+**Then tell the apps:** once the build is in TestFlight, set `ios` in `api/release.json` to its version and build, and merge (it deploys). Every older build then shows, at the top of the home screen, "Tem versão nova do Albums" with "Abrir TestFlight" (`UpdateCard` in `Features/HomeView.swift`, `Repo.checkUpdate`, `GET /api/app/release`): TestFlight's own address first, the web one when the phone doesn't take it. "Depois" hides it until the app opens again. To see it on the local stack, start the API with a higher build in `APP_RELEASE` (api/API.md).
+
 ## Status
 
 What Android Lite does, and more (below):

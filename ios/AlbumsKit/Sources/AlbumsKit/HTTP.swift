@@ -118,6 +118,8 @@ public enum API {
 	public static func feed(_ albumID: String, before: String? = nil, limit: Int = 60) async throws -> Feed {
 		try await get("/api/albums/\(albumID)/media", query: ["before": before, "limit": String(limit)])
 	}
+	/// Which build of each app is the newest.
+	public static func release() async throws -> Releases { try await get("/api/app/release") }
 	/// The home feed: the photos and videos of every album I'm in, newest moment first, in pages like an album's.
 	public static func homeFeed(before: String? = nil, limit: Int = 30) async throws -> Feed {
 		try await get("/api/feed", query: ["before": before, "limit": String(limit)])

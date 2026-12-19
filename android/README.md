@@ -25,6 +25,8 @@ cp local.properties.example local.properties   # then set sdk.dir
 
 Release builds are signed with the real key when `android/keystore.properties` exists (git-ignored, only on Nelson's Mac: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`), else with this machine's debug key. A debug-key build installs fine for testing, but a phone has to uninstall it before installing one signed with the real key.
 
+**A new version reaches people as an APK, not through a store**, so the app says when there is one: at the top of the home screen, "Tem versão nova do Albums" with "Baixar" (`UpdateCard` in `HomeScreen.kt`, `Repo.checkUpdate`, `GET /api/app/release`), which hands the APK's address to the browser; opened, it installs over the one there (the same signing key, or Android refuses it). "Depois" hides it until the app opens again. **To release:** raise `versionCode` and `versionName`, build `:full:assembleRelease`, put the APK where `api/release.json` says (a GitHub release of this repo, `v<version>`, file `Albums-<version>-android.apk`), then set `android` in `api/release.json` to that version, build and address, and merge (it deploys). To see the notice on the local stack, start the API with a higher build in `APP_RELEASE` (api/API.md).
+
 ## Against the local stack
 
 With the API (`./dev.sh`, port 8096), the account service (8092) and SeaweedFS (8336) running on the Mac (see AGENTS.md), set in `local.properties`:

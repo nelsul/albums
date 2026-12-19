@@ -154,6 +154,10 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("storage: %w", err)
 	}
 
+	// A release.json that doesn't read stops the start, not the first app that asks.
+	if _, err := loadReleases(); err != nil {
+		return err
+	}
 	app := &App{cfg: cfg, db: db, store: store, accounts: newAccountsClient(cfg.AccountsURL, cfg.AccountsToken), places: newPhoton(), log: log}
 	process := cfg.ProcessMedia == "on" || cfg.WorkerOnly || (cfg.ProcessMedia == "auto" && mediaToolsAvailable())
 	if process {
@@ -261,6 +265,7 @@ func (a *App) routes() http.Handler {
 		r.Use(middleware.Logger, a.checkOrigin, middleware.Compress(5, "application/json"))
 		r.Get("/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"ok": "true"}) })
 		r.Post("/session/forget", a.handleForgetSession)
+		r.Get("/app/release", a.handleAppRelease)
 
 		r.Group(func(r chi.Router) {
 			r.Use(a.requireUser)

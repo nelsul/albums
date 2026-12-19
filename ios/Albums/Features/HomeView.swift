@@ -13,6 +13,8 @@ struct HomeView: View {
 	@State private var joining = false
 	@State private var loaded = false
 	@State private var allWaiting = false
+	/// "Depois" on the new version's notice: it's back the next time the app opens.
+	@State private var updateLater = false
 	/// Scrolled: the posts pass under the clock, so a bar covers it (at the top the backdrop shows there).
 	@State private var scrolled = false
 	/// Where the page's top sits before any scrolling.
@@ -27,6 +29,10 @@ struct HomeView: View {
 				header
 				if let error, repo.albums != nil {
 					Text(error).font(Type.label).foregroundStyle(Ink.error).padding(.horizontal, 20).padding(.top, 12)
+				}
+				if let update = repo.update, !updateLater {
+					UpdateCard(release: update) { withAnimation(.snappy) { updateLater = true } }
+						.padding(.horizontal, 20).padding(.top, 16)
 				}
 				if !repo.waiting.isEmpty { waitingList }
 				if !albums.isEmpty {
@@ -196,10 +202,12 @@ struct HomeView: View {
 		await feed.restore()
 		// Side by side: the feed doesn't wait for the albums (their names and frames come with them).
 		async let photos: Void = loadFeed()
+		async let update: Void = repo.checkUpdate()
 		if albums {
 			do { try await repo.loadHome(); error = nil; loaded = true } catch { if let msg = repo.handle(error) { self.error = msg } }
 		}
 		await photos
+		await update
 	}
 
 	private func loadFeed() async {
@@ -281,5 +289,53 @@ private struct SmallCard: View {
 			.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
 			.kindFrame(album.albumKind, radius: 26, small: true)
 			.accessibilityElement(children: .combine)
+	}
+}
+
+/// A newer build of the app. It comes through TestFlight, which doesn't always say so, so the app
+/// does: the button opens the app's page there.
+private struct UpdateCard: View {
+	let release: AppRelease
+	let later: () -> Void
+	@Environment(\.openURL) private var openURL
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 12) {
+			HStack(spacing: 12) {
+				Image(systemName: "arrow.down.circle.fill").font(.system(size: 26)).foregroundStyle(Ink.text)
+					.frame(width: 48, height: 48).background(Color.white.opacity(0.1), in: Circle())
+					.accessibilityHidden(true)
+				VStack(alignment: .leading, spacing: 3) {
+					Text("Tem versão nova do Albums").font(Type.text(17, .bold)).foregroundStyle(Ink.text).lineLimit(2)
+					Text("Atualize para a \(release.version) pelo TestFlight.").font(Type.small).foregroundStyle(Ink.muted)
+				}
+			}
+			HStack(spacing: 10) {
+				button("Depois", filled: false, action: later)
+				button("Abrir TestFlight", filled: true, action: open)
+			}
+		}
+		.padding(14)
+		.glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+	}
+
+	/// TestFlight's own address first (it opens the app's page there, no browser in between); the web
+	/// one, which the server sends, when the phone doesn't take it.
+	private func open() {
+		guard let web = URL(string: release.url) else { return }
+		var parts = URLComponents(url: web, resolvingAgainstBaseURL: false)
+		parts?.scheme = "itms-beta"
+		guard web.host == "beta.itunes.apple.com", let direct = parts?.url else { openURL(web); return }
+		openURL(direct) { taken in if !taken { openURL(web) } }
+	}
+
+	private func button(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
+		Button(action: action) {
+			Text(title).font(Type.text(16, .bold)).foregroundStyle(filled ? Ink.bg : Ink.text)
+				.lineLimit(1).minimumScaleFactor(0.8)
+				.frame(maxWidth: .infinity, minHeight: 48)
+				.background(filled ? Ink.text : Color.white.opacity(0.1), in: Capsule())
+		}
+		.buttonStyle(.plain)
 	}
 }

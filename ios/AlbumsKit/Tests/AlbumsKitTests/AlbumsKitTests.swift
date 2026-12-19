@@ -29,6 +29,12 @@ import Testing
 		#expect(Trips.range(Day("2026-01-28"), Day("2026-02-04")) == "28 jan – 4 fev")
 		#expect(Trips.range(Day("2026-01-12"), nil) == "12 jan")
 		#expect(Trips.range(nil, nil) == "")
+		// A newer build is told to an older app; the same one, a newer app, or one with nowhere to get it, isn't.
+		let release = AppRelease(version: "0.2.4", build: 9, url: "https://example.test/testflight")
+		#expect(release.newer(than: 8) == release)
+		#expect(release.newer(than: 9) == nil)
+		#expect(release.newer(than: 10) == nil)
+		#expect(AppRelease(version: "0.2.4", build: 9, url: "").newer(than: 1) == nil)
 		// On an album's tag another year says so.
 		#expect(Trips.dated(Day("2026-02-03"), Day("2026-02-10"), today: Day("2026-12-19")!) == "3–10 fev")
 		#expect(Trips.dated(Day("2023-10-21"), nil, today: Day("2026-12-19")!) == "21 out 2023")
