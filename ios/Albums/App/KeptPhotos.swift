@@ -1,3 +1,4 @@
+import AlbumsKit
 import Foundation
 import Nuke
 import os
@@ -6,7 +7,8 @@ import os
 /// photo's full-screen version) used to sit only in a cache: the system may empty it, and past 600 MB
 /// the oldest go. In an album that keeps its photos, those same files go to a folder that only the
 /// person empties (Perfil › Armazenamento), so a photo seen once opens at once from then on, with no
-/// network. Videos aren't kept, only their thumbnail.
+/// network. Videos aren't kept, only their thumbnail. The album's list of photos is kept with them, so
+/// the album itself opens without the network.
 ///
 /// It's the picture pipeline's disk cache: Nuke asks it for a file by its key (the picture's address
 /// without the query) and hands it what it downloads. A kept file is found first; everything else goes
@@ -127,6 +129,36 @@ nonisolated final class KeptPhotos: DataCaching, Sendable {
 	func pruneAlbums(keeping ids: Set<String>) {
 		Task { await remove { !ids.contains($0) } }
 	}
+
+	// MARK: The album's list of photos
+
+	/// The album's list as it last loaded, in its folder (so it's removed with what's kept): the album
+	/// opens with it at once, before the server answers, and it's all there is without the network.
+	/// Only for an album that keeps its photos. Packed: the addresses repeat a lot.
+	func saveFeed(_ items: [Media], of albumID: String) {
+		guard keeps(albumID) else { return }
+		disk.async {
+			guard self.keeps(albumID), let json = try? JSONEncoder().encode(items),
+				let packed = try? (json as NSData).compressed(using: .zlib) else { return }
+			let dir = self.root.appending(path: albumID)
+			try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+			try? packed.write(to: dir.appending(path: Self.feedFile), options: .atomic)
+		}
+	}
+
+	func savedFeed(of albumID: String) async -> [Media]? {
+		guard keeps(albumID) else { return nil }
+		return await withCheckedContinuation { done in
+			disk.async {
+				let file = self.root.appending(path: albumID).appending(path: Self.feedFile)
+				let json = (try? Data(contentsOf: file)).flatMap { try? ($0 as NSData).decompressed(using: .zlib) as Data }
+				done.resume(returning: json.flatMap { try? JSONDecoder().decode([Media].self, from: $0) })
+			}
+		}
+	}
+
+	/// No "-" in the name: `prune` takes it for no photo's file and leaves it.
+	private static let feedFile = "feed"
 
 	// MARK: Nuke's disk cache
 

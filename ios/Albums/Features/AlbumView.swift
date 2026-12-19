@@ -43,6 +43,8 @@ struct AlbumView: View {
 	@State private var loadedAt: Date?
 	/// The first load runs on its own, so opening a photo halfway doesn't cancel it.
 	@State private var loading: Task<Void, Never>?
+	/// The list on screen is the one saved on this iPhone (`KeptPhotos.savedFeed`), not yet the server's.
+	@State private var fromDisk = false
 	@State private var handledArrivals = Uploader.shared.arrivals
 	/// Saving many at once asks first (a whole album is gigabytes of originals).
 	/// The items to save, while asking how they show in Photos (as new, or on their own day).
@@ -124,7 +126,13 @@ struct AlbumView: View {
 			} else if loading == nil {
 				// Not tied to the screen: pushing a photo cancels this `.task`, not the load.
 				loading = Task {
-					await load(full: repo.feeds[albumID] == nil)
+					// An album that keeps its photos opens with its list as it last loaded (all there is
+					// without the network); the whole list is then asked for again, not just its top.
+					if repo.feeds[albumID] == nil, let saved = await KeptPhotos.shared.savedFeed(of: albumID), repo.feeds[albumID] == nil {
+						repo.feeds[albumID] = saved
+						fromDisk = true
+					}
+					await load(full: repo.feeds[albumID] == nil || fromDisk)
 					loading = nil
 				}
 			}
@@ -479,6 +487,7 @@ struct AlbumView: View {
 			try await repo.loadAlbum(albumID)
 			if full || repo.feeds[albumID] == nil {
 				try await repo.loadFeed(albumID)
+				fromDisk = false
 				// The whole album is here: what's kept of photos no longer in it goes.
 				if let feed = repo.feeds[albumID] { KeptPhotos.shared.prune(albumID, keeping: Set(feed.map(\.id))) }
 			} else {
@@ -489,6 +498,7 @@ struct AlbumView: View {
 			}
 			loadedAt = Date()
 			error = nil
+			if let feed = repo.feeds[albumID] { KeptPhotos.shared.saveFeed(feed, of: albumID) }
 			// This phone's finished uploads that the album now shows ready: their rows can go.
 			if let feed = repo.feeds[albumID] { Uploader.shared.forgetArrived(Set(feed.filter { !$0.isPending }.map(\.id))) }
 		} catch {
