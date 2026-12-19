@@ -20,7 +20,7 @@ Behind them are a Go API with Postgres, live at https://albums.nelsul.com, and t
 
 - a home that's a feed: the albums in a row, then the photos and videos of every album, newest first, each in its album's frame;
 
-- a gallery you pinch like Apple Photos (1 to 9 photos per row), and photos and videos full screen like Reels;
+- a gallery you pinch like Apple Photos (1 to 9 photos per row), and photos and videos full screen like Reels, zoomed with a pinch;
 - each album kind's own look inside the album (trips in blue, weddings in paper and gold, birthdays with confetti, days out in green, nights out in neon, Christmas in pine green, red and gold with falling snow);
 - for trips, the **Roteiro** (the itinerary: days, stops, places and stays) and maps of the album's photos;
 - the system around the app: the upload as a Live Activity (iOS) or Live Update (Android), a trip widget, sharing photos and Google Maps links into an album, Siri, Shortcuts and iPad (iOS), and shortcuts on the app icon (Android).

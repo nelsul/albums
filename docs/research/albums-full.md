@@ -21,7 +21,7 @@ This is a planning note, not research checked against sources. The API names com
   - its own icon;
   - Perfil › Desempenho (`Tuning`): Leve, Equilibrado or Completo, and each piece by itself (photo quality, pictures in memory, visual effects, videos that start by themselves, maps). An iPhone with less than 3.5 GB of memory starts on Leve.
   Not yet: HDR (§3, the server's media pipeline), passkeys (the account service and an associated-domains entitlement), the privacy manifest, TestFlight, UI tests and an accessibility pass.
-- **Android** (`android/full`, Android 11 and later): the same as iOS (the home feed and Perfil › Desempenho included), with Android's own pieces: MapLibre maps on OpenStreetMap tiles, Media3 for videos, the upload as a Live Update, a home screen widget, shortcuts on the app icon and sharing to the app. Not yet: real-time push (needs Firebase keys), HDR, passkeys, and the photos kept on the phone (iOS's Perfil › Armazenamento).
+- **Android** (`android/full`, Android 11 and later): the same as iOS (the home feed and Perfil › Desempenho included), with Android's own pieces: MapLibre maps on OpenStreetMap tiles, Media3 for videos, the upload as a Live Update, a home screen widget, shortcuts on the app icon and sharing to the app. Not yet: real-time push (needs Firebase keys), HDR and passkeys.
 
 ## What stays the same
 

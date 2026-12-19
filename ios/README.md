@@ -6,7 +6,7 @@ One app: **Albums** (`Albums/`, scheme `Albums`, `com.nelsul.albums`), SwiftUI, 
 |---|---|
 | `AlbumsKit/` | Swift package with everything that isn't UI: the API's shapes, the HTTP clients (Albums and the account service), the session in the Keychain, trip dates and labels. `swift test`, no simulator |
 | `Shared/` | The app's layer under the screens: `Repo`, `Uploader` (background uploads, `PickedFile`, `AppDelegate`), `Saver`, `Push` |
-| `Albums/` | The app: `App/`, `UI/` (theme, images, `Compat`, `MapCanvas`, `Pager`), `Features/`. `Resources/Welcome/` holds the welcome cards' photos (real people): git-ignored, only on Nelson's Mac; without it the cards show gradients |
+| `Albums/` | The app: `App/`, `UI/` (theme, images, `Compat`, `MapCanvas`, `Pager`, `Zoomable`), `Features/`. `Resources/Welcome/` holds the welcome cards' photos (real people): git-ignored, only on Nelson's Mac; without it the cards show gradients |
 | `AlbumsTests/` | App tests (Swift Testing) |
 | `project.yml` | The Xcode project, for XcodeGen. The `.xcodeproj` is generated and not in git |
 | `Config/` | On the simulator, `Debug` points at the local stack; on a real iPhone (Debug or Release), at production. `Local.xcconfig` (git-ignored) holds `DEVELOPMENT_TEAM` |
@@ -26,7 +26,7 @@ To try it against the local stack (root [AGENTS.md](../AGENTS.md)), use the 4.7"
 xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums -devToken tok-ana
 ```
 
-`-legacy YES` takes the iOS 16 paths on a newer simulator: the classic glass (a material blur, or a plain tint with the effects off) and the UIKit photo pager. `-tuning.quality low` (or `medium`, `high`) and `-tuning.memory low` start the app with those choices of Perfil › Desempenho.
+`-legacy YES` takes the iOS 16 paths on a newer simulator: the classic glass (a material blur, or a plain tint with the effects off) and the usual push in place of the zoom transition. `-tuning.quality low` (or `medium`, `high`) and `-tuning.memory low` start the app with those choices of Perfil › Desempenho.
 
 ## Things that matter
 
@@ -37,7 +37,8 @@ xcrun simctl launch --terminate-running-process <udid> com.nelsul.albums -devTok
   - `.changed(of:)` (iOS 16's `onChange`, which every system has), `.destination(item:)`, `.bounce(on:)`, `NothingHere`, `.shrinkingTabBar()`.
   - The tab bar is `TabView` with `tabItem` (the `Tab` type is iOS 18); the system draws it in Liquid Glass where it has it.
 - **Maps are `MapCanvas`** (`UI/MapCanvas.swift`): MapKit's own `MKMapView` with the app's pins (any SwiftUI drawing, `MapPin`) and lines (`MapLine`), the same on every system. SwiftUI's `Map` draws content only from iOS 17. It's used by the photo map, the Roteiro, "Marcar no mapa" and "Ver no mapa". A pin's name is written only where it covers no other pin or name.
-- **The photo screen's pages:** SwiftUI's paging scroll view from iOS 17; on iOS 16, `Pager` (`UI/Pager.swift`), a paging collection view with SwiftUI pages, only the page on screen and the one arriving alive.
+- **The photo screen's pages:** `Pager` (`UI/Pager.swift`) on every iOS, a paging collection view with SwiftUI pages, only the page on screen and the one arriving alive. (SwiftUI's own paging scroll view is iOS 17, and its lazy pages opened on the wrong photo once a page was a scroll view of its own and something read the screen's accessibility.)
+- **A photo or a video zooms with a pinch** (`UI/Zoomable.swift`, 1 to 5 times) and, zoomed, moves under a finger as far as the picture goes, not into the black around it. A UIKit scroll view with the SwiftUI page inside: at its size it doesn't scroll, so a swipe changes photos; zoomed, every drag is the picture's (pinch back to change photos). Zooming hides the buttons (a tap brings them back), decodes the photo at 1600 px at least, and the page is back at its size when it leaves the screen. A video keeps playing.
 - **The video player** is an `ObservableObject` (`VideoModel`), with its clock apart (`VideoClock`): only the controls are drawn again 10 times a second, never the page.
 - **Light on an iPhone 8 (A11, 2 GB): `App/Tuning.swift`, Perfil › Desempenho.** An iPhone with less than 3.5 GB starts on "Leve"; the others on "Completo". The person changes each piece:
   - **Qualidade das fotos:** how many pixels a full-screen photo is decoded at (1000, 1600 or the screen's), and the feed's photos (750, 1100, 1400);
@@ -104,6 +105,9 @@ What Android Lite does, and more (below):
 - login (email and code);
 - **new accounts:** the account service creates an account with just the email, so the app asks for a photo (with the crop), a name and an @ (suggested from the name, checked as you type) before anything else (`NewProfileView`);
 - albums (the home's row and feed, joining with a code), a new album of any kind (trip, wedding, birthday, days and nights out, Christmas, other), and the owner editing its kind, name, dates and place (`NewAlbumView`, `EditAlbumView`);
+- **Changing an album's kind keeps everything** (`EditAlbumView`, the `KindPicker` of `NewAlbumView`): a trip turned into a night out keeps its Roteiro, places and stays on the server, and its dates (a kind with one day keeps the trip's return unless the day is changed); they're back when it's a trip again. The header redraws for the new kind at once (its `headerKey` has the kind), and only a trip is seen one day at a time;
+- **Deleting an album** (`eraseAlbum`, `eraseAlbumDialog` in `AlbumView.swift`): the owner's "Apagar álbum" in the album's menu, at the end of "Editar álbum" and in its people, after a question that says what goes and for how many people. It drops the album's uploads under way, its photos in the feed and what was kept of it on the iPhone;
+- **The pinch moves only the photos** (`GalleryGrid`, `headerCover`): with the header on screen, a picture of it stands still over both layers of the level change, the snapshot is masked below it, and the grid keeps its scroll position;
 - **Christmas** ("Natal", `AlbumKind.christmas`; Games Night's Amigo oculto albums are this kind): its own palette inside the album (pine green, red main button, gold picks, cream text: `Palette.of(.christmas)`, the same colors as Android) and a stand-in cover from pine to red with a thin gold ribbon, with `Snow` over the cover, like a birthday's `Confetti`. An app older than this shows these albums as Other; edits send the kinds the app knows (`X-Albums-Kinds`), so the API keeps a Christmas album's kind when an older app sends Other back (api/API.md);
 - the album (hero, day tickets, the whole album loaded, local tiles while sending);
 - sending photos and videos in the background, and cancelling one (the × on its row, or holding it);

@@ -87,8 +87,8 @@ targets:
         # The app runs on iPad too.
         TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_NAME: Albums
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "0.2.1"
+        CURRENT_PROJECT_VERSION: "6"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
   AlbumsWidgets:
@@ -118,8 +118,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.widgets
         TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_NAME: AlbumsWidgets
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "0.2.1"
+        CURRENT_PROJECT_VERSION: "6"
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
   AlbumsShare:
@@ -156,8 +156,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.share
         TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_NAME: AlbumsShare
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "0.2.1"
+        CURRENT_PROJECT_VERSION: "6"
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
   AlbumsTests:

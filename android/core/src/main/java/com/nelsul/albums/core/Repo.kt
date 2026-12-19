@@ -67,9 +67,22 @@ object Repo {
 		me.value = Api.syncMe()
 	}
 
+	/**
+	 * Deletes an album for everyone (only its owner can) and forgets it on this phone: its uploads
+	 * under way, its photos in the feed, what was kept of it.
+	 */
+	suspend fun eraseAlbum(id: String) {
+		Api.deleteAlbum(id)
+		com.nelsul.albums.core.upload.Uploads.dropAlbum(id)
+		dropAlbum(id)
+	}
+
 	/** I left an album, or it's gone: forget it here. */
 	fun dropAlbum(id: String) {
+		HomeFeed.forgetAlbum(id)
 		albums.update { l -> l?.filterNot { it.id == id } }
+		// What was kept of it on this phone goes with it.
+		KeptPhotos.pruneAlbums((albums.value ?: emptyList()).mapTo(HashSet()) { it.id })
 		feeds.update { it - id }
 		covers.update { it - id }
 	}
@@ -91,6 +104,7 @@ object Repo {
 	/** At launch, with a session: the home screen from the last time, before the network answers. */
 	fun restore(context: Context) {
 		HomeFeed.init(context)
+		KeptPhotos.init(context)
 		val f = File(context.noBackupFilesDir, "home.json").also { homeFile = it }
 		if (TokenStore.token == null || !f.exists()) return
 		runCatching { Http.json.decodeFromString<HomeSnapshot>(f.readText()) }
@@ -122,6 +136,8 @@ object Repo {
 		val list = Api.albums()
 		if (!same(session)) return@coroutineScope
 		albums.value = list
+		// Photos kept of an album the person left (or of another account's) go.
+		KeptPhotos.pruneAlbums(list.mapTo(HashSet()) { it.id })
 		meJob.await()?.let { if (same(session)) me.value = it }
 		launch { runCatching { Api.unreadNotifications() }.getOrNull()?.let { if (same(session)) unread.value = it } }
 		// Automatic covers come with each album; only an older server needs one small request per album.
@@ -159,6 +175,11 @@ object Repo {
 	 * nothing; later, a light look at the top (new photos) instead of every page again.
 	 */
 	suspend fun openFeed(albumId: String) {
+		// The list kept on this phone shows at once, before the server answers (and it's all there is
+		// without the network).
+		if (feeds.value[albumId] == null) KeptPhotos.savedFeed(albumId)?.let { saved ->
+			if (feeds.value[albumId] == null && saved.isNotEmpty()) feeds.update { it + (albumId to saved) }
+		}
 		val at = loadedAt[albumId]
 		when {
 			feeds.value[albumId] == null || at == null -> loadFeed(albumId)
@@ -202,6 +223,9 @@ object Repo {
 		} while (next != null)
 		if (!same(session)) return
 		feeds.update { it + (albumId to all.toList()) }
+		// The whole album is known: what's kept of photos no longer in it goes, and the list is kept.
+		KeptPhotos.prune(albumId, all.mapTo(HashSet()) { it.id })
+		KeptPhotos.saveFeed(all.toList(), albumId)
 		loadedAt[albumId] = SystemClock.elapsedRealtime()
 		lookedAt[albumId] = loadedAt.getValue(albumId)
 		all.firstOrNull { it.coverUrl.isNotEmpty() }?.let { m -> covers.update { it + (albumId to m.coverUrl) } }
@@ -238,6 +262,7 @@ object Repo {
 			}
 			if (feeds.value[albumId] === base) {
 				feeds.update { it + (albumId to result) }
+				KeptPhotos.saveFeed(result, albumId)
 				lookedAt[albumId] = SystemClock.elapsedRealtime()
 				return
 			}
@@ -249,6 +274,7 @@ object Repo {
 
 	fun forget(mediaId: String, albumId: String) {
 		HomeFeed.forget(mediaId)
+		KeptPhotos.remove(mediaId, albumId)
 		forgotten[mediaId] = SystemClock.elapsedRealtime()
 		feeds.update { m -> m + (albumId to (m[albumId] ?: emptyList()).filterNot { it.id == mediaId }) }
 	}

@@ -175,7 +175,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 						style = Type.small, color = p.muted, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp),
 					)
 					if (a.isOwner) Text(
-						"Excluir álbum", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = AppColors.error,
+						"Apagar álbum", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = AppColors.error,
 						modifier = Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable(role = Role.Button) { deleting = true }.padding(horizontal = 16.dp, vertical = 13.dp),
 					)
 					if (!a.isOwner) {
@@ -228,20 +228,7 @@ fun MembersScreen(albumId: String, onBack: () -> Unit, onLeft: () -> Unit, onPro
 		},
 		dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancelar") } },
 	)
-	if (deleting) AlertDialog(
-		onDismissRequest = { deleting = false },
-		title = { Text("Excluir ${album?.title ?: "este álbum"}?") },
-		text = { Text("Todas as fotos e vídeos, curtidas e comentários são apagados para todo mundo que está no álbum. Não dá para desfazer.") },
-		confirmButton = {
-			TextButton(onClick = {
-				deleting = false
-				scope.launch {
-					try { Api.deleteAlbum(albumId); Uploads.dropAlbum(albumId); Repo.dropAlbum(albumId); onLeft() } catch (e: ApiError) { failed(e) }
-				}
-			}) { Text("Excluir", color = AppColors.error) }
-		},
-		dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancelar") } },
-	)
+	if (deleting && album != null) com.nelsul.albums.full.ui.EraseAlbumDialog(album, onDismiss = { deleting = false }, onDone = onLeft, onFailed = ::failed)
 }
 
 @Composable

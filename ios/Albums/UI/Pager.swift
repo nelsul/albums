@@ -2,10 +2,12 @@ import AlbumsKit
 import SwiftUI
 import UIKit
 
-/// One photo or video per screen, swiped up and down: the photo screen's pages on iOS 16, where a
-/// SwiftUI scroll view has no paging of its own (that's iOS 17). A collection view that pages, with
-/// SwiftUI pages inside: only the page on screen and the one arriving exist, so it's light on an
-/// iPhone 8. The pages are drawn again whenever the screen around them is.
+/// One photo or video per screen, swiped up and down: the photo screen's pages, on every iOS. A
+/// collection view that pages, with SwiftUI pages inside: only the page on screen and the one
+/// arriving exist, so it's light on an iPhone 8. (A SwiftUI scroll view pages only from iOS 17, and
+/// its lazy pages opened on the wrong photo once a page was a scroll view of its own, `Zoomable`,
+/// and something read the screen's accessibility.) The pages are drawn again whenever the screen
+/// around them is.
 struct Pager<Page: View>: UIViewRepresentable {
 	let items: [Media]
 	@Binding var current: String?

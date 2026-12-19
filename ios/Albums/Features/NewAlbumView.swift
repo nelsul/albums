@@ -15,17 +15,11 @@ struct NewAlbumView: View {
 	@State private var busy = false
 	@State private var error: String?
 
-	private let kinds: [AlbumKind] = [.trip, .wedding, .birthday, .dayOut, .nightOut, .christmas]
-
 	var body: some View {
 		NavigationStack {
 			Form {
 				Section {
-					ScrollView(.horizontal, showsIndicators: false) {
-						HStack(spacing: 10) { ForEach(kinds, id: \.self) { kindCard($0) } }
-							.padding(.horizontal, 16).padding(.vertical, 4)
-					}
-					.listRowInsets(EdgeInsets())
+					KindPicker(kind: $kind).listRowInsets(EdgeInsets())
 				} header: { Text("Tipo") }
 				Section {
 					TextField(kind == .trip ? "Para onde? Ex.: Floripa" : "Nome do álbum", text: $title)
@@ -57,32 +51,6 @@ struct NewAlbumView: View {
 				}
 			}
 		}
-	}
-
-	/// A kind in its own look: its colors, its name, picked or not.
-	private func kindCard(_ k: AlbumKind) -> some View {
-		let on = kind == k
-		let look = Palette.of(k)
-		return Button { withAnimation(.snappy) { kind = k } } label: {
-			VStack(alignment: .leading, spacing: 6) {
-				RoundedRectangle(cornerRadius: 14, style: .continuous).fill(kindGradient(k))
-					.overlay { if look.confetti { Confetti() } }
-					.overlay { if look.snow { Snow() } }
-					// The decorations stay inside the card, as on Android.
-					.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-					.frame(width: 96, height: 72)
-					.overlay(alignment: .topTrailing) {
-						if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(Ink.text, Ink.bg).padding(6) }
-					}
-				Text(k.label).font(Type.text(13, on ? .bold : .medium, maxScale: 1.3)).foregroundStyle(on ? Ink.text : Ink.muted).lineLimit(1)
-			}
-			.padding(6)
-			.background(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Ink.text : .clear, lineWidth: 2))
-			.contentShape(Rectangle())
-		}
-		.buttonStyle(.plain)
-		.accessibilityLabel(k.label)
-		.accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
 	}
 
 	private func create() {
@@ -245,5 +213,45 @@ struct WaitingCard: View {
 		}
 		.buttonStyle(.plain)
 		.disabled(busy)
+	}
+}
+
+/// The kinds of album, each in its own look, in a row to pick from: for a new album and for changing
+/// the kind of one that exists.
+struct KindPicker: View {
+	@Binding var kind: AlbumKind
+	private let kinds: [AlbumKind] = [.trip, .wedding, .birthday, .dayOut, .nightOut, .christmas]
+
+	var body: some View {
+		ScrollView(.horizontal, showsIndicators: false) {
+			HStack(spacing: 10) { ForEach(kinds, id: \.self) { card($0) } }
+				.padding(.horizontal, 16).padding(.vertical, 4)
+		}
+	}
+
+	/// A kind in its own look: its colors, its name, picked or not.
+	private func card(_ k: AlbumKind) -> some View {
+		let on = kind == k
+		let look = Palette.of(k)
+		return Button { withAnimation(.snappy) { kind = k } } label: {
+			VStack(alignment: .leading, spacing: 6) {
+				RoundedRectangle(cornerRadius: 14, style: .continuous).fill(kindGradient(k))
+					.overlay { if look.confetti { Confetti() } }
+					.overlay { if look.snow { Snow() } }
+					// The decorations stay inside the card, as on Android.
+					.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+					.frame(width: 96, height: 72)
+					.overlay(alignment: .topTrailing) {
+						if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(Ink.text, Ink.bg).padding(6) }
+					}
+				Text(k.label).font(Type.text(13, on ? .bold : .medium, maxScale: 1.3)).foregroundStyle(on ? Ink.text : Ink.muted).lineLimit(1)
+			}
+			.padding(6)
+			.background(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Ink.text : .clear, lineWidth: 2))
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		.accessibilityLabel(k.label)
+		.accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
 	}
 }

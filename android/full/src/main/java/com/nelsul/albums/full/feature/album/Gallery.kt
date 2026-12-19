@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -51,6 +52,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.zIndex
 import coil3.imageLoader
 import coil3.request.CachePolicy
@@ -104,7 +106,17 @@ class GridSlot(val index: Int) {
 }
 
 /** What a grid's content needs to know about the slot it's drawn in. */
-class SlotInfo(val columns: Int, val tilePx: Int, val grid: LazyGridState, val live: Boolean)
+class SlotInfo(val columns: Int, val tilePx: Int, val grid: LazyGridState, val live: Boolean, internal val zoom: ZoomState, internal val index: Int)
+
+/**
+ * For what stands above the photos in the grid (the cover, the days, the section's title). While the
+ * level changes with it on screen, [ZoomGrid] draws one copy of it, still, above both grids; the ones
+ * inside the grids (which scale with them) hide meanwhile.
+ */
+fun SlotInfo.still(): Modifier {
+	val zoom = zoom
+	return Modifier.graphicsLayer { alpha = if (zoom.step?.headerStill == true) 0f else 1f }
+}
 
 /** A level change in progress: the grid in [fromSlot] shows [from], the other one [to]. */
 class ZoomStep(
@@ -118,6 +130,10 @@ class ZoomStep(
 	/** The photo kept in place, and its center on the grid being left. */
 	val anchorKey: Any?, val anchorAt: Offset?,
 	val point: Offset,
+	/** The header is on screen: it stands still (both grids scrolled alike) and only the photos zoom. */
+	val headerStill: Boolean = false,
+	/** Where the header ends on screen (px from the grid's top), when it stands still. */
+	val headerBottom: Int = 0,
 ) {
 	/** Where both grids scale around, once the new one is laid out: the anchor is in the same place on both. */
 	var pivot: Offset? = null
@@ -192,7 +208,10 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 			carried?.let { k -> info.visibleItemsInfo.firstOrNull { it.key == k } } ?: tileAt(fromSlot.grid, point) ?: nearest(fromSlot.grid, point)
 		val at = anchor?.let { center(it) }
 		val target = slots[1 - front]
-		target.grid = if (motion == Motion.Still || anchor == null || at == null) {
+		// With the header on screen the grid stays scrolled as it was: the header doesn't move.
+		val headerBottom = info.visibleItemsInfo.filter { it.contentType in headerTypes }.maxOfOrNull { it.offset.y + it.size.height } ?: 0
+		val headerShown = headerBottom > 0
+		target.grid = if (motion == Motion.Still || headerShown || anchor == null || at == null) {
 			LazyGridState(fromSlot.grid.firstVisibleItemIndex, fromSlot.grid.firstVisibleItemScrollOffset)
 		} else {
 			// Where the photo lands: as far from the fingers as it was, times the zoom, and on screen.
@@ -201,7 +220,7 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 			LazyGridState(anchor.index, 0).also { it.requestScrollToItem(anchor.index, -(y - half).toInt()) }
 		}
 		target.level = to
-		step = ZoomStep(from, to, front, ratio, zoom, base, anchor?.key, at, point)
+		step = ZoomStep(from, to, front, ratio, zoom, base, anchor?.key, at, point, headerStill = headerShown, headerBottom = headerBottom)
 		t.floatValue = 0f
 	}
 
@@ -334,6 +353,9 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 	private fun reduceMotion() = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
 	private enum class Motion { Fingers, Menu, Still }
+
+	/** The content types of what stands above the photos (see [SlotInfo.still]). */
+	private val headerTypes = setOf("hero", "days", "head")
 }
 
 @Composable
@@ -370,6 +392,11 @@ fun ZoomGrid(
 	onDragEnd: () -> Unit = {},
 	/** Each layer's own background: the level underneath doesn't show through the one on top. */
 	background: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent,
+	/**
+	 * What stands above the photos (the same the grid's "hero", "days" and "head" items draw), to stand
+	 * still over a level change: only the photos zoom.
+	 */
+	header: (@Composable (SlotInfo) -> Unit)? = null,
 	content: LazyGridScope.(SlotInfo) -> Unit,
 ) {
 	val ctx = LocalContext.current
@@ -446,8 +473,24 @@ fun ZoomGrid(
 				horizontalArrangement = Arrangement.spacedBy(gapOf(columns)),
 				verticalArrangement = Arrangement.spacedBy(gapOf(columns)),
 				userScrollEnabled = live,
-			) { content(SlotInfo(columns, tilePixels(columns, widthPx), slot.grid, live)) }
+			) { content(SlotInfo(columns, tilePixels(columns, widthPx), slot.grid, live, zoom, slot.index)) }
 		} }
+		// The header, once, above both grids and not scaled: its bottom where it was when the change
+		// began, on the page's color so the photos zooming behind don't show through it.
+		if (step != null && step.headerStill && header != null) {
+			val from = zoom.slots[step.fromSlot]
+			val columns = (from.level ?: step.from).columns
+			val widthPx = zoom.size.width.takeIf { it > 0 } ?: ctx.resources.displayMetrics.widthPixels
+			val bottom = step.headerBottom
+			Box(
+				Modifier.zIndex(2f).fillMaxWidth()
+					.layout { measurable, constraints ->
+						val p = measurable.measure(constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+						layout(p.width, 0) { p.place(0, bottom - p.height) }
+					}
+					.background(background),
+			) { header(SlotInfo(columns, tilePixels(columns, widthPx), from.grid, false, zoom, from.index)) }
+		}
 	}
 }
 
