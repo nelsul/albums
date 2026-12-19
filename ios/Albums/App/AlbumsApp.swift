@@ -12,8 +12,10 @@ struct AlbumsApp: App {
 	private static let picturesAtATime = 16
 
 	init() {
-		// Photos on disk by their path (signed URLs change daily). Newer iPhones get a bigger cache than Lite.
-		var images = ImagePipeline.Configuration.withDataCache(name: "com.nelsul.albums.images", sizeLimit: 600 * 1024 * 1024)
+		// Photos on disk by their path (signed URLs change daily): kept for good in the albums that keep
+		// theirs, else in a cache bigger than Lite's (`KeptPhotos`).
+		var images = ImagePipeline.Configuration()
+		images.dataCache = KeptPhotos.shared
 		// Only the downloaded files go on disk. Tiles and full screens are decoded from them at their
 		// size by ImageIO (a thumbnail, cheap), and the grid's levels share three sizes kept in memory:
 		// storing every decoded size too wrote a JPEG copy per size (full screen ones bigger than the file).
@@ -61,6 +63,11 @@ struct RootView: View {
 			if url.host() == "album", let id = url.pathComponents.dropFirst().first { repo.path = [.album(id)] }
 		}
 		.onChange(of: repo.albums) { _, _ in WidgetSync.update(repo) }
+		// Photos kept of an album the person left (or of another account's) go: at launch, from the
+		// albums the last launch saw, and whenever the list changes.
+		.onChange(of: repo.albums?.map(\.id), initial: true) { _, ids in
+			if repo.signedIn, let ids { KeptPhotos.shared.pruneAlbums(keeping: Set(ids)) }
+		}
 		.animation(.easeInOut(duration: 0.25), value: repo.signedIn)
 		.animation(.easeInOut(duration: 0.25), value: repo.needsProfile)
 		.task(id: repo.signedIn) {
@@ -79,6 +86,7 @@ enum Route: Hashable {
 	case album(String)
 	case members(String)
 	case profile
+	case storage
 	case roteiro(String)
 	case photoMap(String)
 	case photo(albumID: String, mediaID: String)
@@ -94,6 +102,7 @@ extension View {
 			case .album(let id): AlbumView(albumID: id).id(id)
 			case .members(let id): MembersView(albumID: id)
 			case .profile: ProfileView()
+			case .storage: StorageView()
 			case .roteiro(let id): RoteiroView(albumID: id)
 			case .photoMap(let id): PhotoMapView(albumID: id)
 			case .photo(let albumID, let mediaID): PhotoRoute(albumID: albumID, mediaID: mediaID)

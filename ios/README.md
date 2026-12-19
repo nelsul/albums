@@ -70,6 +70,8 @@ The `Albums` target ships two extensions, built and embedded with it:
 
 In the app: push (`Shared/Push.swift`, the offer in `App/NotificationOffer.swift`), the Live Activity and widget sync (`App/LiveUpload.swift`), `BGContinuedProcessingTask` while picked photos are prepared (`App/Background.swift`), Siri and Shortcuts (`App/Intents.swift`: "Abrir álbum", "Enviar fotos para o álbum"), and iPad.
 
+**Photos kept on the iPhone** (`App/KeptPhotos.swift`, Perfil › Armazenamento): what the app downloads to show (a tile's thumbnail, a photo's full-screen version; of a video, only the thumbnail) stays for good in the albums that keep their photos, in Application Support, outside the backups. It's the picture pipeline's disk cache: a kept file is found first, the rest goes to the 600 MB cache as before. On by default, album by album in Armazenamento, where what's kept is counted and removed. A photo deleted from its album, an album the person left and signing out remove what was kept.
+
 The capabilities are in `project.yml` (`entitlements:`, written to each target's `.entitlements` by XcodeGen); automatic signing turns them on for the App IDs:
 
 - **Push Notifications** on `Albums` and `AlbumsLite`. The server pushes with an APNs key (.p8) from the developer account, saved as the secrets `APNS_KEY` (the .p8 file as is), `APNS_KEY_ID` and `APNS_TEAM_ID` in the repo's "production" environment; a deploy passes them to the API.

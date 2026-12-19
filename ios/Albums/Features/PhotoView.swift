@@ -180,6 +180,7 @@ struct PhotoView: View {
 			do {
 				try await API.deleteMedia(m.id)
 				repo.forget(m.id, in: albumID)
+				KeptPhotos.shared.remove(m.id, in: albumID)
 				dismiss()
 			} catch { self.error = repo.handle(error) }
 		}

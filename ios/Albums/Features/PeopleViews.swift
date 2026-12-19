@@ -51,6 +51,9 @@ struct ProfileView: View {
 			if let error { Text(error).foregroundStyle(Ink.error) }
 			if saved { Label("Salvo", systemImage: "checkmark.circle.fill").foregroundStyle(Ink.mint).listRowBackground(Color.clear) }
 			Section {
+				NavigationLink(value: Route.storage) { Label("Armazenamento", systemImage: "internaldrive") }
+			}
+			Section {
 				Button("Sair da conta", role: .destructive) { signingOut = true }
 			}
 		}
@@ -64,7 +67,8 @@ struct ProfileView: View {
 			}
 		}
 		.confirmationDialog("Sair da conta?", isPresented: $signingOut, titleVisibility: .visible) {
-			Button("Sair", role: .destructive) { Task { await Push.shared.forget(); await repo.signOut() } }
+			// The photos kept on this iPhone leave with the account.
+			Button("Sair", role: .destructive) { Task { await Push.shared.forget(); await repo.signOut(); await KeptPhotos.shared.remove() } }
 		} message: { Text("Para voltar, entre de novo com o seu e-mail.") }
 		.onAppear {
 			name = repo.account?.name ?? repo.me?.name ?? ""

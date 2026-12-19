@@ -359,6 +359,7 @@ struct AlbumView: View {
 			do {
 				try await API.deleteMedia(m.id)
 				repo.forget(m.id, in: albumID)
+				KeptPhotos.shared.remove(m.id, in: albumID)
 			} catch { if let msg = repo.handle(error) { self.error = msg } }
 		}
 	}
@@ -478,6 +479,8 @@ struct AlbumView: View {
 			try await repo.loadAlbum(albumID)
 			if full || repo.feeds[albumID] == nil {
 				try await repo.loadFeed(albumID)
+				// The whole album is here: what's kept of photos no longer in it goes.
+				if let feed = repo.feeds[albumID] { KeptPhotos.shared.prune(albumID, keeping: Set(feed.map(\.id))) }
 			} else {
 				// The first page, plus what's still sharpening anywhere in the album (an upload with an
 				// older date sits past the first page, and nothing else would ask for it again).
