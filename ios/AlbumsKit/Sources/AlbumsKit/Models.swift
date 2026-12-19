@@ -216,6 +216,8 @@ public struct Media: Codable, Hashable, Sendable, Identifiable {
 	public var sizeBytes: Int64
 	public var originalName: String
 	public var takenAt: String?
+	/// `takenAt` is the album's first day at noon, the server's guess: the file had no date (api/API.md).
+	public var takenGuessed: Bool
 	public var createdAt: String
 	public var status: String
 	public var uploader: Person
@@ -244,7 +246,7 @@ public struct Media: Codable, Hashable, Sendable, Identifiable {
 	enum CodingKeys: String, CodingKey {
 		case id, kind, status, uploader, url, processing, width, height, placeholder, caption, lat, lng, liked
 		case albumID = "album_id", contentType = "content_type", sizeBytes = "size_bytes", originalName = "original_name"
-		case takenAt = "taken_at", createdAt = "created_at", durationS = "duration_s"
+		case takenAt = "taken_at", takenGuessed = "taken_guessed", createdAt = "created_at", durationS = "duration_s"
 		case thumbURL = "thumb_url", displayURL = "display_url", posterURL = "poster_url", videoURL = "video_url", previewURL = "preview_url"
 		case likeCount = "like_count", commentCount = "comment_count"
 	}
@@ -259,6 +261,7 @@ public struct Media: Codable, Hashable, Sendable, Identifiable {
 		sizeBytes = try c.decodeIfPresent(Int64.self, forKey: .sizeBytes) ?? 0
 		originalName = try s(.originalName)
 		takenAt = try c.decodeIfPresent(String.self, forKey: .takenAt)
+		takenGuessed = try c.decodeIfPresent(Bool.self, forKey: .takenGuessed) ?? false
 		createdAt = try s(.createdAt)
 		status = try c.decodeIfPresent(String.self, forKey: .status) ?? "ready"
 		uploader = try c.decode(Person.self, forKey: .uploader)
@@ -284,6 +287,9 @@ public struct Media: Codable, Hashable, Sendable, Identifiable {
 	public var isVideo: Bool { kind == "video" }
 	/// When it happened: when taken, else when sent.
 	public var moment: String { takenAt ?? createdAt }
+	/// "Qua, 5 fev · 11:42": when it was taken, as the screens write it (`Labels.moment`). A guessed
+	/// date shows its day alone.
+	public var when: String { Labels.moment(moment, dayOnly: takenGuessed) }
 	/// Still on its way or being optimized: show the low-res picture, it sharpens by itself.
 	public var isPending: Bool { status != "ready" || processing == "pending" }
 	/// For the grid: the square thumbnail, else the phone's preview.

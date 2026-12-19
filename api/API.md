@@ -121,6 +121,7 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
   "size_bytes": 3481234,
   "original_name": "IMG_0001.HEIC",
   "taken_at": "2027-01-12T21:00:00Z",
+  "taken_guessed": false,
   "status": "ready",
   "uploader": {"id": "uuid", "name": "Bia", "handle": "bia", "avatar_url": ""},
   "created_at": "…",
@@ -151,7 +152,8 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
   - video playback: `video_url` (720p H.264 MP4, ~2.5 Mbps) → `url`;
   - `placeholder` is a ~24 px JPEG as a `data:` URI (about 1 KB): blur it and show it at once.
 - `width`, `height` (of the display or video version) and `duration_s` (videos) come with processing.
-- `taken_at` comes from the phone (EXIF or video metadata) and may be null.
+- `taken_at` comes from the phone (EXIF or video metadata) and may be null. The moment of an item, for its place in every feed, is `taken_at`, else `created_at` (when it was sent).
+- `taken_guessed`: the file had no date (it came through a chat app, it's a screenshot) and it was added more than a day after the album's last day, so the server put it at **the album's first day, noon in Brazil**, in `taken_at`. Its day is likely and its hour means nothing: show the day without the time. The guess follows the album's days when they change, and a date read from the file replaces it. Sent during the album's days, or with no days on the album, such an item keeps `taken_at` null.
 - `caption` is what the sender wrote (may be empty). `lat` and `lng` are where it was taken, read from the file's GPS by the media worker (null when unknown, and until processed).
 - `like_count` and `comment_count` count everyone's; `liked` says whether the person asking liked it. They come with the feed and with `GET /api/media/{id}`.
 - `url` reads the original and only comes with `ready` media. It is signed once per UTC day, so it stays the same all day: **cache by the path without the query**, which never changes.

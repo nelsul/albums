@@ -312,6 +312,11 @@ func (a *App) handleUpdateAlbum(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, r, err)
 		return
 	}
+	// Photos with no date of their own go with the album's day: they follow it.
+	if err := a.guessTaken(ctx, `m2.album_id = $1`, al.ID); err != nil {
+		a.serverError(w, r, err)
+		return
+	}
 	updated, err := a.loadAlbum(ctx, al.ID, currentUser(ctx))
 	if err != nil {
 		a.serverError(w, r, err)

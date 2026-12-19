@@ -351,3 +351,59 @@ func TestCaption(t *testing.T) {
 		t.Fatalf("feed: %+v", f.Items[0])
 	}
 }
+
+// A photo with no date of its own, added long after its album's day, goes with that day: not to the
+// top of the feed as if taken when it was sent. A date of its own always wins, and the guess follows
+// the album's day.
+func TestUndatedPhotosGoWithTheirAlbumsDay(t *testing.T) {
+	ta := newTestApp(t, "ana")
+	var party, recent Album
+	if code := ta.as("ana").do("POST", "/api/albums", map[string]any{"kind": "birthday", "title": "Festa de 2023", "starts_on": "2023-10-21"}, &party); code != 201 {
+		t.Fatalf("create: %d", code)
+	}
+	if code := ta.as("ana").do("POST", "/api/albums", map[string]any{"kind": "other", "title": "Sem dia"}, &recent); code != 201 {
+		t.Fatalf("create: %d", code)
+	}
+	lastMonth := time.Now().Add(-30 * 24 * time.Hour)
+	old := upload(t, ta, "ana", "/api/albums/"+party.ID, 1000, nil)                                 // sent today, no date: the party's
+	dated := upload(t, ta, "ana", "/api/albums/"+party.ID, 1000, ptr(lastMonth))                    // its own date stays
+	loose := upload(t, ta, "ana", "/api/albums/"+recent.ID, 1000, nil)                              // the album has no day: when it was sent
+	older := upload(t, ta, "ana", "/api/albums/"+recent.ID, 1000, ptr(lastMonth.AddDate(-1, 0, 0))) // a year before `dated`, same day and month
+	drain(t, ta)
+
+	var page feed
+	if code := ta.as("ana").do("GET", "/api/feed", nil, &page); code != 200 || len(page.Items) != 4 {
+		t.Fatalf("feed: %d %+v", code, page)
+	}
+	// Newest moment first, years included: sent now, last month, a year before that, the 2023 party.
+	want := []string{loose.ID, dated.ID, older.ID, old.ID}
+	for i, id := range want {
+		if page.Items[i].ID != id {
+			t.Fatalf("order: item %d is %s, want %s", i, page.Items[i].ID, id)
+		}
+	}
+	noon := time.Date(2023, 10, 21, 15, 0, 0, 0, time.UTC) // noon in Brazil
+	if g := page.Items[3]; !g.TakenGuessed || g.TakenAt == nil || !g.TakenAt.Equal(noon) {
+		t.Fatalf("guessed: %+v", g)
+	}
+	if page.Items[0].TakenGuessed || page.Items[0].TakenAt != nil || page.Items[1].TakenGuessed {
+		t.Fatalf("not guessed: %+v %+v", page.Items[0], page.Items[1])
+	}
+
+	// The party was a week later: the guess moves, the photo with its own date doesn't.
+	if code := ta.as("ana").do("PATCH", "/api/albums/"+party.ID, map[string]any{"starts_on": "2023-10-28"}, nil); code != 200 {
+		t.Fatalf("patch: %d", code)
+	}
+	ta.as("ana").do("GET", "/api/albums/"+party.ID+"/media", nil, &page)
+	if len(page.Items) != 2 || page.Items[0].ID != dated.ID || !page.Items[1].TakenAt.Equal(noon.AddDate(0, 0, 7)) || !page.Items[1].TakenGuessed {
+		t.Fatalf("after moving the day: %+v", page.Items)
+	}
+	// No day anymore: nothing to guess from, it's when it was sent again.
+	if code := ta.as("ana").do("PATCH", "/api/albums/"+party.ID, map[string]any{"starts_on": nil}, nil); code != 200 {
+		t.Fatalf("patch: %d", code)
+	}
+	ta.as("ana").do("GET", "/api/albums/"+party.ID+"/media", nil, &page)
+	if len(page.Items) != 2 || page.Items[0].ID != old.ID || page.Items[0].TakenAt != nil || page.Items[0].TakenGuessed {
+		t.Fatalf("after clearing the day: %+v", page.Items)
+	}
+}

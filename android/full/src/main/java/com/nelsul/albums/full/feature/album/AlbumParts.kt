@@ -118,7 +118,7 @@ internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState
 		Column(Modifier.align(Alignment.BottomStart).statusBarsPadding().padding(top = 56.dp).padding(horizontal = 20.dp).padding(bottom = minOf(p.edge, 56).dp),
 			verticalArrangement = Arrangement.spacedBy(10.dp)) {
 			Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-				Trips.range(start, end).takeIf { it.isNotEmpty() }?.let { KindTag(it, a.albumKind, p) }
+				Trips.dated(start, end).takeIf { it.isNotEmpty() }?.let { KindTag(it, a.albumKind, p) }
 				Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Ver pessoas", onClick = onPeople), contentAlignment = Alignment.Center) {
 					KindTag("${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"} ›", a.albumKind, p, people = true)
 				}

@@ -620,8 +620,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		if asked == nil { asked = wanted }
 		cv.transform = .identity
 		let carried = carried.flatMap { $0.item < min(items.count, cv.numberOfItems(inSection: 1)) ? $0 : nil }
-		let anchor = motion == .still ? nil : carried ?? cv.indexPathForItem(at: host.convert(point, to: cv)).flatMap { $0.section == 1 ? $0 : nil } ?? middle(cv)
-		let at = anchor.flatMap { cv.layoutAttributesForItem(at: $0) }.map { cv.convert($0.center, to: host) }
+		var anchor = motion == .still ? nil : carried ?? cv.indexPathForItem(at: host.convert(point, to: cv)).flatMap { $0.section == 1 ? $0 : nil } ?? middle(cv)
 		guard let snapshot = cv.snapshotView(afterScreenUpdates: false) else {
 			// Only off screen: the grid stays at the level it's at (a long pinch may have passed some).
 			uncoverHeader()
@@ -641,6 +640,12 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 			snapshot.layer.mask = below
 			host.bringSubviewToFront(cover)
 		}
+		// With the header on screen the grid stays scrolled as it was, so its first row is the same
+		// photos at both levels, in the same place: the zoom grows out of that row, right under the
+		// header. (The photo under the fingers is rows away at the other level: around it, the layers
+		// would fly apart.)
+		if headerCover != nil, motion != .still, !items.isEmpty { anchor = IndexPath(item: 0, section: 1) }
+		let at = anchor.flatMap { cv.layoutAttributesForItem(at: $0) }.map { cv.convert($0.center, to: host) }
 		cv.isScrollEnabled = false
 		regrid(from: level, to: to, under: snapshot, offset: cv.contentOffset, anchor: anchor, at: at, point: point, base: base, motion: motion)
 	}
@@ -988,14 +993,14 @@ final class PhotoCell: UICollectionViewCell {
 		counts.isHidden = columns != 1
 		if columns == 1 {
 			info.textColor = UIColor(palette.text)
-			info.text = "\(m.uploader.name.isEmpty ? "Alguém" : m.uploader.name) · \(Labels.moment(m.moment))"
+			info.text = "\(m.uploader.name.isEmpty ? "Alguém" : m.uploader.name) · \(m.when)"
 			counts.attributedText = Self.counts(m, size: 13, always: true, color: UIColor(palette.text).withAlphaComponent(0.85))
 		}
 		accessibilityTraits = selected == true ? [.button, .selected] : .button
 		let who = m.uploader.name.isEmpty ? "alguém" : m.uploader.name
 		let likes = m.likeCount == 1 ? "1 curtida" : "\(m.likeCount) curtidas"
 		let comments = m.commentCount == 1 ? "1 comentário" : "\(m.commentCount) comentários"
-		accessibilityLabel = (m.isVideo ? "Vídeo de " : "Foto de ") + who + ", " + Labels.moment(m.moment) + ", " + likes + ", " + comments
+		accessibilityLabel = (m.isVideo ? "Vídeo de " : "Foto de ") + who + ", " + m.when + ", " + likes + ", " + comments
 		accessibilityHint = selected == nil ? nil : (selected == true ? "Toque duas vezes para desmarcar" : "Toque duas vezes para selecionar")
 		// The pill and the duration change width: lay them out again (a reused cell kept the old width
 		// and showed "…").

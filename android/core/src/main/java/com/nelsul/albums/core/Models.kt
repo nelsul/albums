@@ -131,6 +131,8 @@ data class Media(
 	@SerialName("size_bytes") val sizeBytes: Long = 0,
 	@SerialName("original_name") val originalName: String = "",
 	@SerialName("taken_at") val takenAt: String? = null,
+	/** [takenAt] is the album's first day at noon, the server's guess: the file had no date (api/API.md). */
+	@SerialName("taken_guessed") val takenGuessed: Boolean = false,
 	@SerialName("created_at") val createdAt: String = "",
 	val status: String = "ready",
 	val uploader: Person,
@@ -163,6 +165,8 @@ data class Media(
 	val isVideo get() = kind == "video"
 	/** When it happened: when taken, else when sent. */
 	val moment get() = takenAt ?: createdAt
+	/** "Qua, 5 fev · 11:42": when it was taken, as the screens write it. A guessed date shows its day alone. */
+	val whenText get() = formatMoment(moment, dayOnly = takenGuessed)
 	/** Still on its way or being optimized: show the low-res picture, it sharpens by itself. */
 	val isPending get() = status != "ready" || processing == "pending"
 

@@ -491,7 +491,9 @@ final class Uploader: ObservableObject {
 		} else {
 			let props = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
 			let exif = props?[kCGImagePropertyExifDictionary] as? [CFString: Any]
+			// A scan or an export may only say when it was made into a file (the server reads the same two).
 			date = exifDate(exif?[kCGImagePropertyExifDateTimeOriginal] as? String, offset: exif?[kCGImagePropertyExifOffsetTimeOriginal] as? String)
+				?? exifDate(exif?[kCGImagePropertyExifDateTimeDigitized] as? String, offset: exif?[kCGImagePropertyExifOffsetTimeDigitized] as? String)
 		}
 		return date.map { ISO8601DateFormatter().string(from: $0) }
 	}

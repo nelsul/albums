@@ -204,13 +204,19 @@ class ZoomState(initial: GalleryLevel, private val scope: CoroutineScope, privat
 		// A fling still going would move the grid being left under its own transform.
 		scope.launch { fromSlot.grid.stopScroll(androidx.compose.foundation.MutatePriority.PreventUserInput) }
 		val info = fromSlot.grid.layoutInfo
-		val anchor = if (motion == Motion.Still) null else
-			carried?.let { k -> info.visibleItemsInfo.firstOrNull { it.key == k } } ?: tileAt(fromSlot.grid, point) ?: nearest(fromSlot.grid, point)
-		val at = anchor?.let { center(it) }
-		val target = slots[1 - front]
 		// With the header on screen the grid stays scrolled as it was: the header doesn't move.
 		val headerBottom = info.visibleItemsInfo.filter { it.contentType in headerTypes }.maxOfOrNull { it.offset.y + it.size.height } ?: 0
 		val headerShown = headerBottom > 0
+		val anchor = when {
+			motion == Motion.Still -> null
+			// Its first row is then the same photos at both levels, in the same place: the zoom grows out
+			// of that row, right under the header. (The photo under the fingers is rows away at the other
+			// level: around it, the two grids would fly apart.)
+			headerShown -> info.visibleItemsInfo.firstOrNull { it.contentType !in headerTypes }
+			else -> carried?.let { k -> info.visibleItemsInfo.firstOrNull { it.key == k } } ?: tileAt(fromSlot.grid, point) ?: nearest(fromSlot.grid, point)
+		}
+		val at = anchor?.let { center(it) }
+		val target = slots[1 - front]
 		target.grid = if (motion == Motion.Still || headerShown || anchor == null || at == null) {
 			LazyGridState(fromSlot.grid.firstVisibleItemIndex, fromSlot.grid.firstVisibleItemScrollOffset)
 		} else {

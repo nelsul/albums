@@ -309,11 +309,15 @@ object Repo {
 }
 
 private val ptBR = Locale.forLanguageTag("pt-BR")
-private val momentFormat = DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm", ptBR)
-
-/** "Qua, 5 fev · 11:42", in the phone's time zone. */
-fun formatMoment(iso: String): String = runCatching {
-	java.time.Instant.parse(iso).atZone(ZoneId.systemDefault()).format(momentFormat).replace(".", "").replaceFirstChar { it.uppercase() }
+/**
+ * "Qua, 5 fev · 11:42", in the phone's time zone, and with its year once that isn't this one: "Sáb, 21
+ * out 2023 · 20:10" (a feed runs across years, and "21 out" alone reads as this year's). [dayOnly]
+ * leaves the hour out, for a date whose hour isn't known.
+ */
+fun formatMoment(iso: String, dayOnly: Boolean = false, now: java.time.Instant = java.time.Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String = runCatching {
+	val at = java.time.Instant.parse(iso).atZone(zone)
+	val pattern = "EEE, d MMM" + (if (at.year == now.atZone(zone).year) "" else " yyyy") + (if (dayOnly) "" else " · HH:mm")
+	at.format(DateTimeFormatter.ofPattern(pattern, ptBR)).replace(".", "").replaceFirstChar { it.uppercase() }
 }.getOrDefault("")
 
 /** "agora", "5 min", "3 h", "2 d", else "5 fev": how long ago, for comments. */

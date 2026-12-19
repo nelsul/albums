@@ -44,6 +44,16 @@ object Trips {
 		else "${start.format(dayMonth).clean()} – ${end.format(dayMonth).clean()}"
 	}
 
+	/**
+	 * An album's days on its tag: [range], with the year once it isn't this one ("21 out 2023"): an album
+	 * of years ago doesn't read as this year's.
+	 */
+	fun dated(start: LocalDate?, end: LocalDate?, today: LocalDate = LocalDate.now()): String {
+		if (start == null) return ""
+		val year = (end ?: start).year
+		return if (year == today.year) range(start, end) else "${range(start, end)} $year"
+	}
+
 	// Java writes "fev." for short months in pt-BR; the design uses "fev".
 	private fun String.clean() = replace(".", "")
 }

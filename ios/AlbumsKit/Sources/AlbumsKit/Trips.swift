@@ -133,17 +133,30 @@ public enum Trips {
 		if start.month == end.month && start.year == end.year { return "\(start.day)–\(end.day) \(months[end.month - 1])" }
 		return "\(start.day) \(months[start.month - 1]) – \(end.day) \(months[end.month - 1])"
 	}
+
+	/// An album's days on its tag: `range`, with the year once it isn't this one ("21 out 2023"): an
+	/// album of years ago doesn't read as this year's.
+	public static func dated(_ start: Day?, _ end: Day?, today: Day = Day(Date(), in: .current)) -> String {
+		guard let start else { return "" }
+		let year = (end ?? start).year
+		return year == today.year ? range(start, end) : "\(range(start, end)) \(year)"
+	}
 }
 
 /// Labels for moments, in Portuguese and the phone's time zone.
 public enum Labels {
 	static let weekdays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
 
-	/// "Qua, 5 fev · 11:42".
-	public static func moment(_ iso: String, zone: TimeZone = .current) -> String {
+	/// "Qua, 5 fev · 11:42", and with its year once that isn't this one: "Sáb, 21 out 2023 · 20:10"
+	/// (a feed runs across years, and "21 out" alone reads as this year's). `dayOnly` leaves the hour
+	/// out, for a date whose hour isn't known.
+	public static func moment(_ iso: String, dayOnly: Bool = false, now: Date = Date(), zone: TimeZone = .current) -> String {
 		guard let d = Moments.parse(iso) else { return "" }
-		let c = Calendars.gregorian(zone).dateComponents([.weekday, .day, .month, .hour, .minute], from: d)
-		return "\(weekdays[c.weekday! - 1]), \(c.day!) \(Trips.months[c.month! - 1]) · \(two(c.hour!)):\(two(c.minute!))"
+		let cal = Calendars.gregorian(zone)
+		let c = cal.dateComponents([.weekday, .day, .month, .year, .hour, .minute], from: d)
+		let year = c.year! == cal.component(.year, from: now) ? "" : " \(c.year!)"
+		let day = "\(weekdays[c.weekday! - 1]), \(c.day!) \(Trips.months[c.month! - 1])\(year)"
+		return dayOnly ? day : "\(day) · \(two(c.hour!)):\(two(c.minute!))"
 	}
 
 	static func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }

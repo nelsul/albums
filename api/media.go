@@ -23,9 +23,12 @@ type Media struct {
 	SizeBytes    int64      `json:"size_bytes"`
 	OriginalName string     `json:"original_name"`
 	TakenAt      *time.Time `json:"taken_at"`
-	Status       string     `json:"status"` // uploading or ready
-	Uploader     Person     `json:"uploader"`
-	CreatedAt    time.Time  `json:"created_at"`
+	// TakenGuessed: taken_at is the album's first day at noon, not a date from the file, which has
+	// none (guessTaken). Its day is likely; its hour means nothing.
+	TakenGuessed bool      `json:"taken_guessed"`
+	Status       string    `json:"status"` // uploading or ready
+	Uploader     Person    `json:"uploader"`
+	CreatedAt    time.Time `json:"created_at"`
 	// URL reads the original file. It is signed once a day, so it stays the same all day;
 	// cache by the path without the query, which never changes. Only for ready media.
 	URL string `json:"url,omitempty"`
@@ -107,15 +110,36 @@ func partCount(size int64) int { return int((size + partSize - 1) / partSize) }
 const mediaCols = `m.id, m.album_id, m.kind, m.content_type, m.size_bytes, m.original_name, m.taken_at, m.status,
 	u.id, u.name, u.handle, u.avatar_url, m.created_at, m.object_key, m.upload_id,
 	m.processing, m.width, m.height, m.duration_s, m.placeholder, m.preview_key, m.thumb_key, m.display_key, m.poster_key, m.video_key,
-	m.caption, m.lat, m.lng`
+	m.caption, m.lat, m.lng, m.taken_guessed`
 
 func scanMedia(row pgx.Row) (Media, error) {
 	var md Media
 	err := row.Scan(&md.ID, &md.AlbumID, &md.Kind, &md.ContentType, &md.SizeBytes, &md.OriginalName, &md.TakenAt, &md.Status,
 		&md.Uploader.ID, &md.Uploader.Name, &md.Uploader.Handle, &md.Uploader.AvatarURL, &md.CreatedAt, &md.objectKey, &md.uploadID,
 		&md.Processing, &md.Width, &md.Height, &md.DurationS, &md.Placeholder, &md.previewKey, &md.thumbKey, &md.displayKey, &md.posterKey, &md.videoKey,
-		&md.Caption, &md.Lat, &md.Lng)
+		&md.Caption, &md.Lat, &md.Lng, &md.TakenGuessed)
 	return md, err
+}
+
+// guessZone is where an album's day is a day: the people are in Brazil (the server's TZ too).
+const guessZone = "America/Sao_Paulo"
+
+// guessTaken gives a date to the media that `where` picks ($1 is arg; the media are m2) and that
+// have none of their own: neither the app nor the file said when they were taken (photos that came
+// through a chat app, screenshots). Sent during the album's days, or the day after, the moment they
+// were sent is a fair answer and stays (taken_at null). Sent later, they are old photos of that
+// event: they go with the album's first day, at noon, marked taken_guessed, instead of standing at
+// the top of every feed as if taken when they were sent. A guess follows the album's days when
+// those change, and goes away when the album has no days.
+func (a *App) guessTaken(ctx context.Context, where string, arg any) error {
+	_, err := a.db.Exec(ctx, `UPDATE media m SET taken_at = g.at, taken_guessed = g.at IS NOT NULL
+		FROM (SELECT m2.id, CASE WHEN al.starts_on IS NOT NULL
+				AND (m2.created_at AT TIME ZONE '`+guessZone+`')::date > coalesce(al.ends_on, al.starts_on) + 1
+			THEN (al.starts_on + time '12:00') AT TIME ZONE '`+guessZone+`' END AS at
+			FROM media m2 JOIN albums al ON al.id = m2.album_id
+			WHERE (m2.taken_at IS NULL OR m2.taken_guessed) AND m2.processing <> 'pending' AND `+where+`) g
+		WHERE m.id = g.id AND (m.taken_at IS DISTINCT FROM g.at OR m.taken_guessed <> (g.at IS NOT NULL))`, arg)
+	return err
 }
 
 // withURL signs the read URLs: the original once it's complete, and every version that exists.
