@@ -37,7 +37,9 @@ struct PhotoMapView: View {
 		let feed = repo.feeds[albumID]
 		let placed = placed(feed ?? [])
 		Map(position: $camera) {
-			ForEach(PhotoCluster.make(placed, region: region)) { c in
+			// No pins before the first framing: left to itself the map moves to fit them (and a lone group
+			// took it to the closest zoom, where the group's middle has no photo: no pins at all).
+			ForEach(framed ? PhotoCluster.make(placed, region: region) : []) { c in
 				Annotation("", coordinate: c.center, anchor: .bottom) {
 					Button { tap(c) } label: { pin(c) }
 						.buttonStyle(.plain)
@@ -47,7 +49,14 @@ struct PhotoMapView: View {
 			}
 		}
 		.mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll))
-		.onMapCameraChange(frequency: .onEnd) { region = $0.region }
+		.onMapCameraChange(frequency: .onEnd) { seen in
+			// The map reports where it stopped, but a report of an earlier move can come after a newer
+			// one was asked for (the pins were then grouped for a place the map wasn't showing, and
+			// vanished until it was dragged). While the map is where the app sent it, only a report of
+			// that place counts.
+			if !camera.positionedByUser, let asked = camera.region, !Self.shows(seen.region, asked) { return }
+			region = seen.region
+		}
 		// The days sit in the map's bottom inset, so Maps keeps its logo and "Legal" visible above them.
 		.safeAreaInset(edge: .bottom) { if Trips.days(start, end).count > 1 { days } }
 		.overlay {
@@ -77,25 +86,44 @@ struct PhotoMapView: View {
 			await frame()
 		}
 		.onChange(of: day) { _, _ in Task { await frame(animated: true) } }
+		// The first photos with a place arrived (the feed comes in pages): frame them now.
+		.onChange(of: placed.isEmpty) { _, none in if !none, !camera.positionedByUser { Task { await frame() } } }
+	}
+
+	/// Sends the map to a region. The pins are grouped for it at once, not when the map reports back.
+	private func show(_ target: MKCoordinateRegion, animated: Bool) {
+		region = target
+		// Already sent there (a day picked as its photos arrive asks twice): the move under way goes on.
+		if !camera.positionedByUser, let now = camera.region, now.center.latitude == target.center.latitude, now.center.longitude == target.center.longitude,
+			now.span.latitudeDelta == target.span.latitudeDelta, now.span.longitudeDelta == target.span.longitudeDelta { return }
+		if animated { withAnimation { camera = .region(target) } } else { camera = .region(target) }
+	}
+
+	/// Whether a region the map reports is the one it was sent to: the same middle, and all of it in view.
+	private static func shows(_ seen: MKCoordinateRegion, _ asked: MKCoordinateRegion) -> Bool {
+		abs(seen.center.latitude - asked.center.latitude) <= asked.span.latitudeDelta * 0.05
+			&& abs(seen.center.longitude - asked.center.longitude) <= asked.span.longitudeDelta * 0.05
+			&& seen.span.latitudeDelta >= asked.span.latitudeDelta * 0.5 && seen.span.longitudeDelta >= asked.span.longitudeDelta * 0.5
 	}
 
 	/// Where the photos are: the main group (a photo far away, a stop on the way, doesn't pull the map
 	/// out to the whole country), else where the album is, else around here.
 	private func frame(animated: Bool = false) async {
 		let spots = placed(repo.feeds[albumID] ?? [])
-		var target: MKCoordinateRegion?
 		if let r = PhotoCluster.focus(spots) {
-			target = r
-		} else if let place = album?.place, !place.isEmpty, !framed {
-			let search = MKLocalSearch.Request()
-			search.naturalLanguageQuery = place
-			if let hit = try? await MKLocalSearch(request: search).start().mapItems.first {
-				target = MKCoordinateRegion(center: hit.location.coordinate, latitudinalMeters: 20_000, longitudinalMeters: 20_000)
-			}
+			framed = true
+			show(r, animated: animated)
+			return
 		}
+		// No photo with a place: where the album is, the first time only.
+		guard !framed, let place = album?.place, !place.isEmpty else { framed = true; return }
+		let search = MKLocalSearch.Request()
+		search.naturalLanguageQuery = place
+		let hit = try? await MKLocalSearch(request: search).start().mapItems.first
+		// Photos that arrived while searching were framed meanwhile: the map stays on them.
+		guard !framed else { return }
 		framed = true
-		guard let target else { return }
-		if animated { withAnimation { camera = .region(target) } } else { camera = .region(target) }
+		if let hit { show(MKCoordinateRegion(center: hit.location.coordinate, latitudinalMeters: 20_000, longitudinalMeters: 20_000), animated: animated) }
 	}
 
 	private func pin(_ c: PhotoCluster) -> some View {
@@ -134,7 +162,7 @@ struct PhotoMapView: View {
 			opened = Opened(cover: c.cover, items: c.items)
 		} else {
 			let center = CLLocationCoordinate2D(latitude: (lats.max()! + lats.min()!) / 2, longitude: (lngs.max()! + lngs.min()!) / 2)
-			withAnimation { camera = .region(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: spread * 1.6 + 0.002, longitudeDelta: spread * 1.6 + 0.002))) }
+			show(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: spread * 1.6 + 0.002, longitudeDelta: spread * 1.6 + 0.002)), animated: true)
 		}
 	}
 
