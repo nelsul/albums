@@ -25,9 +25,9 @@ android {
 		targetSdk = 37
 		versionCode = 4
 		versionName = "0.2.0"
-		// 64-bit and 32-bit ARM (cheap Android 11 phones are often 32-bit); x86_64 is for the emulator.
-		// MapLibre's native code is most of the app.
-		ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+		// 64-bit and 32-bit ARM (cheap Android 11 phones are often 32-bit). MapLibre's native code is most
+		// of the app, so the emulator's x86_64 goes only in debug builds.
+		ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 	}
 
 	signingConfigs {
@@ -44,6 +44,7 @@ android {
 	buildTypes {
 		debug {
 			applicationIdSuffix = ".debug"
+			ndk { abiFilters += "x86_64" }
 		}
 		release {
 			isMinifyEnabled = true
