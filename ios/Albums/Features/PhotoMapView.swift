@@ -6,10 +6,19 @@ import SwiftUI
 /// other become one pin with the newest photo and a count. Only the pins on screen load a picture (a
 /// small one), so a big album opens at once. A tap on a group zooms into it; on one photo, opens it.
 struct PhotoMapView: View {
+	/// What a tap opened: the photo and the ones taken at its spot, in one value. (With the list in a
+	/// state of its own, the photo screen was first built with it still empty: a black page.)
+	private struct Opened: Identifiable, Hashable {
+		let cover: Media
+		let items: [Media]
+		var id: String { cover.id }
+		static func == (a: Opened, b: Opened) -> Bool { a.id == b.id }
+		func hash(into hasher: inout Hasher) { hasher.combine(id) }
+	}
+
 	let albumID: String
 	@EnvironmentObject private var repo: Repo
-	@State private var opened: Media?
-	@State private var openList: [Media] = []
+	@State private var opened: Opened?
 	@State private var day: Int?
 	@State private var region: MKCoordinateRegion?
 	@State private var camera: MapCameraPosition = .automatic
@@ -58,8 +67,8 @@ struct PhotoMapView: View {
 		.navigationSubtitle(album?.title ?? "")
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar(.hidden, for: .tabBar)
-		.navigationDestination(item: $opened) { m in
-			PhotoView(albumID: albumID, items: openList, start: m.id).navigationTransition(.zoom(sourceID: m.id, in: zoom))
+		.navigationDestination(item: $opened) { o in
+			PhotoView(albumID: albumID, items: o.items, start: o.cover.id).navigationTransition(.zoom(sourceID: o.cover.id, in: zoom))
 		}
 		.task {
 			if repo.feeds[albumID] == nil {
@@ -122,8 +131,7 @@ struct PhotoMapView: View {
 		let spread = max((lats.max()! - lats.min()!), (lngs.max()! - lngs.min()!))
 		// One photo, or several taken at the same spot: open them. Otherwise zoom into the group.
 		if c.items.count == 1 || spread < 0.0002 {
-			openList = c.items
-			opened = c.cover
+			opened = Opened(cover: c.cover, items: c.items)
 		} else {
 			let center = CLLocationCoordinate2D(latitude: (lats.max()! + lats.min()!) / 2, longitude: (lngs.max()! + lngs.min()!) / 2)
 			withAnimation { camera = .region(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: spread * 1.6 + 0.002, longitudeDelta: spread * 1.6 + 0.002))) }

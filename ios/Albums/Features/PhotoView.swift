@@ -82,7 +82,13 @@ struct PhotoView: View {
 		.overlay { if heart { Image(systemName: "heart.fill").font(.system(size: 100)).foregroundStyle(.white).shadow(radius: 10).transition(.scale.combined(with: .opacity)).accessibilityHidden(true) } }
 		.overlay(alignment: .top) { if chrome { top(media).transition(.opacity) } }
 		.overlay(alignment: .bottom) { if chrome, let media { bottom(media).transition(.opacity) } }
-		.overlay(alignment: .top) { if let m = undoLike { undoPill(m).padding(.top, 70).transition(.move(edge: .top).combined(with: .opacity)) } }
+		.overlay(alignment: .top) {
+			VStack(spacing: 8) {
+				if let m = undoLike { undoPill(m).transition(.move(edge: .top).combined(with: .opacity)) }
+				SavingNote()
+			}
+			.padding(.top, 70)
+		}
 		.toolbar(.hidden, for: .navigationBar)
 		.toolbar(.hidden, for: .tabBar)
 		.statusBarHidden(!chrome)
@@ -356,6 +362,22 @@ struct PhotoView: View {
 				repo.patch(albumID, m.id) { $0.liked = was; $0.likeCount += was ? 1 : -1 }
 			}
 		}
+	}
+}
+
+/// The saver's note over the photo: "Salvando na galeria…", then what happened. The album's own note
+/// is under this screen, so saving from here showed nothing. Only this view follows the saving.
+private struct SavingNote: View {
+	@ObservedObject private var saver = Saver.shared
+
+	var body: some View {
+		ZStack {
+			if let status = saver.status {
+				SaveNote(text: status).transition(.opacity)
+					.accessibilityAddTraits(.updatesFrequently)
+			}
+		}
+		.animation(.easeInOut(duration: 0.2), value: saver.status)
 	}
 }
 

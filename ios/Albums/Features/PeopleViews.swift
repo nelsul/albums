@@ -188,7 +188,9 @@ struct FriendsView: View {
 		.scrollContentBackground(.hidden)
 		.background(Ink.bg.ignoresSafeArea())
 		.navigationTitle("Amigos")
-		.searchable(text: $query, prompt: "Nome ou @")
+		// Always there: under the title it only showed after pulling the list down, and it's the one way
+		// to add someone.
+		.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Nome ou @")
 		.personSheet($open)
 		.confirmationDialog("Desfazer a amizade com \(unfriending?.name ?? "")?", isPresented: Binding(get: { unfriending != nil }, set: { if !$0 { unfriending = nil } }), titleVisibility: .visible) {
 			Button("Desfazer amizade", role: .destructive) { if let f = unfriending { act { try await repo.unfriend(f.id) } } }
