@@ -37,5 +37,10 @@ class TripsTest {
 		assertEquals("28 jan – 4 fev", Trips.range(LocalDate.of(2027, 1, 28), LocalDate.of(2027, 2, 4)))
 		assertEquals("3 fev", Trips.range(start, null))
 		assertEquals("", Trips.range(null, end))
+		// On an album's tag another year says so.
+		val today = LocalDate.of(2026, 12, 19)
+		assertEquals("21 out 2023", Trips.dated(LocalDate.of(2023, 10, 21), null, today))
+		assertEquals("11–16 nov 2025", Trips.dated(LocalDate.of(2025, 11, 11), LocalDate.of(2025, 11, 16), today))
+		assertEquals("28 dez – 4 jan", Trips.dated(LocalDate.of(2025, 12, 28), LocalDate.of(2026, 1, 4), today))
 	}
 }

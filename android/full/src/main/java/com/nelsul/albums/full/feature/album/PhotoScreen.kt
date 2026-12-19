@@ -84,7 +84,6 @@ import com.nelsul.albums.core.ApiError
 import com.nelsul.albums.core.Media
 import com.nelsul.albums.core.Repo
 import com.nelsul.albums.core.Trips
-import com.nelsul.albums.core.formatMoment
 import com.nelsul.albums.full.feature.map.Pin
 import com.nelsul.albums.full.feature.map.PinMap
 import com.nelsul.albums.full.feature.people.PersonRef
@@ -273,7 +272,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 					Icon(Icons.close, "Fechar", Modifier.align(Alignment.Center).size(20.dp), tint = Color.White)
 				}
 				Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-					Text(formatMoment(current.moment), style = Type.label.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1)
+					Text(current.whenText, style = Type.label.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1)
 					val where = "${(pager.currentPage + 1).formatted()} de ${items.size.formatted()}"
 					Text(Trips.dayNumber(start, end, current.moment)?.let { "Dia $it · $where" } ?: where, style = Type.small, color = Color.White.copy(alpha = 0.75f), maxLines = 1)
 				}

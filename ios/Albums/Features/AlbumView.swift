@@ -212,7 +212,7 @@ struct AlbumView: View {
 			.overlay(alignment: .bottomLeading) {
 				VStack(alignment: .leading, spacing: 10) {
 					HStack(spacing: 8) {
-						let range = Trips.range(start, end)
+						let range = Trips.dated(start, end)
 						if !range.isEmpty { KindTag(text: range, kind: kind, p: p) }
 						if let album {
 							Button { showMembers = true } label: {

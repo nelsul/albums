@@ -196,7 +196,11 @@ func exifTaken(ctx context.Context, file string) *time.Time {
 		}
 		return v
 	}
-	return parseExifTime(field("exif-ifd2-DateTimeOriginal"), field("exif-ifd2-OffsetTimeOriginal"))
+	if t := parseExifTime(field("exif-ifd2-DateTimeOriginal"), field("exif-ifd2-OffsetTimeOriginal")); t != nil {
+		return t
+	}
+	// A scan or an export may only say when it was made into a file.
+	return parseExifTime(field("exif-ifd2-DateTimeDigitized"), field("exif-ifd2-OffsetTimeDigitized"))
 }
 
 func parseExifTime(local, offset string) *time.Time {
@@ -460,7 +464,8 @@ func (a *App) processFile(ctx context.Context, j *processJob) error {
 	}
 	tag, err := a.db.Exec(ctx, `UPDATE media SET processing = 'done', processed_at = now(), process_error = '',
 		thumb_key = $2, display_key = $3, poster_key = $4, video_key = $5, placeholder = $6, width = $7, height = $8, duration_s = $9, preview_key = '',
-		taken_at = coalesce(taken_at, $10),
+		taken_at = CASE WHEN taken_guessed THEN coalesce($10, taken_at) ELSE coalesce(taken_at, $10) END,
+		taken_guessed = taken_guessed AND $10::timestamptz IS NULL,
 		lat = CASE WHEN lat IS NULL THEN $11 ELSE lat END, lng = CASE WHEN lat IS NULL THEN $12 ELSE lng END
 		WHERE id = $1`, j.id, keys["thumb.webp"], keys["display.webp"], keys["poster.webp"], keys["video.mp4"], d.Placeholder, d.Width, d.Height, dur, d.TakenAt, d.Lat, d.Lng)
 	if err != nil {
@@ -474,6 +479,10 @@ func (a *App) processFile(ctx context.Context, j *processJob) error {
 	// The low-res preview from the phone isn't needed anymore.
 	if j.previewKey != "" {
 		_ = a.store.Remove(context.WithoutCancel(ctx), []string{j.previewKey})
+	}
+	// Neither the app nor the file knew when it was taken: an old photo of the album's day, maybe.
+	if err := a.guessTaken(ctx, `m2.id = $1`, j.id); err != nil {
+		a.log.Warn("guess taken", "media", j.id, "err", err)
 	}
 	return nil
 }

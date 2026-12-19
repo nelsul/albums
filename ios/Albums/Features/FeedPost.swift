@@ -22,7 +22,7 @@ struct FeedPost: View {
 				Avatar(person: media.uploader, size: 36)
 				VStack(alignment: .leading, spacing: 1) {
 					Text(media.uploader.name.isEmpty ? "Alguém" : media.uploader.name).font(Type.text(15, .bold)).foregroundStyle(Ink.text).lineLimit(1)
-					Text(Labels.moment(media.moment)).font(Type.small).foregroundStyle(Ink.muted).lineLimit(1)
+					Text(media.when).font(Type.small).foregroundStyle(Ink.muted).lineLimit(1)
 				}
 				Spacer(minLength: 0)
 			}

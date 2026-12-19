@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.sp
 import com.nelsul.albums.core.Album
 import com.nelsul.albums.core.AlbumKind
 import com.nelsul.albums.core.Media
-import com.nelsul.albums.core.formatMoment
 import com.nelsul.albums.full.Tuning
 import com.nelsul.albums.full.ui.AppColors
 import com.nelsul.albums.full.ui.Avatar
@@ -63,11 +62,11 @@ fun FeedPost(m: Media, album: Album?, modifier: Modifier = Modifier, onPhoto: ()
 	val shape = (m.aspect ?: 1f).coerceIn(0.8f, 1.91f)
 	val who = m.uploader.name.ifEmpty { "Alguém" }
 	Column(modifier.fillMaxWidth().padding(top = 26.dp)) {
-		Row(Modifier.padding(horizontal = 20.dp).clearAndSetSemantics { contentDescription = "$who, ${formatMoment(m.moment)}" }, verticalAlignment = Alignment.CenterVertically) {
+		Row(Modifier.padding(horizontal = 20.dp).clearAndSetSemantics { contentDescription = "$who, ${m.whenText}" }, verticalAlignment = Alignment.CenterVertically) {
 			Avatar(m.uploader.name, m.uploader.id, m.uploader.avatarUrl, 36.dp)
 			Column(Modifier.padding(start = 10.dp)) {
 				Text(who, style = Type.body.copy(fontWeight = FontWeight.Bold), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				Text(formatMoment(m.moment), style = Type.small, color = AppColors.muted, maxLines = 1)
+				Text(m.whenText, style = Type.small, color = AppColors.muted, maxLines = 1)
 			}
 		}
 		Box(

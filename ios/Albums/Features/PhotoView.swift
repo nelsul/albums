@@ -238,7 +238,7 @@ struct PhotoView: View {
 			Spacer(minLength: 0)
 			if let media {
 				VStack(spacing: 1) {
-					Text(Labels.moment(media.moment)).font(Type.text(15, .bold)).lineLimit(1).minimumScaleFactor(0.7)
+					Text(media.when).font(Type.text(15, .bold)).lineLimit(1).minimumScaleFactor(0.7)
 					let where_ = [dayNumber(media).map { "Dia \($0)" }, position(media)].compactMap { $0 }.joined(separator: " · ")
 					if !where_.isEmpty { Text(where_).font(Type.text(13, .medium)).foregroundStyle(Ink.text.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.7).monospacedDigit() }
 				}
@@ -651,7 +651,7 @@ struct ItemMap: View {
 				ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } }
 				ToolbarItem(placement: .primaryAction) {
 					Menu {
-						Link(destination: URL(string: "https://maps.apple.com/?ll=\(spot.latitude),\(spot.longitude)&q=\(Labels.moment(media.moment).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")!) {
+						Link(destination: URL(string: "https://maps.apple.com/?ll=\(spot.latitude),\(spot.longitude)&q=\(media.when.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")!) {
 							Label("Abrir no Mapas", systemImage: "map")
 						}
 						Link(destination: URL(string: "https://www.google.com/maps/search/?api=1&query=\(spot.latitude),\(spot.longitude)")!) {

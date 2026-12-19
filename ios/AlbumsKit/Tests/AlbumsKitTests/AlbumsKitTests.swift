@@ -29,6 +29,11 @@ import Testing
 		#expect(Trips.range(Day("2026-01-28"), Day("2026-02-04")) == "28 jan – 4 fev")
 		#expect(Trips.range(Day("2026-01-12"), nil) == "12 jan")
 		#expect(Trips.range(nil, nil) == "")
+		// On an album's tag another year says so.
+		#expect(Trips.dated(Day("2026-02-03"), Day("2026-02-10"), today: Day("2026-12-19")!) == "3–10 fev")
+		#expect(Trips.dated(Day("2023-10-21"), nil, today: Day("2026-12-19")!) == "21 out 2023")
+		#expect(Trips.dated(Day("2025-12-28"), Day("2026-01-04"), today: Day("2026-12-19")!) == "28 dez – 4 jan")
+		#expect(Trips.dated(Day("2025-11-11"), Day("2025-11-16"), today: Day("2026-12-19")!) == "11–16 nov 2025")
 	}
 
 	@Test func today() {
@@ -41,7 +46,13 @@ import Testing
 	let sp = TimeZone(identifier: "America/Sao_Paulo")!
 
 	@Test func moment() {
-		#expect(Labels.moment("2026-02-05T14:42:00Z", zone: sp) == "Qui, 5 fev · 11:42")
+		let now = Moments.parse("2026-12-19T12:00:00Z")!
+		#expect(Labels.moment("2026-02-05T14:42:00Z", now: now, zone: sp) == "Qui, 5 fev · 11:42")
+		// Another year says so; a date whose hour isn't known shows its day alone.
+		#expect(Labels.moment("2023-10-21T23:10:00Z", now: now, zone: sp) == "Sáb, 21 out 2023 · 20:10")
+		#expect(Labels.moment("2023-10-21T15:00:00Z", dayOnly: true, now: now, zone: sp) == "Sáb, 21 out 2023")
+		// New Year's Eve in Brazil is still last year there.
+		#expect(Labels.moment("2027-01-01T01:30:00Z", now: Moments.parse("2027-01-02T12:00:00Z")!, zone: sp) == "Qui, 31 dez 2026 · 22:30")
 	}
 
 	@Test func ago() {
