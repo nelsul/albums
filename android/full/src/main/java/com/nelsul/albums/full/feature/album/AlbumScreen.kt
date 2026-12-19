@@ -149,7 +149,8 @@ fun AlbumScreen(
 		try { Repo.loadAlbum(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
 	}
 	LaunchedEffect(albumId) {
-		try { Repo.openFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (feed == null) error = e.message }
+		// (With the list kept on this phone on screen, a lost connection needs no words in its place.)
+		try { Repo.openFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (Repo.feeds.value[albumId] == null) error = e.message }
 	}
 	// This phone's finished uploads that the album now shows ready: their rows can go.
 	fun forgetArrived() = Repo.feeds.value[albumId]?.let { f -> Uploads.forgetArrived(f.filter { !it.isPending }.mapTo(HashSet()) { it.id }) }

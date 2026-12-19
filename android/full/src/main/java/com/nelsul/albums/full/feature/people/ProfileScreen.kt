@@ -74,7 +74,7 @@ fun cleanHandle(raw: String) = raw.trim().removePrefix("@").lowercase().filter {
  * nelsul.com app. Also the way to friends and to signing out.
  */
 @Composable
-fun ProfileScreen(onBack: () -> Unit, onFriends: () -> Unit, onPerformance: () -> Unit, onSignOut: () -> Unit, onExpired: () -> Unit) {
+fun ProfileScreen(onBack: () -> Unit, onFriends: () -> Unit, onStorage: () -> Unit, onPerformance: () -> Unit, onSignOut: () -> Unit, onExpired: () -> Unit) {
 	var me by remember { mutableStateOf<AccountMe?>(null) }
 	var name by remember { mutableStateOf("") }
 	var handle by remember { mutableStateOf("") }
@@ -201,6 +201,17 @@ fun ProfileScreen(onBack: () -> Unit, onFriends: () -> Unit, onPerformance: () -
 						}
 						if (requests.incoming.isNotEmpty()) Box(Modifier.padding(end = 8.dp).size(24.dp).clip(CircleShape).background(AppColors.error), contentAlignment = Alignment.Center) {
 							Text("${requests.incoming.size}", style = Type.small.copy(fontSize = 12.sp), color = AppColors.pillInk)
+						}
+						Icon(Icons.chevron, null, Modifier.size(18.dp), tint = AppColors.muted)
+					}
+				}
+
+				Glass(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = onStorage), RoundedCornerShape(22.dp)) {
+					Row(Modifier.padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+						Icon(Icons.download, null, Modifier.size(22.dp), tint = AppColors.text)
+						Column(Modifier.weight(1f).padding(start = 12.dp)) {
+							Text("Armazenamento", style = Type.heading, color = AppColors.text)
+							Text("Fotos guardadas neste aparelho", style = Type.small, color = AppColors.muted)
 						}
 						Icon(Icons.chevron, null, Modifier.size(18.dp), tint = AppColors.muted)
 					}

@@ -149,7 +149,8 @@ object Tuning {
 	 * while the file's path never does, so the caches are keyed by the path (see `mediaKey`).
 	 */
 	fun imageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
-		.components { add(OkHttpNetworkFetcherFactory(callFactory = { Http.client })) }
+		// Pictures kept on this phone are found first, and what's downloaded moves in (`KeptPhotos`).
+		.components { add(KeptInterceptor()); add(OkHttpNetworkFetcherFactory(callFactory = { Http.client })) }
 		.memoryCache { MemoryCache.Builder().maxSizePercent(context, memoryShare).build() }
 		.diskCache { DiskCache.Builder().directory(context.cacheDir.resolve("images")).maxSizeBytes(600L * 1024 * 1024).build() }
 		.crossfade(true)

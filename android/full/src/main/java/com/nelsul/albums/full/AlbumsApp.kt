@@ -77,6 +77,7 @@ import kotlinx.serialization.Serializable
 @Serializable object ProfileRoute
 @Serializable object FriendsRoute
 @Serializable object PerformanceRoute
+@Serializable object StorageRoute
 @Serializable object NewProfileRoute
 
 /**
@@ -101,6 +102,8 @@ fun AlbumsApp(entry: Entry? = null, onEntryUsed: () -> Unit = {}) {
 		scope.launch {
 			Accounts.logout()
 			Repo.clear()
+			// The next person on this phone doesn't find this one's photos on it.
+			com.nelsul.albums.core.KeptPhotos.remove()
 			nav.navigate(WelcomeRoute) { popUpTo(0) { inclusive = true } }
 		}
 	}
@@ -185,8 +188,10 @@ fun AlbumsApp(entry: Entry? = null, onEntryUsed: () -> Unit = {}) {
 				}
 				composable<ProfileRoute> {
 					ProfileScreen(onBack = { nav.popBackStack() }, onFriends = { nav.navigate(FriendsRoute) { launchSingleTop = true } },
+						onStorage = { nav.navigate(StorageRoute) { launchSingleTop = true } },
 						onPerformance = { nav.navigate(PerformanceRoute) { launchSingleTop = true } }, onSignOut = signOut, onExpired = expired)
 				}
+				composable<StorageRoute> { com.nelsul.albums.full.feature.people.StorageScreen(onBack = { nav.popBackStack() }) }
 				composable<PerformanceRoute> { com.nelsul.albums.full.feature.people.PerformanceScreen(onBack = { nav.popBackStack() }) }
 				composable<FriendsRoute> {
 					FriendsScreen(onBack = { nav.popBackStack() }, onProfile = { nav.navigate(ProfileRoute) { popUpTo(ProfileRoute) { inclusive = true } } }, onExpired = expired)
