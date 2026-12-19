@@ -206,10 +206,10 @@ struct AlbumView: View {
 				VStack(alignment: .leading, spacing: 10) {
 					HStack(spacing: 8) {
 						let range = Trips.range(start, end)
-						if !range.isEmpty { Sticker(text: range, fill: p.pick, edge: p.pickEdge, ink: p.pickInk, tilt: p.straight ? 0 : -3, font: p.label(13)) }
+						if !range.isEmpty { KindTag(text: range, kind: kind, p: p) }
 						if let album {
 							Button { showMembers = true } label: {
-								Sticker(text: album.memberCount == 1 ? "1 pessoa ›" : "\(album.memberCount) pessoas ›", fill: p.second, edge: p.secondEdge, ink: p.secondInk, tilt: p.straight ? 0 : 2, font: p.label(13))
+								KindTag(text: album.memberCount == 1 ? "1 pessoa ›" : "\(album.memberCount) pessoas ›", kind: kind, p: p, role: .people)
 							}
 							.buttonStyle(.plain)
 							// The sticker is ~29 pt tall: the touch area reaches 44 without moving it.

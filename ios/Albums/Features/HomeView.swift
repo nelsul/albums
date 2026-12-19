@@ -42,7 +42,7 @@ struct HomeView: View {
 				if !others.isEmpty {
 					Text("Outros álbuns").font(Type.heading).foregroundStyle(Ink.text).padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 12)
 						.accessibilityAddTraits(.isHeader)
-					LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 260), spacing: 12)], spacing: 12) {
+					LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 260), spacing: 12)], spacing: 18) {
 						ForEach(others) { a in
 							NavigationLink(value: Route.album(a.id)) { SmallCard(album: a, cover: repo.coverOf(a)) }.buttonStyle(.plain)
 						}
@@ -243,13 +243,16 @@ private struct FeaturedCard: View {
 						.font(Type.text(13, .bold)).foregroundStyle(Ink.text)
 						.padding(.horizontal, 12).frame(height: 32)
 						.glassEffect(.regular, in: Capsule())
-						.padding(16)
+						.padding(album.albumKind == .other ? 16 : 22)
 				}
 			}
 			.overlay(alignment: .bottom) {
 				HStack(spacing: 12) {
 					VStack(alignment: .leading, spacing: 4) {
-						Text(album.title).font(Type.display(30)).foregroundStyle(Ink.text).lineLimit(typeSize.isAccessibilitySize ? 3 : 2).minimumScaleFactor(0.75)
+						Text(album.title).font(look.display(30))
+							.foregroundStyle(LinearGradient(colors: look.titleFill ?? [Ink.text], startPoint: .top, endPoint: .bottom))
+							.shadow(color: look.glow ?? .clear, radius: look.glow == nil ? 0 : 8)
+							.lineLimit(typeSize.isAccessibilitySize ? 3 : 2).minimumScaleFactor(0.75)
 						Text(subtitle).font(Type.text(14, .medium)).foregroundStyle(Ink.text.opacity(0.82)).lineLimit(2).minimumScaleFactor(0.85)
 					}
 					Spacer(minLength: 0)
@@ -262,9 +265,11 @@ private struct FeaturedCard: View {
 				}
 				.padding(.leading, 18).padding(.trailing, 14).padding(.vertical, 16)
 				.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-				.padding(12)
+				// Clear of the kind's frame.
+				.padding(album.albumKind == .other ? 12 : 18)
 			}
 			.clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+			.kindFrame(album.albumKind, radius: 32)
 			// The shadow of a plain shape behind (a shadow on the clipped card is drawn off screen).
 			.background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(Ink.bg).shadow(color: .black.opacity(0.45), radius: 30, y: 24))
 			.accessibilityElement(children: .ignore)
@@ -272,6 +277,8 @@ private struct FeaturedCard: View {
 			.accessibilityHint("Abre o álbum")
 			.accessibilityAddTraits(.isButton)
 	}
+
+	private var look: Palette { .of(album.albumKind) }
 
 	private var dayPill: String? {
 		guard album.albumKind == .trip, let s = Day(album.startsOn) else { return nil }
@@ -293,21 +300,26 @@ private struct FeaturedCard: View {
 private struct SmallCard: View {
 	let album: Album
 	let cover: String?
+	private var look: Palette { .of(album.albumKind) }
 
 	var body: some View {
 		Cover(kind: album.albumKind, url: cover, pixelSize: 600)
 			.frame(height: 190)
 			.overlay(alignment: .bottomLeading) {
 				VStack(alignment: .leading, spacing: 2) {
-					Text(album.title).font(Type.text(15, .heavy)).foregroundStyle(Ink.text).lineLimit(2).minimumScaleFactor(0.85)
-					Text(album.albumKind.label).font(Type.text(12, .medium)).foregroundStyle(Ink.text.opacity(0.85)).lineLimit(1)
+					Text(album.title).font(look.face == .grotesque ? Type.text(15, .heavy) : look.display(16))
+						.foregroundStyle(LinearGradient(colors: look.titleFill ?? [Ink.text], startPoint: .top, endPoint: .bottom))
+						.shadow(color: look.glow ?? .clear, radius: look.glow == nil ? 0 : 5)
+						.lineLimit(2).minimumScaleFactor(0.85)
+					Text(album.albumKind.label).font(look.label(12, .semibold)).foregroundStyle(album.albumKind == .other ? Ink.text.opacity(0.85) : look.pick).lineLimit(1)
 				}
 				.frame(maxWidth: .infinity, alignment: .leading)
 				.padding(.horizontal, 12).padding(.vertical, 10)
 				.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-				.padding(8)
+				.padding(album.albumKind == .other ? 8 : 11)
 			}
 			.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+			.kindFrame(album.albumKind, radius: 26, small: true)
 			.accessibilityElement(children: .combine)
 	}
 }

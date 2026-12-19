@@ -288,3 +288,280 @@ struct PageDots: View {
 		.accessibilityHidden(true)
 	}
 }
+
+// MARK: Tags
+
+/// A label on an album's cover (its dates, who's in), shaped by the kind: a stitched Nook-style pill
+/// on a trip, a gold-ruled invitation label at a wedding, a raffle ticket at a birthday, a trail sign on
+/// a day out, a neon sign on a night out, a gift tag at Christmas. Every kind's is different, so the
+/// covers don't all wear the same stickers.
+struct KindTag: View {
+	enum Role { case dates, people }
+	let text: String
+	let kind: AlbumKind
+	let p: Palette
+	var role = Role.dates
+
+	private var fill: Color { role == .dates ? p.pick : p.second }
+	private var edge: Color { role == .dates ? p.pickEdge : p.secondEdge }
+	private var ink: Color { role == .dates ? p.pickInk : p.secondInk }
+
+	var body: some View {
+		switch kind {
+		case .trip:
+			// A NookPhone-ish pill: an icon, round letters, a stitched line just inside, on its edge.
+			HStack(spacing: 5) {
+				Image(systemName: role == .dates ? "airplane" : "person.2.fill").font(.system(size: 11, weight: .heavy))
+				Text(text)
+			}
+			.font(p.label(13)).foregroundStyle(ink)
+			.padding(.horizontal, 13).padding(.vertical, 7)
+			.overlay(Capsule().inset(by: 3).strokeBorder(ink.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])))
+			.tactile(fill, edge: edge)
+			.rotationEffect(.degrees(role == .dates ? -3 : 2))
+		case .wedding:
+			// An invitation's label: dark, ruled twice in gold, small capitals.
+			Text(text.uppercased()).font(.system(size: 12, weight: .semibold, design: .serif)).tracking(1.6)
+				.foregroundStyle(role == .dates ? p.pick : p.accent)
+				.padding(.horizontal, 14).padding(.vertical, 7)
+				.background(.black.opacity(0.45), in: Rectangle())
+				.overlay(Rectangle().strokeBorder(p.accent.opacity(0.9), lineWidth: 1))
+				.overlay(Rectangle().inset(by: 3).strokeBorder(p.accent.opacity(0.45), lineWidth: 0.6))
+		case .birthday:
+			// A raffle ticket: zigzag ends, a dashed tear line, tilted.
+			HStack(spacing: 7) {
+				Image(systemName: role == .dates ? "gift.fill" : "party.popper.fill").font(.system(size: 11, weight: .bold))
+				Rectangle().fill(ink.opacity(0.35)).frame(width: 1, height: 16)
+				Text(text)
+			}
+			.font(p.label(13)).foregroundStyle(ink)
+			.padding(.horizontal, 15).padding(.vertical, 7)
+			.background(ZigzagTicket().fill(edge).offset(y: 3))
+			.background(ZigzagTicket().fill(fill))
+			.rotationEffect(.degrees(role == .dates ? -5 : 4))
+		case .dayOut:
+			// A trail sign pointing on.
+			HStack(spacing: 5) {
+				Image(systemName: role == .dates ? "sun.max.fill" : "figure.walk").font(.system(size: 11, weight: .bold))
+				Text(text)
+			}
+			.font(p.label(13)).foregroundStyle(ink)
+			.padding(.leading, 11).padding(.trailing, 20).padding(.vertical, 7)
+			.background(Signpost().fill(edge).offset(y: 3))
+			.background(Signpost().fill(fill))
+		case .nightOut:
+			// A neon sign: a glowing tube around glowing letters.
+			let tube = role == .dates ? p.pick : p.accent
+			Text(text).font(p.label(13)).foregroundStyle(.white)
+				.shadow(color: tube, radius: 4).shadow(color: tube, radius: 1)
+				.padding(.horizontal, 13).padding(.vertical, 7)
+				.background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+				.overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(tube, lineWidth: 2).shadow(color: tube, radius: 6))
+		case .christmas:
+			// A gift tag on its string.
+			HStack(spacing: 5) {
+				Image(systemName: role == .dates ? "star.fill" : "gift.fill").font(.system(size: 10, weight: .bold))
+				Text(text)
+			}
+			.font(p.label(13)).foregroundStyle(role == .dates ? Color(hex: 0xA01B2D) : Color(hex: 0xFFF8EC))
+			.padding(.leading, 24).padding(.trailing, 12).padding(.vertical, 7)
+			.background(GiftTag().fill(role == .dates ? Color(hex: 0xFFF8EC) : Color(hex: 0xC41E34), style: FillStyle(eoFill: true)))
+			.overlay(alignment: .leading) {
+				// The string through the hole.
+				Path { s in s.move(to: CGPoint(x: 9, y: 14)); s.addQuadCurve(to: CGPoint(x: -10, y: 2), control: CGPoint(x: -2, y: 18)) }
+					.stroke(Color(hex: 0xF2C14E), lineWidth: 1.4)
+			}
+			.rotationEffect(.degrees(role == .dates ? -4 : 3))
+		default:
+			Sticker(text: text, fill: fill, edge: edge, ink: ink, tilt: role == .dates ? -3 : 2, font: p.label(13))
+		}
+	}
+}
+
+/// A ticket's outline with zigzag ends.
+nonisolated struct ZigzagTicket: Shape {
+	func path(in r: CGRect) -> Path {
+		var path = Path()
+		let teeth = max(3, Int(r.height / 6)), step = r.height / CGFloat(teeth), depth: CGFloat = 5
+		path.move(to: CGPoint(x: r.minX, y: r.minY))
+		path.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+		for i in 0..<teeth {
+			path.addLine(to: CGPoint(x: r.maxX - depth, y: r.minY + step * (CGFloat(i) + 0.5)))
+			path.addLine(to: CGPoint(x: r.maxX, y: r.minY + step * CGFloat(i + 1)))
+		}
+		path.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+		for i in (0..<teeth).reversed() {
+			path.addLine(to: CGPoint(x: r.minX + depth, y: r.minY + step * (CGFloat(i) + 0.5)))
+			path.addLine(to: CGPoint(x: r.minX, y: r.minY + step * CGFloat(i)))
+		}
+		path.closeSubpath()
+		return path
+	}
+}
+
+/// A sign with its right end pointed.
+nonisolated struct Signpost: Shape {
+	func path(in r: CGRect) -> Path {
+		let point = min(12, r.height / 2), radius: CGFloat = 6
+		var path = Path()
+		path.move(to: CGPoint(x: r.minX + radius, y: r.minY))
+		path.addLine(to: CGPoint(x: r.maxX - point, y: r.minY))
+		path.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+		path.addLine(to: CGPoint(x: r.maxX - point, y: r.maxY))
+		path.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
+		path.addArc(center: CGPoint(x: r.minX + radius, y: r.maxY - radius), radius: radius, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+		path.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+		path.addArc(center: CGPoint(x: r.minX + radius, y: r.minY + radius), radius: radius, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+		path.closeSubpath()
+		return path
+	}
+}
+
+/// A gift tag: the left end cut to a point, with a hole for its string (fill it even-odd).
+nonisolated struct GiftTag: Shape {
+	func path(in r: CGRect) -> Path {
+		let cut = min(12, r.height / 2), radius: CGFloat = 5
+		var path = Path()
+		path.move(to: CGPoint(x: r.minX + cut, y: r.minY))
+		path.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
+		path.addArc(center: CGPoint(x: r.maxX - radius, y: r.minY + radius), radius: radius, startAngle: .degrees(270), endAngle: .degrees(0), clockwise: false)
+		path.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
+		path.addArc(center: CGPoint(x: r.maxX - radius, y: r.maxY - radius), radius: radius, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+		path.addLine(to: CGPoint(x: r.minX + cut, y: r.maxY))
+		path.addLine(to: CGPoint(x: r.minX, y: r.midY))
+		path.closeSubpath()
+		path.addEllipse(in: CGRect(x: r.minX + cut - 3, y: r.midY - 3, width: 6, height: 6))
+		return path
+	}
+}
+
+// MARK: Frames
+
+/// A frame around an album's card in the list, in its kind's theme, so each album is told apart before
+/// it's opened: cream paper stitched round a trip, a double gold rule round a wedding, party colors and
+/// bunting round a birthday, a postcard's white border and stamp round a day out, a neon tube round a
+/// night out, a candy cane round Christmas. On top of the card's own clip, inside its corners.
+struct KindFrame: ViewModifier {
+	let kind: AlbumKind
+	let radius: CGFloat
+	/// Thinner on the small cards.
+	var small = false
+
+	func body(content: Content) -> some View {
+		let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+		let w: CGFloat = small ? 5 : 8
+		switch kind {
+		case .trip:
+			content
+				.overlay(shape.strokeBorder(Color(hex: 0xFBF4DA), lineWidth: w))
+				.overlay(shape.inset(by: w - 3).strokeBorder(Color(hex: 0x6B5333).opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [4, 4])))
+				.overlay(alignment: .topTrailing) { badge("leaf.fill", fill: Color(hex: 0x9BDB6E), ink: Color(hex: 0x21430F)) }
+				.background(shape.fill(Color(hex: 0xC9B98C)).offset(y: small ? 4 : 6))
+		case .wedding:
+			content
+				.overlay(shape.inset(by: small ? 6 : 9).strokeBorder(Color(hex: 0xE9C877), lineWidth: 1.2))
+				.overlay(shape.inset(by: small ? 9 : 13).strokeBorder(Color(hex: 0xE9C877).opacity(0.55), lineWidth: 0.6))
+				.overlay(shape.strokeBorder(Color(hex: 0xC79A3E), lineWidth: 1))
+		case .birthday:
+			content
+				.overlay(alignment: .top) { Bunting(flags: small ? 6 : 12).frame(height: small ? 16 : 26).padding(.horizontal, radius * 0.5) }
+				.overlay(shape.strokeBorder(AngularGradient(colors: [Color(hex: 0xFF5FA2), Ink.butter, Ink.mint, Ink.sky, Color(hex: 0xFF5FA2)], center: .center), lineWidth: w * 0.8))
+		case .dayOut:
+			content
+				.overlay(shape.strokeBorder(.white, lineWidth: w))
+				.overlay(alignment: .topTrailing) { Stamp(small: small).padding(small ? 9 : 14) }
+		case .nightOut:
+			content
+				.overlay(shape.inset(by: 2).strokeBorder(Color(hex: 0x3BF0FF).opacity(0.7), lineWidth: 1))
+				.overlay(shape.strokeBorder(Color(hex: 0xFF2E93), lineWidth: small ? 2.5 : 3))
+				.background(shape.fill(Color(hex: 0xFF2E93)).blur(radius: small ? 8 : 14).opacity(0.55))
+		case .christmas:
+			content
+				.overlay(shape.strokeBorder(Color(hex: 0xFFF8EC), lineWidth: w))
+				.overlay(shape.inset(by: w / 2).stroke(Color(hex: 0xD7263D), style: StrokeStyle(lineWidth: w, dash: [w * 1.4, w * 1.4])))
+				.overlay(alignment: .top) { Image(systemName: "star.fill").font(.system(size: small ? 13 : 18, weight: .bold)).foregroundStyle(Color(hex: 0xF2C14E)).shadow(color: .black.opacity(0.4), radius: 2).offset(y: small ? -2 : -4).accessibilityHidden(true) }
+		default:
+			content
+		}
+	}
+
+	private func badge(_ symbol: String, fill: Color, ink: Color) -> some View {
+		Image(systemName: symbol).font(.system(size: small ? 12 : 16, weight: .heavy)).foregroundStyle(ink)
+			.frame(width: small ? 26 : 36, height: small ? 26 : 36)
+			.background(Circle().fill(Color(hex: 0x5FA33B)).offset(y: 2))
+			.background(Circle().fill(fill))
+			.padding(small ? 8 : 12)
+			.accessibilityHidden(true)
+	}
+}
+
+/// Party flags hanging from the top edge.
+private struct Bunting: View {
+	let flags: Int
+	var body: some View {
+		Canvas { ctx, size in
+			let colors: [Color] = [Ink.butter, Color(hex: 0xFF5FA2), Ink.mint, Ink.sky, Ink.peach]
+			let step = size.width / CGFloat(flags)
+			func y(_ x: CGFloat) -> CGFloat { let t = x / size.width; return 2 + size.height * 0.5 * t * (1 - t) }
+			var string = Path()
+			string.move(to: CGPoint(x: 0, y: y(0)))
+			var x: CGFloat = 0
+			while x <= size.width { string.addLine(to: CGPoint(x: x, y: y(x))); x += 6 }
+			ctx.stroke(string, with: .color(.white.opacity(0.85)), lineWidth: 1)
+			for i in 0..<flags {
+				let a = CGFloat(i) * step + step * 0.1, b = a + step * 0.8
+				var flag = Path()
+				flag.move(to: CGPoint(x: a, y: y(a)))
+				flag.addLine(to: CGPoint(x: b, y: y(b)))
+				flag.addLine(to: CGPoint(x: (a + b) / 2, y: y((a + b) / 2) + size.height * 0.62))
+				flag.closeSubpath()
+				ctx.fill(flag, with: .color(colors[i % colors.count]))
+			}
+		}
+		.allowsHitTesting(false)
+		.accessibilityHidden(true)
+	}
+}
+
+/// A postage stamp: a sun on sky blue, with a perforated white edge.
+private struct Stamp: View {
+	let small: Bool
+	var body: some View {
+		let w: CGFloat = small ? 30 : 44, h: CGFloat = small ? 36 : 52
+		Canvas { ctx, size in
+			ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
+			// Perforations: half-circles bitten out of the edge.
+			let r: CGFloat = small ? 1.6 : 2.2
+			var holes = Path()
+			var x = r * 2
+			while x < size.width - r { holes.addEllipse(in: CGRect(x: x - r, y: -r, width: r * 2, height: r * 2)); holes.addEllipse(in: CGRect(x: x - r, y: size.height - r, width: r * 2, height: r * 2)); x += r * 3.2 }
+			var y = r * 2
+			while y < size.height - r { holes.addEllipse(in: CGRect(x: -r, y: y - r, width: r * 2, height: r * 2)); holes.addEllipse(in: CGRect(x: size.width - r, y: y - r, width: r * 2, height: r * 2)); y += r * 3.2 }
+			ctx.blendMode = .destinationOut
+			ctx.fill(holes, with: .color(.black))
+			ctx.blendMode = .normal
+			let inner = CGRect(x: 4, y: 4, width: size.width - 8, height: size.height - 8)
+			ctx.fill(Path(inner), with: .color(Ink.sky))
+			let sun = CGPoint(x: inner.midX, y: inner.midY - inner.height * 0.08)
+			let sr = inner.width * 0.22
+			ctx.fill(Path(ellipseIn: CGRect(x: sun.x - sr, y: sun.y - sr, width: sr * 2, height: sr * 2)), with: .color(Ink.butter))
+			var hill = Path()
+			hill.move(to: CGPoint(x: inner.minX, y: inner.maxY))
+			hill.addQuadCurve(to: CGPoint(x: inner.maxX, y: inner.maxY), control: CGPoint(x: inner.midX, y: inner.maxY - inner.height * 0.55))
+			ctx.fill(hill, with: .color(Color(hex: 0x2F7A52)))
+		}
+		.frame(width: w, height: h)
+		.compositingGroup()
+		.rotationEffect(.degrees(6))
+		.shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+		.allowsHitTesting(false)
+		.accessibilityHidden(true)
+	}
+}
+
+extension View {
+	/// The kind's frame around a card in the list (`KindFrame`).
+	func kindFrame(_ kind: AlbumKind, radius: CGFloat, small: Bool = false) -> some View {
+		modifier(KindFrame(kind: kind, radius: radius, small: small))
+	}
+}
