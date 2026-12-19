@@ -80,7 +80,8 @@ struct AlbumView: View {
 								}
 								headerAction("Cancelar", p) { selecting = false; chosen = [] }
 							} else {
-								Text(selected.map { "Dia \($0)" } ?? "Todas as fotos").font(.app(size: 17, weight: .heavy)).foregroundStyle(p.text)
+								if let symbol = p.symbol { Image(systemName: symbol).font(.app(size: 15, weight: .bold)).foregroundStyle(p.pick).padding(.trailing, 6).accessibilityHidden(true) }
+								Text(selected.map { "Dia \($0)" } ?? "Todas as fotos").font(p.face == .system ? .app(size: 17, weight: .heavy) : p.display(18)).foregroundStyle(p.text)
 								Spacer()
 								if feed != nil { Text("\(n) \(n == 1 ? "item" : "itens")").font(Type.small).foregroundStyle(p.muted) }
 								if items.contains(where: \.canSave) { headerAction("Selecionar", p) { selecting = true } }
@@ -133,6 +134,9 @@ struct AlbumView: View {
 						}
 					}
 					.padding(.horizontal, 16)
+					// Printed paper behind the days and the title only (a canvas as tall as the whole grid would
+					// cost an iPhone 8 a lot).
+					.background(alignment: .top) { if p.dotted { PageDots().frame(height: 130) } }
 				}
 				.padding(.bottom, 130)
 			}
@@ -292,24 +296,35 @@ private struct Hero: View {
 		ZStack(alignment: .bottomLeading) {
 			Cover(kind: album.albumKind, url: cover)
 				.frame(height: 270)
-				.overlay(LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: palette.bg.opacity(0.8), location: 0.75), .init(color: palette.bg, location: 1)],
-					startPoint: .top, endPoint: .bottom))
+				.overlay { CoverDecor(kind: album.albumKind) }
+				// Into the page's color, or (under a silhouette) only darker, so the silhouette shows.
+				.overlay(LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: (palette.fades ? palette.bg : .black).opacity(palette.fades ? 0.8 : 0.35), location: 0.75),
+					.init(color: palette.fades ? palette.bg : .black.opacity(0.55), location: 1)], startPoint: .top, endPoint: .bottom))
+				.overlay(alignment: .bottom) { if palette.edge > 0 { CoverEdge(kind: album.albumKind, p: palette) } }
+				.clipped()
 			VStack(alignment: .leading, spacing: 4) {
-				HStack(spacing: 6) {
+				HStack(spacing: 8) {
 					let range = Trips.range(start, end)
-					if !range.isEmpty { Sticker(text: range, color: Stickers.butter, rotation: -3) }
-					// Who's in: a tap opens the list (44 pt tall to tap; the sticker stays small).
+					if !range.isEmpty { KindTag(text: range, kind: album.albumKind, p: palette) }
+					// Who's in: a tap opens the list (44 pt tall to tap; the tag stays small).
 					Button(action: people) {
-						Sticker(text: "\(album.memberCount) \(album.memberCount == 1 ? "pessoa" : "pessoas") ›", color: Stickers.peach, rotation: 2).touchTarget()
+						KindTag(text: "\(album.memberCount) \(album.memberCount == 1 ? "pessoa" : "pessoas") ›", kind: album.albumKind, p: palette, role: .people).touchTarget()
 					}
 					.buttonStyle(.plain)
 					.accessibilityLabel("Ver pessoas")
 				}
 				.padding(.bottom, 4)
-				Text(album.title).font(Type.display).foregroundStyle(palette.text).lineLimit(2)
-				if !album.place.isEmpty { Text(album.place).font(.app(size: 13)).foregroundStyle(palette.soft) }
+				Text(album.title).font(palette.display(34))
+					.foregroundStyle(LinearGradient(colors: palette.titleFill ?? [palette.text], startPoint: .top, endPoint: .bottom))
+					.shadow(color: palette.glow ?? .clear, radius: palette.glow == nil ? 0 : 10)
+					// Over a photo that isn't faded into the page, the words need their own shade.
+					.shadow(color: .black.opacity(palette.fades ? 0 : 0.45), radius: 5, y: 2)
+					.lineLimit(2)
+				if !album.place.isEmpty { Text(album.place).font(.app(size: 13)).foregroundStyle(palette.soft).shadow(color: .black.opacity(palette.fades ? 0 : 0.45), radius: 4) }
 			}
 			.padding(.horizontal, 16)
+			// Right above the cover's themed edge (a tall one, the sun over the hills, only on its low part).
+			.padding(.bottom, min(palette.edge, 44))
 		}
 		.overlay(alignment: .top) {
 			HStack {
@@ -394,16 +409,18 @@ private struct Ticket: View {
 	var body: some View {
 		Button(action: action) {
 			VStack(spacing: 0) {
-				Text(top).font(.app(size: 10, weight: .heavy)).kerning(0.8).opacity(0.75)
-				if !big.isEmpty { Text(big).font(.app(size: 20, weight: .heavy)) }
+				Text(top).font(palette.label(10)).kerning(0.8).opacity(0.75)
+				if !big.isEmpty { Text(big).font(palette.label(20)) }
 			}
-			.foregroundStyle(on ? palette.pickInk : palette.text)
+			.foregroundStyle(on ? palette.pickInk : (palette.card?.ink ?? palette.text))
 			.frame(width: big.isEmpty ? 64 : 58, height: 58)
-			.background(on ? palette.pick : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+			.background(on ? palette.pick : (palette.card?.fill ?? palette.surface), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 			// The notches of a boarding pass: two holes in the background color.
 			.overlay(HStack { Circle().frame(width: 10, height: 10).offset(x: -5); Spacer(); Circle().frame(width: 10, height: 10).offset(x: 5) }
 				.foregroundStyle(palette.bg))
-			.background(on ? palette.pickEdge : palette.ticketEdge, in: RoundedRectangle(cornerRadius: 16, style: .continuous).offset(y: 4))
+			.background(on ? palette.pickEdge : (palette.card?.edge ?? palette.ticketEdge), in: RoundedRectangle(cornerRadius: 16, style: .continuous).offset(y: 4))
+			// The picked card leans, like a note pinned on a board.
+			.rotationEffect(.degrees(on && palette.card != nil ? -3 : 0))
 		}
 		.buttonStyle(PressDownStyle())
 		.padding(.bottom, 4)
@@ -423,6 +440,8 @@ private struct Tile: View {
 					if media.isVideo { LinearGradient(colors: [Color(hex: 0x26445C), Color(hex: 0x14202C)], startPoint: .topLeading, endPoint: .bottomTrailing) }
 					ProgressiveImage(media: media, full: false)
 				}
+				// Round corners where the kind has them (a trip's photos are stickers on the page).
+				.clipShape(RoundedRectangle(cornerRadius: palette.tileRadius, style: .continuous))
 			}
 			.overlay(alignment: .bottomTrailing) {
 				if media.isVideo {

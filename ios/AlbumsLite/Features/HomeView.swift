@@ -46,7 +46,7 @@ struct HomeView: View {
 						FeaturedCard(album: featured, cover: repo.coverOf(featured)) { repo.path.append(.album(featured.id)) }
 						if !others.isEmpty {
 							Text("Outros álbuns").font(Type.heading).foregroundStyle(AppColors.text).padding(.leading, 16).padding(.top, 20).padding(.bottom, 10)
-							LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+							LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 16) {
 								ForEach(others) { a in
 									SmallCard(album: a, cover: repo.coverOf(a)) { repo.path.append(.album(a.id)) }
 								}
@@ -224,6 +224,7 @@ private struct FeaturedCard: View {
 	let album: Album
 	let cover: String?
 	let open: () -> Void
+	private var look: AlbumPalette { .of(album.albumKind) }
 
 	var body: some View {
 		let start = Day(album.startsOn), end = Day(album.endsOn ?? album.startsOn)
@@ -237,13 +238,16 @@ private struct FeaturedCard: View {
 							Circle().fill(AppColors.live).frame(width: 8, height: 8)
 							Text(start != nil && end != start ? "Dia \(day) de \(Trips.days(start, end).count)" : "Hoje").font(Type.small).foregroundStyle(AppColors.text)
 						}
-						.padding(.horizontal, 10).frame(height: 28).glass(Capsule()).padding(12)
+						.padding(.horizontal, 10).frame(height: 28).glass(Capsule()).padding(album.albumKind == .other ? 12 : 18)
 					}
 				}
 				.overlay(alignment: .bottom) {
 					HStack {
 						VStack(alignment: .leading, spacing: 2) {
-							Text(album.title).font(.app(size: 24, weight: .heavy)).foregroundStyle(AppColors.text).lineLimit(1)
+							Text(album.title).font(look.display(24))
+								.foregroundStyle(LinearGradient(colors: look.titleFill ?? [AppColors.text], startPoint: .top, endPoint: .bottom))
+								.shadow(color: look.glow ?? .clear, radius: look.glow == nil ? 0 : 6)
+								.lineLimit(1)
 							Text([album.albumKind.label, Trips.range(start, Day(album.endsOn)), "\(album.memberCount) \(album.memberCount == 1 ? "pessoa" : "pessoas")"]
 								.filter { !$0.isEmpty }.joined(separator: " · "))
 								.font(Type.small).foregroundStyle(AppColors.muted).lineLimit(1)
@@ -254,9 +258,11 @@ private struct FeaturedCard: View {
 					}
 					.padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
 					.glass(RoundedRectangle(cornerRadius: 20, style: .continuous))
-					.padding(10)
+					// Clear of the kind's frame.
+					.padding(album.albumKind == .other ? 10 : 16)
 				}
 				.clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+				.kindFrame(album.albumKind, radius: 28)
 		}
 		.buttonStyle(.plain)
 		.padding(.horizontal, 16).padding(.top, 14)
@@ -268,6 +274,7 @@ private struct SmallCard: View {
 	let album: Album
 	let cover: String?
 	let open: () -> Void
+	private var look: AlbumPalette { .of(album.albumKind) }
 
 	var body: some View {
 		Button(action: open) {
@@ -275,15 +282,19 @@ private struct SmallCard: View {
 				.frame(height: 140)
 				.overlay(alignment: .bottom) {
 					VStack(alignment: .leading, spacing: 0) {
-						Text(album.title).font(.app(size: 15, weight: .bold)).foregroundStyle(AppColors.text).lineLimit(1)
-						Text(album.albumKind.label).font(Type.small).foregroundStyle(AppColors.muted)
+						Text(album.title).font(look.face == .system ? .app(size: 15, weight: .bold) : look.display(15))
+							.foregroundStyle(LinearGradient(colors: look.titleFill ?? [AppColors.text], startPoint: .top, endPoint: .bottom))
+							.shadow(color: look.glow ?? .clear, radius: look.glow == nil ? 0 : 4)
+							.lineLimit(1)
+						Text(album.albumKind.label).font(look.label(12, .semibold)).foregroundStyle(album.albumKind == .other ? AppColors.muted : look.pick)
 					}
 					.frame(maxWidth: .infinity, alignment: .leading)
 					.padding(.horizontal, 10).padding(.vertical, 8)
 					.glass(RoundedRectangle(cornerRadius: 14, style: .continuous))
-					.padding(6)
+					.padding(album.albumKind == .other ? 6 : 9)
 				}
 				.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+				.kindFrame(album.albumKind, radius: 20, small: true)
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("Abrir \(album.title)")

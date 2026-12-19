@@ -2,8 +2,8 @@ import AlbumsKit
 import SwiftUI
 
 // The app outside albums follows Apple Invites: near-black, photos first, glass panels, white pills.
-// Inside a trip album: Cotinha's warmth with an island feel, in blue. Same tokens as Android
-// (android/lite/.../ui/Theme.kt).
+// Inside an album, its kind's look (`AlbumPalette`, `KindDecor.swift`): a trip is an island in the
+// spirit of Animal Crossing: New Horizons. Same tokens as Android (android/lite/.../ui/Theme.kt).
 
 extension Color {
 	init(hex: UInt32, alpha: Double = 1) {
@@ -92,8 +92,8 @@ func scaledSize(_ size: CGFloat) -> CGFloat {
 	return UIFontMetrics.default.scaledValue(for: size, compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
 }
 
-/// The colors an album's screens use. Trips and Christmas have their own; the other kinds use the app's.
-/// The same as Android's AlbumPalette.
+/// The colors an album's screens use, and how each kind dresses its album (`KindDecor.swift`). The same
+/// as Android's AlbumPalette and the full app's Palette.
 struct AlbumPalette {
 	let bg, surface, text, muted, dashed, accent, accentInk, accentEdge, ticketEdge: Color
 	/// Floating controls over the photos.
@@ -114,30 +114,115 @@ struct AlbumPalette {
 	/// unless it's too dark to read there (Christmas red on pine).
 	let accentText: Color
 
-	static let trip = AlbumPalette(bg: TripColors.bg, surface: TripColors.surface2, text: TripColors.text, muted: TripColors.muted, dashed: TripColors.dashed,
-		accent: TripColors.accent, accentInk: TripColors.accentInk, accentEdge: TripColors.accentShadow, ticketEdge: TripColors.pressedShadow,
-		glass: TripColors.glass, soft: TripColors.soft, tile: TripColors.surface, line: TripColors.line,
-		pick: Stickers.butter.fill, pickEdge: Stickers.butter.edge, pickInk: Stickers.butter.ink, link: Stickers.peach.fill, ok: Stickers.mint.fill, okInk: Stickers.mint.ink, accentText: TripColors.accent)
+	// Each kind's dress (the same as the full app's Palette, Albums/UI/Theme.swift).
+	/// The people tag on the cover; the dates tag is `pick`.
+	var second = Stickers.peach
+	/// Solid cards for the day tickets (a trip's cream paper); the surface otherwise.
+	var card: StickerColor?
+	enum Face { case system, serif, rounded }
+	/// The album's title: the system's letters, a serif (weddings), or round ones (trips).
+	var face = Face.system
+	/// The title's colors, top to bottom (gold leaf at a wedding); the text color without them.
+	var titleFill: [Color]?
+	/// A glow behind the title (night out).
+	var glow: Color?
+	/// How tall the cover's themed edge is (`CoverEdge`): 0 for none.
+	var edge: CGFloat = 0
+	/// The cover fades into the page at the bottom; under a silhouette it only darkens.
+	var fades = true
+	/// A symbol before the section's title.
+	var symbol: String?
+	/// Pale dots behind the page under the cover (a trip's printed paper).
+	var dotted = false
+	/// How round the photos' corners are in the grid.
+	var tileRadius: CGFloat = 0
+
+	/// The album's title, set in the kind's letters.
+	@MainActor func display(_ size: CGFloat) -> Font {
+		switch face {
+		case .serif: .system(size: scaledSize(size), weight: .semibold, design: .serif)
+		case .rounded: .system(size: scaledSize(size), weight: .black, design: .rounded)
+		case .system: .app(size: size, weight: .heavy)
+		}
+	}
+
+	/// Small words in a shape (a tag, a ticket).
+	@MainActor func label(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font {
+		face == .rounded ? .system(size: scaledSize(size), weight: weight, design: .rounded) : .app(size: size, weight: weight)
+	}
+
+	/// An island getaway, in the spirit of Animal Crossing: New Horizons: sea-green pages, cream paper
+	/// tickets with brown ink, sunny yellow, leaf green, round letters, waves under the cover.
+	static let trip = AlbumPalette(bg: Color(hex: 0x0B6A63), surface: Color(hex: 0x167A72), text: Color(hex: 0xFFFBEA), muted: Color(hex: 0xC8EFE6), dashed: Color(hex: 0x5FB8AE),
+		accent: Color(hex: 0xFFD23F), accentInk: Color(hex: 0x5B4420), accentEdge: Color(hex: 0xC9980F), ticketEdge: Color(hex: 0x07504A),
+		glass: Color(argb: 0x99074E48), soft: Color(hex: 0xE6F7F2), tile: Color(hex: 0x0E5E58), line: Color(hex: 0x2A8C83),
+		pick: Color(hex: 0xFFD23F), pickEdge: Color(hex: 0xC9980F), pickInk: Color(hex: 0x5B4420), link: Color(hex: 0xFFD23F), ok: Stickers.mint.fill, okInk: Stickers.mint.ink, accentText: Color(hex: 0xFFD23F),
+		second: StickerColor(fill: Color(hex: 0x9BDB6E), edge: Color(hex: 0x5FA33B), ink: Color(hex: 0x21430F)),
+		card: StickerColor(fill: Color(hex: 0xFBF4DA), edge: Color(hex: 0xC9B98C), ink: Color(hex: 0x6B5333)),
+		face: .rounded, edge: 40, fades: false, symbol: "leaf.fill", dotted: true, tileRadius: 10)
 	static let plain = AlbumPalette(bg: AppColors.bg, surface: Color(hex: 0x1C1C22), text: AppColors.text, muted: AppColors.muted, dashed: Color(hex: 0x3A3A44),
 		accent: AppColors.pill, accentInk: AppColors.pillInk, accentEdge: Color(hex: 0x9A9AA4), ticketEdge: Color(hex: 0x0E0E12),
 		glass: AppColors.glass, soft: Color(hex: 0xD1D1D6), tile: Color(hex: 0x16161C), line: Color(hex: 0x2A2A32),
 		pick: AppColors.pill, pickEdge: Color(hex: 0x9A9AA4), pickInk: AppColors.pillInk, link: AppColors.text, ok: AppColors.pill, okInk: AppColors.pillInk, accentText: AppColors.pill)
 
-	/// A winter night: pine green, Christmas red for the main button, gold for what's chosen, cream text.
-	/// The full app's colors, without its snow (Lite draws no decorations).
+	/// A winter night: pine green, Christmas red for the main button, gold for what's chosen, cream text,
+	/// snow on the cover and a string of lights under it.
 	static let christmas = AlbumPalette(bg: Color(hex: 0x0B1A12), surface: Color(hex: 0x1F2C24), text: Color(hex: 0xFFF8EC), muted: Color(hex: 0xB9C9B4),
 		dashed: Color(hex: 0x3F4A40), accent: Color(hex: 0xD7263D), accentInk: Color(hex: 0xFFF8EC), accentEdge: Color(hex: 0xA01B2D), ticketEdge: Color(hex: 0x111F17),
 		glass: Color(argb: 0x990B1A12), soft: Color(hex: 0xC8C6BB), tile: Color(hex: 0x17251C), line: Color(hex: 0x2C382F),
 		pick: Color(hex: 0xF2C14E), pickEdge: Color(hex: 0xB8891F), pickInk: Color(hex: 0x2A1C00), link: Color(hex: 0xF2C14E),
-		ok: Stickers.mint.fill, okInk: Stickers.mint.ink, accentText: Color(hex: 0xF2C14E))
+		ok: Stickers.mint.fill, okInk: Stickers.mint.ink, accentText: Color(hex: 0xF2C14E),
+		second: StickerColor(fill: Color(hex: 0xC41E34), edge: Color(hex: 0xA01B2D), ink: Color(hex: 0xFFF8EC)),
+		edge: 34, symbol: "snowflake")
+
+	/// An invitation: warm darks, champagne and gold leaf, a serif title.
+	static let wedding = made(bg: 0x15110C, text: 0xF6EEDF, muted: 0xC9B99B, accent: 0xD9B45A, accentEdge: 0xA2802F, accentInk: 0x241A05,
+		pick: StickerColor(fill: Color(hex: 0xF3E3C3), edge: Color(hex: 0xC9B38A), ink: Color(hex: 0x2A2010)),
+		second: StickerColor(fill: Color(hex: 0xD9B45A), edge: Color(hex: 0xA2802F), ink: Color(hex: 0x241A05)),
+		face: .serif, titleFill: [Color(hex: 0xFFF3D6), Color(hex: 0xE9C877), Color(hex: 0xC79A3E)], edge: 22, symbol: "heart.fill")
+	/// Party: deep purple, hot pink, butter, confetti, balloons and bunting.
+	static let birthday = made(bg: 0x170D22, text: 0xFFF4FB, muted: 0xCDB3DA, accent: 0xFF5FA2, accentEdge: 0xC2306F, accentInk: 0x3A0A1E,
+		pick: Stickers.butter, second: Stickers.sky, edge: 32, symbol: "party.popper.fill")
+	/// A day at the park: deep green, mint, sky-blue picks, hills with the sun behind them.
+	static let dayOut = made(bg: 0x0B1712, text: 0xF1FBF5, muted: 0xA6C7B6, accent: 0x7EE0B0, accentEdge: 0x48A87C, accentInk: 0x0A2A1A,
+		pick: Stickers.sky, second: Stickers.butter, edge: 84, fades: false, symbol: "sun.max.fill")
+	/// Neon: near black, pink and cyan, a glowing title over a skyline.
+	static let nightOut = made(bg: 0x07050E, text: 0xFFF2FA, muted: 0xB9A7C9, accent: 0xFF2E93, accentEdge: 0xB0105F, accentInk: 0x2B0016,
+		pick: StickerColor(fill: Color(hex: 0x3BF0FF), edge: Color(hex: 0x0FA8B8), ink: Color(hex: 0x00262B)),
+		second: StickerColor(fill: Color(hex: 0xFF2E93), edge: Color(hex: 0xB0105F), ink: Color(hex: 0xFFF2FA)),
+		glow: Color(hex: 0xFF2E93), edge: 54, fades: false, symbol: "moon.stars.fill")
+
+	/// A kind's palette from its few colors: the surfaces are the background lifted toward the text
+	/// (as Android's `palette()`).
+	private static func made(bg: UInt32, text: UInt32, muted: UInt32, accent: UInt32, accentEdge: UInt32, accentInk: UInt32,
+		pick: StickerColor, second: StickerColor, face: Face = .system, titleFill: [Color]? = nil, glow: Color? = nil,
+		edge: CGFloat, fades: Bool = true, symbol: String) -> AlbumPalette {
+		func lift(_ t: Double) -> Color { mixed(bg, text, t) }
+		return AlbumPalette(bg: Color(hex: bg), surface: lift(0.10), text: Color(hex: text), muted: Color(hex: muted), dashed: lift(0.25),
+			accent: Color(hex: accent), accentInk: Color(hex: accentInk), accentEdge: Color(hex: accentEdge), ticketEdge: lift(0.03),
+			glass: Color(hex: bg, alpha: 0.6), soft: lift(0.8), tile: lift(0.06), line: lift(0.16),
+			pick: pick.fill, pickEdge: pick.edge, pickInk: pick.ink, link: Color(hex: accent), ok: Stickers.mint.fill, okInk: Stickers.mint.ink, accentText: Color(hex: accent),
+			second: second, face: face, titleFill: titleFill, glow: glow, edge: edge, fades: fades, symbol: symbol)
+	}
 
 	static func of(_ kind: AlbumKind) -> AlbumPalette {
 		switch kind {
 		case .trip: .trip
 		case .christmas: .christmas
+		case .wedding: .wedding
+		case .birthday: .birthday
+		case .dayOut: .dayOut
+		case .nightOut: .nightOut
 		default: .plain
 		}
 	}
+}
+
+/// Between two colors (0xRRGGBB), `t` of the way from `a` to `b`.
+func mixed(_ a: UInt32, _ b: UInt32, _ t: Double) -> Color {
+	func c(_ x: UInt32, _ shift: UInt32) -> Double { Double((x >> shift) & 0xFF) / 255 }
+	func m(_ shift: UInt32) -> Double { c(a, shift) + (c(b, shift) - c(a, shift)) * t }
+	return Color(.sRGB, red: m(16), green: m(8), blue: m(0), opacity: 1)
 }
 
 /// Stand-in covers until an album has photos: one mood per kind.
