@@ -104,7 +104,8 @@ internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState
 		Box(Modifier.fillMaxSize().then(if (live) Modifier.sharedCover(a.id) else Modifier).graphicsLayer {
 			// Only while the hero is the first item: half the scroll, so the photo drifts behind the title.
 			val off = if (grid.firstVisibleItemIndex == 0) grid.firstVisibleItemScrollOffset.toFloat() else 0f
-			translationY = off * 0.5f
+			// (Still, with the visual effects off: Perfil › Desempenho.)
+			translationY = if (com.nelsul.albums.full.Tuning.effects) off * 0.5f else 0f
 		}) {
 			Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 1200)
 			CoverDecor(a.albumKind, Modifier.fillMaxSize())

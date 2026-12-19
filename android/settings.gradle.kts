@@ -13,8 +13,7 @@ dependencyResolutionManagement {
 	}
 }
 rootProject.name = "Albums"
-// :core is shared by both apps (API, login, uploads, Repo); :lite is Albums Lite (Android 11+).
+// :core is the layer under the screens (API, login, uploads, Repo); :full is Albums (Android 11+).
+// Albums Lite (:lite) was removed on 2026-12-19, when the full app took Android 11.
 include(":core")
-include(":lite")
-// :full is Albums, Android 16+.
 include(":full")

@@ -82,7 +82,7 @@ object Repo {
 		val owner: String = "",
 	)
 
-	private fun fingerprint(session: String?) = session?.let {
+	internal fun fingerprint(session: String?) = session?.let {
 		java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).take(12).joinToString("") { b -> "%02x".format(b) }
 	}.orEmpty()
 
@@ -90,6 +90,7 @@ object Repo {
 
 	/** At launch, with a session: the home screen from the last time, before the network answers. */
 	fun restore(context: Context) {
+		HomeFeed.init(context)
 		val f = File(context.noBackupFilesDir, "home.json").also { homeFile = it }
 		if (TokenStore.token == null || !f.exists()) return
 		runCatching { Http.json.decodeFromString<HomeSnapshot>(f.readText()) }
@@ -247,18 +248,22 @@ object Repo {
 	private val forgotten = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
 	fun forget(mediaId: String, albumId: String) {
+		HomeFeed.forget(mediaId)
 		forgotten[mediaId] = SystemClock.elapsedRealtime()
 		feeds.update { m -> m + (albumId to (m[albumId] ?: emptyList()).filterNot { it.id == mediaId }) }
 	}
 
 	/** Changes one item of an album's feed in place (a like, a new comment count). */
-	fun patch(albumId: String, mediaId: String, change: (Media) -> Media) =
+	fun patch(albumId: String, mediaId: String, change: (Media) -> Media) {
+		HomeFeed.patch(mediaId, change)
 		feeds.update { m -> m[albumId]?.let { l -> m + (albumId to l.map { if (it.id == mediaId) change(it).copy(likedAt = SystemClock.elapsedRealtime()) else it }) } ?: m }
+	}
 
 	/** Replaces one album as the server now has it (after changing its cover). */
 	fun put(a: Album) = albums.update { l -> l?.map { if (it.id == a.id) a else it } }
 
 	fun clear() {
+		HomeFeed.clear()
 		homeFile?.delete()
 		loadedAt.clear()
 		lookedAt.clear()

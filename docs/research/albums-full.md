@@ -1,6 +1,6 @@
 # Albums (full app): what it adds over Albums Lite
 
-> **2026-12-19: on iOS the full app is the only app.** Its floor went from iOS 26 to iOS 16 (friends use an iPhone 8 and 8 Plus) and Albums Lite for iOS was removed. What only newer systems have is behind `ios/Albums/UI/Compat.swift`; maps are MapKit's `MKMapView` (`MapCanvas`), the same on every system; how heavy the app is follows the phone and the person (`Tuning`, Perfil › Desempenho). Where the plan below says "iOS 26", read "where the system has it". On Android the two apps stay.
+> **2026-12-19: the full app is the only app, on both systems.** Its floor went from iOS 26 to iOS 16 and from Android 16 to Android 11 (friends use an iPhone 8 and 8 Plus), and Albums Lite was removed from both. What only newer systems have is behind `ios/Albums/UI/Compat.swift` and Android's version checks; iOS maps are MapKit's `MKMapView` (`MapCanvas`), the same on every system; how heavy the app is follows the phone and the person (`Tuning`, Perfil › Desempenho, on both). Where the plan below says "iOS 26" or "Android 16", read "where the system has it", and where it says "Lite", read "what the app does on old phones".
 
 > **Plan (2026-11-30).** The full Albums app targets **Android 16+** (Android 17 features behind version checks) and **iOS 26+**. It shares the API and the client cores (`android/core`, `ios/AlbumsKit`) with Albums Lite, and replaces only the UI layer. Lite is built for weak phones: Android 11 at 360×640 dp, and iPhone 8 with 2 GB on iOS 16. The full app drops Lite's compromises and uses what newer systems offer.
 
@@ -21,7 +21,7 @@ This is a planning note, not research checked against sources. The API names com
   - its own icon;
   - Perfil › Desempenho (`Tuning`): Leve, Equilibrado or Completo, and each piece by itself (photo quality, pictures in memory, visual effects, videos that start by themselves, maps). An iPhone with less than 3.5 GB of memory starts on Leve.
   Not yet: HDR (§3, the server's media pipeline), passkeys (the account service and an associated-domains entitlement), the privacy manifest, TestFlight, UI tests and an accessibility pass.
-- **Android** (`android/full`, Android 16): the same as iOS, with Android's own pieces: MapLibre maps on OpenStreetMap tiles, Media3 for videos, the upload as a Live Update, a home screen widget, shortcuts on the app icon and sharing to the app. Not yet: real-time push (needs Firebase keys), HDR and passkeys.
+- **Android** (`android/full`, Android 11 and later): the same as iOS (the home feed and Perfil › Desempenho included), with Android's own pieces: MapLibre maps on OpenStreetMap tiles, Media3 for videos, the upload as a Live Update, a home screen widget, shortcuts on the app icon and sharing to the app. Not yet: real-time push (needs Firebase keys), HDR, passkeys, and the photos kept on the phone (iOS's Perfil › Armazenamento).
 
 ## What stays the same
 

@@ -23,7 +23,7 @@ object AppColors {
 	val muted = Color(0xB8F5F5F7)
 	val faint = Color(0x80F5F5F7)
 	val glass = Color(0x9916161C)
-	/** Glass for controls floating over photos: Lite has no blur, so a lighter tint lets the photo show through the text. */
+	/** Glass for controls floating over photos: there's no blur behind it, so a stronger tint keeps the text readable. */
 	val glassStrong = Color(0xF016161C)
 	/** Sheets over the screen: opaque, so nothing behind shows through their text. */
 	val sheet = Color(0xFF16161C)

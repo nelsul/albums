@@ -1,6 +1,7 @@
 package com.nelsul.albums.full.system
 
 import android.app.Notification
+import android.os.Build
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -18,9 +19,10 @@ import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 
 /**
- * The upload's progress on the lock screen and in the status bar chip, as an Android 16 Live Update
- * (a promoted ongoing notification with ProgressStyle): "Enviando para Curitiba", files and bytes, the bar.
- * Android's equivalent of the iOS Live Activity. It goes away when everything has arrived.
+ * The upload's progress: "Enviando para Curitiba", files and bytes, the bar. On Android 16 a Live Update
+ * (a promoted ongoing notification with ProgressStyle: on the lock screen and as a status bar chip),
+ * Android's equivalent of the iOS Live Activity; before it, an ongoing notification with a progress bar.
+ * It goes away when everything has arrived.
  */
 object LiveUpload {
 	private const val CHANNEL = "uploads-live"
@@ -44,18 +46,19 @@ object LiveUpload {
 				val waitingWifi = batch.any { it.active && it.wifiOnly } && sent.isEmpty()
 				val open = PendingIntent.getActivity(context, 7, Intent(context, MainActivity::class.java).putExtra("album", albumId)
 					.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-				val n = Notification.Builder(context, CHANNEL)
+				val b = Notification.Builder(context, CHANNEL)
 					.setSmallIcon(com.nelsul.albums.core.R.drawable.ic_upload)
 					.setContentTitle(if (title != null) "Enviando para $title" else "Enviando fotos")
 					.setContentText(if (waitingWifi) "Esperando o Wi-Fi" else "$done de ${batch.size} · ${Formatter.formatShortFileSize(context, bytes)} de ${Formatter.formatShortFileSize(context, total)}")
-					.setStyle(Notification.ProgressStyle().setProgress(pct).setStyledByProgress(true))
-					.setShortCriticalText("$pct%")
 					.setOngoing(true)
 					.setOnlyAlertOnce(true)
-					.setRequestPromotedOngoing(true)
 					.setContentIntent(open)
-					.build()
-				runCatching { nm.notify(ID, n) }
+				if (Build.VERSION.SDK_INT >= 36) {
+					b.setStyle(Notification.ProgressStyle().setProgress(pct).setStyledByProgress(true)).setShortCriticalText("$pct%")
+					// Promoted (the status bar chip) from Android 16's first quarterly release.
+					if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) b.setRequestPromotedOngoing(true)
+				} else b.setProgress(100, pct, false)
+				runCatching { nm.notify(ID, b.build()) }
 			}
 		}
 	}

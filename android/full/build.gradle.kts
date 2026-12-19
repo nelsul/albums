@@ -19,14 +19,15 @@ android {
 
 	defaultConfig {
 		applicationId = "com.nelsul.albums"
-		// Albums: Android 16 and up (live blur, Live Updates, predictive back), designed for 360×640 dp first.
-		minSdk = 36
+		// Albums: Android 11 and up, designed for 360×640 dp first. What newer systems have (live blur from 12,
+		// Live Updates in 16) is used where it's there, with what older ones show instead.
+		minSdk = 30
 		targetSdk = 37
 		versionCode = 3
 		versionName = "0.1.2"
-		// Every Android 16 phone is 64-bit ARM; x86_64 is for the emulator. MapLibre's native code is most of the app,
-		// so the old 32-bit builds are left out.
-		ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+		// 64-bit and 32-bit ARM (cheap Android 11 phones are often 32-bit); x86_64 is for the emulator.
+		// MapLibre's native code is most of the app.
+		ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
 	}
 
 	signingConfigs {

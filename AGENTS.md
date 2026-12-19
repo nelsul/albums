@@ -4,12 +4,12 @@ Guide for AI coding agents working in this repo. Humans: start with [README.md](
 
 ## The project
 
-Albums are shared photo and video albums for events: trips, weddings, birthdays, and days and nights out. The owner is Nelson. The native apps share one API. On Android there are two: **Albums Lite** (Android 11+), built for small, weak phones, and the full **Albums** (Android 16+). On iOS there is one, **Albums** (iOS 16+): it runs from an iPhone 8 to the newest, and Albums Lite for iOS was removed on 2026-12-19.
+Albums are shared photo and video albums for events: trips, weddings, birthdays, and days and nights out. The owner is Nelson. There is one native app on each system, on one API: **Albums** for Android 11+ and for iOS 16+. It runs on small, weak phones (an iPhone 8, a 4.7" Android 11 phone) and uses what newer systems offer where they have it. Albums Lite, the separate app for old phones, was removed from both on 2026-12-19.
 
 | Folder | What | Stack |
 |---|---|---|
 | `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17, S3-compatible storage (Cloudflare R2 in production) |
-| `android/` | `:core` (API, login, uploads, `Repo`), `:lite` (Albums Lite, Android 11+) and `:full` (Albums, Android 16+). See [android/README.md](android/README.md) | Kotlin, Jetpack Compose, OkHttp, kotlinx.serialization, Coil 3, WorkManager; the full app adds Media3 and MapLibre |
+| `android/` | `:core` (API, login, uploads, `Repo`) and `:full` (Albums, Android 11+). See [android/README.md](android/README.md) | Kotlin, Jetpack Compose, OkHttp, kotlinx.serialization, Coil 3, WorkManager, Media3 and MapLibre |
 | `ios/` | Albums for iOS 16+ (`ios/Albums/`, with the `AlbumsWidgets` and `AlbumsShare` extensions). `AlbumsKit` (Swift package: API, login, Keychain), `Shared/` (`Repo`, `Uploader`, `Saver`, push) and the SwiftUI app. See [ios/README.md](ios/README.md) | Swift 6, SwiftUI, Nuke, XcodeGen |
 | `.github/workflows/` | `ci.yml` (`check` for the API, `android` for the apps), `deploy.yml` (the API to production) | GitHub Actions |
 | `docs/research/` | Why the stack is what it is, and the full app's plan (`albums-full.md`) | |
@@ -57,8 +57,11 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 
 ### Android
 
+- **Android 11 (minSdk 30) is the floor**, and `./gradlew :full:lintDebug` shows no `NewApi`: what newer systems have (live blur, Live Updates) sits behind a version check with what older ones show instead.
+- **The app must stay light on a cheap phone.** What it decodes, keeps in memory and blurs comes from `full/.../Tuning.kt` (Perfil › Desempenho, the same as iOS), never from a number written in a screen.
+- **Keep Android 1:1 with iOS**: the same screens, words and choices, each with its system's own pieces.
 - **Design for 360×640 dp first** (4.7" 720p). Touch targets ≥ 44 dp; controls stay clear of the status bar (top) and the navigation bar (bottom); photos go under them.
-- **The app outside albums follows Apple Invites; each album kind has its own look inside the album** (and its frame on its card in the list), the same in all the apps: `AlbumPalette` and `KindDecor.kt`. Trips are an island in the spirit of Animal Crossing: New Horizons (sea green, cream paper, yellow), not Cotinha's blue. Don't restyle the app shell with an album's look.
+- **The app outside albums follows Apple Invites; each album kind has its own look inside the album** (and its frame on its card in the list), the same on Android and iOS: `AlbumPalette` and `KindDecor.kt`. Trips are an island in the spirit of Animal Crossing: New Horizons (sea green, cream paper, yellow), not Cotinha's blue. Don't restyle the app shell with an album's look.
 - Stable library versions only, from `android/gradle/libs.versions.toml`.
 - Check a change on the emulator at phone size, against the local stack (`android/README.md`), not only by building.
 - Never log or print the session token; it lives only in `TokenStore` (Android Keystore).

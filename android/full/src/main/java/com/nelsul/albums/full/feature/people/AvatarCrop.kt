@@ -87,7 +87,7 @@ fun rememberAvatarPicker(aspect: Float? = null, onPicked: (ByteArray) -> Unit): 
 	val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
 		if (uri == null) return@rememberLauncherForActivityResult
 		scope.launch {
-			// Decoded at 2048 px at most: a 50 MP photo would not fit a Lite phone's memory otherwise.
+			// Decoded at 2048 px at most: a 50 MP photo would not fit a small phone's memory otherwise.
 			picker.cropping = runCatching { withContext(Dispatchers.IO) { AvatarImage.decode(ctx, uri) } }
 				.onFailure { picker.failed = "Não deu para ler essa foto. Tente outra." }.getOrNull()
 		}

@@ -24,6 +24,7 @@ object Icons {
 		}.build()
 
 	val back = icon("back", "M15 5l-7 7 7 7")
+	val gauge = icon("gauge", "M4 17a8 8 0 1 1 16 0", "M12 17l4-6")
 	val calendar = icon("calendar", "M4 6h16v14H4z", "M4 10h16M8 3v4M16 3v4")
 	val close = icon("close", "M6 6l12 12M18 6L6 18")
 	val plus = icon("plus", "M12 5v14M5 12h14")
