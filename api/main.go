@@ -126,6 +126,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "import-viagem" {
 		cmd = runImportViagem // a one-off, see import_viagem.go
 	}
+	if len(os.Args) > 1 && os.Args[1] == "put-app" {
+		cmd = runPutApp // a new APK into the bucket, see release.go
+	}
 	if err := cmd(log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
@@ -266,6 +269,7 @@ func (a *App) routes() http.Handler {
 		r.Get("/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"ok": "true"}) })
 		r.Post("/session/forget", a.handleForgetSession)
 		r.Get("/app/release", a.handleAppRelease)
+		r.Get("/app/android/{file}", a.handleAppFile)
 
 		r.Group(func(r chi.Router) {
 			r.Use(a.requireUser)

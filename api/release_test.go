@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"net/http/httptest"
+	"testing"
+)
 
 // The apps ask which build is the newest without a session, and get the file's (or the override's).
 func TestAppRelease(t *testing.T) {
@@ -20,5 +23,30 @@ func TestAppRelease(t *testing.T) {
 	t.Setenv("APP_RELEASE", `{"android":{"version":"1","build":1,"url":"http://example.test/a.apk"},"ios":{"version":"1","build":1,"url":"https://example.test"}}`)
 	if code := ta.anonymous().do("GET", "/api/app/release", nil, nil); code != 500 {
 		t.Fatalf("bad release: %d", code)
+	}
+}
+
+// An APK is found by its name only, once it's in the bucket, and whoever asks is sent to it there.
+func TestAppFile(t *testing.T) {
+	ta := newTestApp(t)
+	c := ta.anonymous()
+	if code := c.do("GET", "/api/app/android/Albums-0.2.3-android.apk", nil, nil); code != 404 {
+		t.Fatalf("before it's stored: %d", code)
+	}
+	ta.store.mu.Lock()
+	ta.store.objects["apps/Albums-0.2.3-android.apk"] = 29_000_000
+	ta.store.objects["apps/notes.txt"] = 10
+	ta.store.mu.Unlock()
+	req := httptest.NewRequest("GET", "/api/app/android/Albums-0.2.3-android.apk", nil)
+	rec := httptest.NewRecorder()
+	ta.h.ServeHTTP(rec, req)
+	if rec.Code != 302 || rec.Header().Get("Location") != "https://bucket.test/apps/Albums-0.2.3-android.apk?signed" {
+		t.Fatalf("stored: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	// Nothing but an APK by its name: not another file of the folder, not a way out of it.
+	for _, name := range []string{"notes.txt", "Albums-0.2.3-android.apk.txt", "..%2Foriginals%2Fx", "Albums-latest-android.apk"} {
+		if code := c.do("GET", "/api/app/android/"+name, nil, nil); code != 404 {
+			t.Fatalf("%s: %d", name, code)
+		}
 	}
 }
