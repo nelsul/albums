@@ -8,6 +8,9 @@ struct AlbumsApp: App {
 	@StateObject private var repo = Repo()
 	@StateObject private var uploader = Uploader.shared
 
+	/// How many pictures download at once (and how many connections the bucket gets).
+	private static let picturesAtATime = 16
+
 	init() {
 		// Photos on disk by their path (signed URLs change daily). Newer iPhones get a bigger cache than Lite.
 		var images = ImagePipeline.Configuration.withDataCache(name: "com.nelsul.albums.images", sizeLimit: 600 * 1024 * 1024)
@@ -18,6 +21,14 @@ struct AlbumsApp: App {
 		// Decoded pictures in memory: a clear ceiling (Nuke's default is 15% of the RAM, up to 768 MB),
 		// so a long scroll of full-width photos doesn't get the app closed in the background.
 		images.imageCache = ImageCache(costLimit: 320 * 1024 * 1024)
+		// 16 pictures at a time instead of Nuke's 6. A tile is one request that takes about half a second
+		// to start answering (the bucket speaks HTTP/1.1: one request per connection), so the grid filled
+		// at about 11 tiles a second whatever the connection (docs/research/grid-performance.md).
+		let session = URLSessionConfiguration.default
+		session.urlCache = nil
+		session.httpMaximumConnectionsPerHost = Self.picturesAtATime
+		images.dataLoader = DataLoader(configuration: session)
+		images.dataLoadingQueue.maxConcurrentOperationCount = Self.picturesAtATime
 		ImagePipeline.shared = ImagePipeline(configuration: images)
 		Push.shared.start()
 		#if DEBUG

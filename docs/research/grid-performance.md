@@ -11,7 +11,7 @@
 
 Recommended, in this order:
 
-1. **Apps only, now:** more requests at a time (6 → 16). One line per app, no server change, about 2.5× (calculated).
+1. **Apps only, now:** more requests at a time (6 → 16). A few lines per app, no server change. Done in the full iOS app: 11 → about 43 tiles a second in one measured run.
 2. **Server, additive:** a small thumbnail (160 px) and an endpoint that answers many of them at once, used from 7 per row up. A screen at 9 per row goes from 180 requests and 7.9 MB to one request of about 1.1 MB (calculated).
 3. **Not now:** fixed sheets, and Cloudflare's cache in front of R2 (worth a test, but it isn't a sure win for private albums; see below).
 
@@ -104,7 +104,18 @@ Why it's not first: the cache helps pictures many people ask for from the same p
 - iOS: `dataLoadingQueue.maxConcurrentOperationCount` and the picture session's `httpMaximumConnectionsPerHost`, 6 → 16 (`ImagePipeline` is set up in `ios/Albums/App/AlbumsApp.swift`; Lite has its own).
 - Android: `Dispatcher.maxRequestsPerHost`, 5 → 16, on the client the picture loaders use (`Http.client` in `android/core`, shared with the API calls; `FullApp.kt` and `LiteApp.kt` hand it to Coil).
 
-About 29 tiles a second instead of 11 (calculated, if R2 answers 16 as it answers 6): 2 s → 1 s at 3 per row, 16 s → 6 s at 9 per row. At 44 KB a tile that's about 10 Mbit/s, so on a slow connection the bytes become the limit, which is what E is for. More connections also mean more handshakes and more radio; Lite, made for weak phones, should go up less (to 10, say).
+**Done in the full iOS app, and measured** (same simulator and network, an empty picture cache, 9 per row, the album opened and scrolled two screens down; one run each, minutes apart):
+
+| | 6 at a time | 16 at a time |
+|---|---|---|
+| Tiles a second while the grid filled | 10.7 (276 in 25.9 s) | about 43 (454 in about 10.5 s) |
+| Most answers in one second | 21 | 62 |
+| Time until R2 starts answering, median | 491 ms | 279 ms |
+| The first screen of the album (64 pictures) | 4.9 s | 3.4 s |
+
+More than the 16/6 the arithmetic gives: each request also started answering sooner. One run doesn't say why (it may be the hour), so the safe reading is "at least 2.5×". Requests cancelled by scrolling were the same (73 and 70), and nothing failed.
+
+The arithmetic, for the apps not changed yet: about 29 tiles a second instead of 11 (calculated, if R2 answers 16 as it answers 6): 2 s → 1 s at 3 per row, 16 s → 6 s at 9 per row. At 44 KB a tile that's about 10 Mbit/s, so on a slow connection the bytes become the limit, which is what E is for. More connections also mean more handshakes and more radio; Lite, made for weak phones, should go up less (to 10, say).
 
 ### E. A small thumbnail for the dense levels
 
@@ -127,7 +138,7 @@ Time to fill one screen not seen before, on the connection measured:
 
 ## The plan this points to
 
-1. **D in the four apps.** No server change, nothing to deploy. Measure the same way before and after, on a real phone on mobile data too.
+1. **D in the four apps.** No server change, nothing to deploy. Done in the full iOS app (above); Lite and the two Android apps are next, each measured the same way, and all of them on a real phone on mobile data too.
 2. **E, then B, on the server**, each additive: a migration for the small thumbnail's key, the worker, the one-off job, the new field and the new endpoint in `api/API.md`. Merging that deploys the API, so it goes in its own PR when Nelson decides.
 3. **The apps use B from 7 per row up**, falling back to one request per tile on a server without it.
 4. Look at C again if the app grows past a few people per album, or if step 1 shows R2 slowing down under 16 connections.
