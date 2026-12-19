@@ -41,7 +41,7 @@ struct ActivityView: View {
 		.personSheet($person)
 		.refreshable { await load() }
 		.task { await load() }
-		.onChange(of: active) { _, now in if !now { markRead() } }
+		.changed(of: active) { now in if !now { markRead() } }
 	}
 
 	private func row(_ n: AppNotification) -> some View {

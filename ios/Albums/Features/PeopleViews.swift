@@ -38,12 +38,12 @@ struct ProfileView: View {
 				}
 				.listRowBackground(Color.clear)
 			}
-			Section("Nome") { TextField("Seu nome", text: $name).onChange(of: name) { _, _ in saved = false } }
+			Section("Nome") { TextField("Seu nome", text: $name).changed(of: name) { _ in saved = false } }
 			Section {
 				HStack(spacing: 2) {
 					Text("@").foregroundStyle(Ink.muted)
 					TextField("seu.arroba", text: $handle).textInputAutocapitalization(.never).autocorrectionDisabled()
-						.onChange(of: handle) { _, _ in saved = false }
+						.changed(of: handle) { _ in saved = false }
 				}
 			} header: { Text("Seu @") } footer: {
 				if let handleProblem { Text(handleProblem).foregroundStyle(Ink.error) } else { Text("Amigos te acham pelo @. De 3 a 20 letras, números, ponto ou _.") }
@@ -52,6 +52,7 @@ struct ProfileView: View {
 			if saved { Label("Salvo", systemImage: "checkmark.circle.fill").foregroundStyle(Ink.mint).listRowBackground(Color.clear) }
 			Section {
 				NavigationLink(value: Route.storage) { Label("Armazenamento", systemImage: "internaldrive") }
+				NavigationLink(value: Route.performance) { Label("Desempenho", systemImage: "speedometer") }
 			}
 			Section {
 				Button("Sair da conta", role: .destructive) { signingOut = true }
@@ -74,7 +75,7 @@ struct ProfileView: View {
 			name = repo.account?.name ?? repo.me?.name ?? ""
 			handle = repo.account?.handle ?? repo.me?.handle ?? ""
 		}
-		// Pinch and drag in a circle, then a 512 px JPEG (the same framer as Lite).
+		// Pinch and drag in a circle, then a 512 px JPEG.
 		.avatarPicker(isPresented: $choosingPhoto) { jpeg in upload(jpeg) }
 	}
 

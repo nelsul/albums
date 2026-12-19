@@ -93,7 +93,7 @@ struct ProgressiveImage: View {
 				// The full app decodes near the screen's size (the display version is up to 1600 px).
 				if hasFull { RemoteImage(url: media.fullURL, pixelSize: fullPixels, contentMode: mode, loaded: $sharp) }
 			}
-			.onChange(of: media.fullURL) { sharp = false }
+			.changed(of: media.fullURL) { _ in sharp = false }
 			.allowsHitTesting(false)
 			.clipped()
 			.contentShape(Rectangle())

@@ -43,7 +43,7 @@ enum IntentRouter {
 struct OpenAlbumIntent: AppIntent {
 	static let title: LocalizedStringResource = "Abrir álbum"
 	static let description = IntentDescription("Abre um álbum do Albums.")
-	static let supportedModes: IntentModes = .foreground
+	static let openAppWhenRun = true
 
 	@Parameter(title: "Álbum") var album: AlbumEntity
 
@@ -58,7 +58,7 @@ struct OpenAlbumIntent: AppIntent {
 struct AddPhotosIntent: AppIntent {
 	static let title: LocalizedStringResource = "Adicionar fotos ao álbum"
 	static let description = IntentDescription("Abre o álbum e a escolha de fotos e vídeos para enviar.")
-	static let supportedModes: IntentModes = .foreground
+	static let openAppWhenRun = true
 
 	@Parameter(title: "Álbum") var album: AlbumEntity
 
@@ -77,7 +77,7 @@ struct AlbumsShortcuts: AppShortcutsProvider {
 			"Adicionar fotos ao \(.applicationName)",
 			"Adicionar fotos a \(\.$album) no \(.applicationName)",
 			"Enviar fotos para \(\.$album) no \(.applicationName)",
-		], shortTitle: "Adicionar fotos", systemImageName: "photo.badge.plus")
+		], shortTitle: "Adicionar fotos", systemImageName: "photo.on.rectangle.angled")
 		AppShortcut(intent: OpenAlbumIntent(), phrases: [
 			"Abrir \(\.$album) no \(.applicationName)",
 			"Abrir álbum no \(.applicationName)",

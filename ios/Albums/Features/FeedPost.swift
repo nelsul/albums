@@ -51,7 +51,7 @@ struct FeedPost: View {
 					HStack(spacing: 6) {
 						Image(systemName: media.liked ? "heart.fill" : "heart").font(.system(size: 21, weight: .semibold))
 							.foregroundStyle(media.liked ? Color(hex: 0xFF5F7A) : Ink.text)
-							.symbolEffect(.bounce, value: media.liked)
+							.bounce(on: media.liked)
 						if media.likeCount > 0 { Text("\(media.likeCount)").font(Type.text(15, .semibold)).foregroundStyle(Ink.text).monospacedDigit() }
 					}
 					.padding(.horizontal, 8).frame(minWidth: 44, minHeight: 44)
@@ -85,7 +85,7 @@ struct FeedPost: View {
 			.overlay {
 				// Its own shape, filling the post's (the part past it is cut): `ProgressiveImage` fits its
 				// photo's shape, so it's given that shape, bigger than the post where they differ.
-				ProgressiveImage(media: media, full: true, fullPixels: 1400)
+				ProgressiveImage(media: media, full: true, fullPixels: Tuning.shared.feedPixels)
 					.aspectRatio(media.aspect ?? shape, contentMode: .fill)
 			}
 			.overlay(alignment: .bottomTrailing) {

@@ -66,8 +66,11 @@ struct PlacePicker: View {
 					.labelStyle(.titleOnly)
 					.disabled(reading)
 				}
-				Button { pinning = true } label: {
-					Label { Text("Marcar no mapa").foregroundStyle(Ink.text) } icon: { Image(systemName: "mappin.and.ellipse").foregroundStyle(Ink.mint) }
+				// Not with maps turned off (Perfil › Desempenho): a place is then searched or pasted.
+				if Tuning.shared.maps {
+					Button { pinning = true } label: {
+						Label { Text("Marcar no mapa").foregroundStyle(Ink.text) } icon: { Image(systemName: "mappin.and.ellipse").foregroundStyle(Ink.mint) }
+					}
 				}
 			}
 		}
@@ -112,8 +115,9 @@ private struct PinSheet: View {
 	var body: some View {
 		NavigationStack {
 			VStack(spacing: 0) {
-				Map(initialPosition: .region(MKCoordinateRegion(center: start, latitudinalMeters: 4000, longitudinalMeters: 4000)))
-					.onMapCameraChange(frequency: .continuous) { center = $0.region.center }
+				MapCanvas(target: MapTarget(region: MKCoordinateRegion(center: start, latitudinalMeters: 4000, longitudinalMeters: 4000)), continuous: true) { region, _ in
+					center = region.center
+				}
 					.overlay { Image(systemName: "mappin").font(.system(size: 34, weight: .bold)).foregroundStyle(Ink.peach).offset(y: -17).allowsHitTesting(false) }
 				TextField("Nome do lugar", text: $name).font(Type.text(17, .medium)).padding(16)
 			}

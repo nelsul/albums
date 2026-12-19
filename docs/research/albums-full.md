@@ -1,14 +1,16 @@
 # Albums (full app): what it adds over Albums Lite
 
+> **2026-12-19: on iOS the full app is the only app.** Its floor went from iOS 26 to iOS 16 (friends use an iPhone 8 and 8 Plus) and Albums Lite for iOS was removed. What only newer systems have is behind `ios/Albums/UI/Compat.swift`; maps are MapKit's `MKMapView` (`MapCanvas`), the same on every system; how heavy the app is follows the phone and the person (`Tuning`, Perfil › Desempenho). Where the plan below says "iOS 26", read "where the system has it". On Android the two apps stay.
+
 > **Plan (2026-11-30).** The full Albums app targets **Android 16+** (Android 17 features behind version checks) and **iOS 26+**. It shares the API and the client cores (`android/core`, `ios/AlbumsKit`) with Albums Lite, and replaces only the UI layer. Lite is built for weak phones: Android 11 at 360×640 dp, and iPhone 8 with 2 GB on iOS 16. The full app drops Lite's compromises and uses what newer systems offer.
 
 This is a planning note, not research checked against sources. The API names come from memory. Before building, check them in the current docs, especially Android 16's embedded photo picker and iOS 26's `BGContinuedProcessingTask`. Items marked **[server]** need API work first, and **[accounts]** needs changes in [nelsul/accounts](https://github.com/nelsul/accounts).
 
 ## Where it stands
 
-- **iOS** (`ios/Albums/`, iOS 26): the features of Lite, plus:
+- **iOS** (`ios/Albums/`, iOS 16 and later): the features of Lite, plus:
   - the brand fonts (Inter and Bricolage Grotesque, in `Albums/Resources/Fonts`, SIL OFL);
-  - Liquid Glass tab bar (Álbuns, Atividade, Amigos), the photo growing out of its tile and back;
+  - Liquid Glass tab bar (Início, Atividade, Amigos) on iOS 26, the photo growing out of its tile and back on iOS 18;
   - the pinch gallery (§2): 1, 3 and 5 columns and the mosaic, with a menu for the same levels; the last level is remembered;
   - the photo map (photos with GPS as pins, by day), on Apple's map;
   - the Roteiro (§4), on Apple's map with Apple's free routes between stops.
@@ -16,7 +18,8 @@ This is a planning note, not research checked against sources. The API names com
   - each album kind's look (wedding, birthday, day out, night out, Christmas);
   - the home as a feed: the albums in a row of framed cards, then every album's photos and videos newest first, each in its album kind's frame (`GET /api/feed`);
   - push notifications, the upload Live Activity, `BGContinuedProcessingTask`, the share extension (Maps links into the Roteiro), the trip widget, Siri and Shortcuts, and iPad;
-  - its own icon.
+  - its own icon;
+  - Perfil › Desempenho (`Tuning`): Leve, Equilibrado or Completo, and each piece by itself (photo quality, pictures in memory, visual effects, videos that start by themselves, maps). An iPhone with less than 3.5 GB of memory starts on Leve.
   Not yet: HDR (§3, the server's media pipeline), passkeys (the account service and an associated-domains entitlement), the privacy manifest, TestFlight, UI tests and an accessibility pass.
 - **Android** (`android/full`, Android 16): the same as iOS, with Android's own pieces: MapLibre maps on OpenStreetMap tiles, Media3 for videos, the upload as a Live Update, a home screen widget, shortcuts on the app icon and sharing to the app. Not yet: real-time push (needs Firebase keys), HDR and passkeys.
 
@@ -24,7 +27,7 @@ This is a planning note, not research checked against sources. The API names com
 
 - The JSON API ([api/API.md](../../api/API.md)), the uploader, feeds, invites, notifications and saving originals, all in `:core` / `AlbumsKit`.
 - The design rules in [AGENTS.md](../../AGENTS.md). Outside albums the app follows Apple Invites, and each album kind has its own look inside the album. All text is in pt-BR, and touch targets are at least 44.
-- On Android, the full app is a new `:full` module next to `:lite`. On iOS, it's the `Albums` target (iOS 26) next to `AlbumsLite`; `ios/Shared/` (Repo, Uploader, Saver) is compiled into both.
+- On Android, the full app is a new `:full` module next to `:lite`. On iOS, it's the `Albums` target (iOS 16 since 2026-12-19, when `AlbumsLite` was removed), with `ios/Shared/` (Repo, Uploader, Saver).
 
 ## 1. Look and motion
 

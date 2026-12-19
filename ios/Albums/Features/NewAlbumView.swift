@@ -121,7 +121,7 @@ struct JoinSheet: View {
 						.textInputAutocapitalization(.characters).autocorrectionDisabled()
 						.font(Type.text(22, .bold)).padding(.horizontal, 16).frame(minHeight: 56)
 						.background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-						.onChange(of: code) { _, _ in preview = nil }
+						.changed(of: code) { _ in preview = nil }
 						// Return looks the album up (then the button joins).
 						.submitLabel(.go)
 						.onSubmit { if preview == nil, code.count >= 4 { look() } }
@@ -132,7 +132,7 @@ struct JoinSheet: View {
 						look()
 					}
 					.labelStyle(.iconOnly)
-					.buttonBorderShape(.circle)
+					.roundBorder()
 				}
 				if let preview {
 					HStack(spacing: 12) {
@@ -225,7 +225,7 @@ struct WaitingCard: View {
 			}
 		}
 		.padding(14)
-		.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+		.glass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
 	}
 
 	private func button(_ title: String, filled: Bool, _ work: @escaping () async throws -> Void) -> some View {

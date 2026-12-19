@@ -15,6 +15,8 @@ struct HomeView: View {
 	@State private var allWaiting = false
 	/// Scrolled: the posts pass under the clock, so a bar covers it (at the top the backdrop shows there).
 	@State private var scrolled = false
+	/// Where the page's top sits before any scrolling.
+	@State private var rest: CGFloat?
 
 	var body: some View {
 		let all = repo.albums ?? []
@@ -38,11 +40,17 @@ struct HomeView: View {
 			}
 			// Clear of the tab bar, even minimized.
 			.padding(.bottom, 100)
+			// Where the page's top is on screen says whether it was scrolled (the scroll view's own
+			// report of that is iOS 18).
+			.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { y in
+				if rest == nil { rest = y }
+				let now = y < (rest ?? y) - 8
+				if now != scrolled { scrolled = now }
+			}
 			// On iPad a readable column, not the whole width.
 			.frame(maxWidth: 620)
 			.frame(maxWidth: .infinity)
 		}
-		.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 8 } action: { _, now in scrolled = now }
 		.background(alignment: .top) { backdrop(albums.first) }
 		.background(Ink.bg.ignoresSafeArea())
 		// Posts scrolling up fade under the clock instead of running into it.
@@ -68,7 +76,7 @@ struct HomeView: View {
 		// a photo, its likes and what was deleted are there.
 		.task { await load(albums: !loaded) }
 		// A photo of this phone reached the server: it's in the feed.
-		.onChange(of: uploader.arrivals) { Task { try? await feed.load() } }
+		.changed(of: uploader.arrivals) { _ in Task { try? await feed.load() } }
 	}
 
 	/// The albums, side by side in their kinds' frames.
@@ -156,7 +164,7 @@ struct HomeView: View {
 			} label: {
 				Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(Ink.text).frame(width: 44, height: 44)
 			}
-			.glassEffect(.regular.interactive(), in: Circle())
+			.glass(interactive: true, in: Circle())
 			.accessibilityLabel("Novo álbum ou entrar com código")
 			if let me = repo.me {
 				NavigationLink(value: Route.profile) {
@@ -239,11 +247,11 @@ private struct EmptyHome: View {
 					.frame(maxWidth: .infinity, minHeight: 52)
 			}
 			.buttonStyle(.plain)
-			.glassEffect(.regular.interactive(), in: Capsule())
+			.glass(interactive: true, in: Capsule())
 		}
 		.padding(22)
 		.background(kindGradient(.trip).opacity(0.35), in: RoundedRectangle(cornerRadius: 32, style: .continuous))
-		.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+		.glass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
 	}
 }
 
@@ -267,7 +275,7 @@ private struct SmallCard: View {
 				}
 				.frame(maxWidth: .infinity, alignment: .leading)
 				.padding(.horizontal, 12).padding(.vertical, 10)
-				.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+				.glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 				.padding(album.albumKind == .other ? 8 : 11)
 			}
 			.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))

@@ -1,6 +1,6 @@
 # The iOS project, generated with XcodeGen (`xcodegen generate` in ios/). The .xcodeproj is not in git:
 # this file is the source of truth, so agents and people edit text, never project.pbxproj.
-name: AlbumsLite
+name: Albums
 options:
   bundleIdPrefix: com.nelsul.albums
   deploymentTarget:
@@ -14,9 +14,6 @@ packages:
   Nuke:
     url: https://github.com/kean/Nuke
     exactVersion: 13.2.3
-  SnapshotTesting:
-    url: https://github.com/pointfreeco/swift-snapshot-testing
-    exactVersion: 1.19.7
 configFiles:
   Debug: Config/Debug.xcconfig
   Release: Config/Release.xcconfig
@@ -29,61 +26,11 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
-  AlbumsLite:
-    type: application
-    platform: iOS
-    sources:
-      - path: AlbumsLite
-      - path: Shared
-    dependencies:
-      - package: AlbumsKit
-      - package: Nuke
-        product: Nuke
-      - package: Nuke
-        product: NukeUI
-      # Linked so Xcode's App Intents metadata step finds it instead of warning on every build
-      # (Shortcuts and Siri come later: albums-full.md §6).
-      - sdk: AppIntents.framework
-    info:
-      path: AlbumsLite/Info.plist
-      properties:
-        CFBundleDisplayName: Albums Lite
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        AlbumsAPIBaseURL: $(ALBUMS_API_BASE_URL)
-        AccountsBaseURL: $(ACCOUNTS_BASE_URL)
-        ITSAppUsesNonExemptEncryption: false
-        LSRequiresIPhoneOS: true
-        UILaunchScreen:
-          UIColorName: LaunchBackground
-        UIUserInterfaceStyle: Dark
-        NSPhotoLibraryAddUsageDescription: Para salvar na sua galeria as fotos e vídeos dos álbuns, no original.
-        UIStatusBarStyle: UIStatusBarStyleLightContent
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        # iPhone only (TARGETED_DEVICE_FAMILY 1), but the validator asks for every orientation on
-        # iPad unless the app requires full screen.
-        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
-    # Push (Shared/Push.swift). "development" here; the App Store export signs it as production.
-    entitlements:
-      path: AlbumsLite/AlbumsLite.entitlements
-      properties:
-        aps-environment: development
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.lite
-        PRODUCT_NAME: AlbumsLite
-        MARKETING_VERSION: "0.1.2"
-        CURRENT_PROJECT_VERSION: "4"
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_STYLE: Automatic
   Albums:
-    # The full app: iOS 26 and later, the same API and AlbumsKit, its own screens (Albums/).
-    # Shared/ (Repo, Uploader, Saver) is compiled into both apps. Plan: docs/research/albums-full.md.
+    # The app: iOS 16 and later (an iPhone 8 runs it), with what newer systems offer behind
+    # `if #available` (Albums/UI/Compat.swift). Plan: docs/research/albums-full.md.
     type: application
     platform: iOS
-    deploymentTarget: "26.0"
     sources:
       - path: Albums
       - path: Shared
@@ -137,7 +84,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums
-        # The full app runs on iPad too (Lite stays iPhone only).
+        # The app runs on iPad too.
         TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_NAME: Albums
         MARKETING_VERSION: "0.1.2"
@@ -145,10 +92,11 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
   AlbumsWidgets:
-    # The full app's widgets: the trip on the home screen and the upload's Live Activity.
+    # The app's widgets: the trip on the home screen and the upload's Live Activity. Live Activities
+    # as written here came in iOS 16.2; a phone on 16.0 or 16.1 runs the app without the extension.
     type: app-extension
     platform: iOS
-    deploymentTarget: "26.0"
+    deploymentTarget: "16.2"
     sources:
       - path: AlbumsWidgets
     dependencies:
@@ -178,7 +126,6 @@ targets:
     # "Compartilhar › Albums": photos, videos and Google Maps places into the app's inbox.
     type: app-extension
     platform: iOS
-    deploymentTarget: "26.0"
     sources:
       - path: AlbumsShare
       - path: AlbumsWidgets/Shared/WidgetData.swift
@@ -213,32 +160,26 @@ targets:
         CURRENT_PROJECT_VERSION: "4"
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
-  AlbumsLiteTests:
+  AlbumsTests:
     type: bundle.unit-test
     platform: iOS
     # Swift Testing needs iOS 17; the tests run on current simulators, the app keeps its iOS 16 floor.
     deploymentTarget: "17.0"
     sources:
-      - path: AlbumsLiteTests
+      - path: AlbumsTests
     dependencies:
-      - target: AlbumsLite
+      - target: Albums
       - package: AlbumsKit
-      - package: SnapshotTesting
-        product: SnapshotTesting
       - sdk: AppIntents.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.lite.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.nelsul.albums.tests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  AlbumsLite:
-    build:
-      targets:
-        AlbumsLite: all
-        AlbumsLiteTests: [test]
-    test:
-      targets: [AlbumsLiteTests]
   Albums:
     build:
       targets:
         Albums: all
+        AlbumsTests: [test]
+    test:
+      targets: [AlbumsTests]

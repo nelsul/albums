@@ -4,13 +4,13 @@ Guide for AI coding agents working in this repo. Humans: start with [README.md](
 
 ## The project
 
-Albums are shared photo and video albums for events: trips, weddings, birthdays, and days and nights out. The owner is Nelson. There are two native apps, each on Android and iOS, on one API: **Albums Lite** (Android 11+, iOS 16+), built for small, weak phones, and the full **Albums** (Android 16+, iOS 26+).
+Albums are shared photo and video albums for events: trips, weddings, birthdays, and days and nights out. The owner is Nelson. The native apps share one API. On Android there are two: **Albums Lite** (Android 11+), built for small, weak phones, and the full **Albums** (Android 16+). On iOS there is one, **Albums** (iOS 16+): it runs from an iPhone 8 to the newest, and Albums Lite for iOS was removed on 2026-12-19.
 
 | Folder | What | Stack |
 |---|---|---|
 | `api/` | JSON API under `/api`. The contract with the apps is [api/API.md](api/API.md) | Go, chi, pgx, PostgreSQL 17, S3-compatible storage (Cloudflare R2 in production) |
 | `android/` | `:core` (API, login, uploads, `Repo`), `:lite` (Albums Lite, Android 11+) and `:full` (Albums, Android 16+). See [android/README.md](android/README.md) | Kotlin, Jetpack Compose, OkHttp, kotlinx.serialization, Coil 3, WorkManager; the full app adds Media3 and MapLibre |
-| `ios/` | Albums Lite for iOS 16+, 1:1 with Android Lite, and the full Albums for iOS 26+ (`ios/Albums/`, with the `AlbumsWidgets` and `AlbumsShare` extensions). `AlbumsKit` (Swift package: API, login, Keychain), `Shared/` (app layer for both) and the SwiftUI apps. See [ios/README.md](ios/README.md) | Swift 6, SwiftUI, Nuke, XcodeGen |
+| `ios/` | Albums for iOS 16+ (`ios/Albums/`, with the `AlbumsWidgets` and `AlbumsShare` extensions). `AlbumsKit` (Swift package: API, login, Keychain), `Shared/` (`Repo`, `Uploader`, `Saver`, push) and the SwiftUI app. See [ios/README.md](ios/README.md) | Swift 6, SwiftUI, Nuke, XcodeGen |
 | `.github/workflows/` | `ci.yml` (`check` for the API, `android` for the apps), `deploy.yml` (the API to production) | GitHub Actions |
 | `docs/research/` | Why the stack is what it is, and the full app's plan (`albums-full.md`) | |
 
@@ -58,19 +58,21 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 ### Android
 
 - **Design for 360×640 dp first** (4.7" 720p). Touch targets ≥ 44 dp; controls stay clear of the status bar (top) and the navigation bar (bottom); photos go under them.
-- **The app outside albums follows Apple Invites; each album kind has its own look inside the album** (and its frame on its card in the list), the same in all four apps: `AlbumPalette` and `KindDecor.kt`. Trips are an island in the spirit of Animal Crossing: New Horizons (sea green, cream paper, yellow), not Cotinha's blue. Don't restyle the app shell with an album's look.
+- **The app outside albums follows Apple Invites; each album kind has its own look inside the album** (and its frame on its card in the list), the same in all the apps: `AlbumPalette` and `KindDecor.kt`. Trips are an island in the spirit of Animal Crossing: New Horizons (sea green, cream paper, yellow), not Cotinha's blue. Don't restyle the app shell with an album's look.
 - Stable library versions only, from `android/gradle/libs.versions.toml`.
 - Check a change on the emulator at phone size, against the local stack (`android/README.md`), not only by building.
 - Never log or print the session token; it lives only in `TokenStore` (Android Keystore).
 
 ### iOS
 
-- **Albums Lite (`AlbumsLite/`) and `Shared/`: iOS 16 is the floor:** `ObservableObject` (no `@Observable`), no `#Preview` or SwiftData, newer APIs behind `if #available`. Apple's Xcode skills suggest iOS 17+ APIs; iOS 16 wins.
-- **The full Albums (`Albums/`): iOS 26 is the floor.** Liquid Glass and iOS 26 APIs directly. Its plan and design: [docs/research/albums-full.md](docs/research/albums-full.md). Check it on a current iPhone simulator (iPhone 17).
+- **iOS 16 is the floor** (friends use an iPhone 8 and 8 Plus): `ObservableObject` (no `@Observable`), no `#Preview` or SwiftData. Apple's Xcode skills suggest iOS 17+ APIs; iOS 16 wins.
+- **What only newer systems have goes through `Albums/UI/Compat.swift`** (Liquid Glass, the zoom transition, bouncing symbols), each with what older systems show instead; screens don't write `if #available` themselves. Maps are `MapCanvas` (MapKit's `MKMapView`), not SwiftUI's `Map`, which needs iOS 17. The debug launch argument `-legacy YES` takes the iOS 16 paths on a newer simulator.
+- **The app must stay light on an iPhone 8** (2 GB of memory). What it decodes, keeps in memory and animates comes from `Albums/App/Tuning.swift` (Perfil › Desempenho), never from a number written in a screen. Its plan and design: [docs/research/albums-full.md](docs/research/albums-full.md).
+- Check a change on the iPhone SE simulator (4.7") and on a current iPhone, and with `-legacy YES`.
 - Edit `ios/project.yml`, never the generated `.xcodeproj`; run `xcodegen generate` after.
 - Verify with `swift test` in `ios/AlbumsKit`, `xcodebuild build` for `generic/platform=iOS Simulator`, then the app on the iPhone SE (3rd generation) simulator with a screenshot, against the local stack.
-- The same design rules as Android: 375×667 pt first, touch targets ≥ 44 pt, Apple Invites outside albums and the album's own look inside (`UI/Theme.swift`, `UI/KindDecor.swift` in each app).
-- **No warnings.** A clean build of `AlbumsLite` and `Albums` (Debug for the simulator, Release for `generic/platform=iOS`) and `build-for-testing` show zero warnings outside third-party packages. Fix a warning, don't silence it.
+- The same design rules as Android: 375×667 pt first, touch targets ≥ 44 pt, Apple Invites outside albums and the album's own look inside (`UI/Theme.swift`, `UI/KindDecor.swift`).
+- **No warnings.** A clean build of `Albums` (Debug for the simulator, Release for `generic/platform=iOS`) and `build-for-testing` show zero warnings outside third-party packages. Fix a warning, don't silence it.
 - Never edit signing or the team ID (`ios/Config/Local.xcconfig` is Nelson's), and add or change capabilities (`entitlements:` in `ios/project.yml`) only when Nelson asks.
 - TestFlight: archive and upload as in [ios/README.md](ios/README.md#testflight); each upload needs a higher `CURRENT_PROJECT_VERSION`.
 

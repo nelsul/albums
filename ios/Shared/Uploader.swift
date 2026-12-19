@@ -72,6 +72,7 @@ struct PickedFile: Transferable, Sendable {
 ///   file's last part arrives with the app closed; without a connection it goes to the session.
 final class Uploader: ObservableObject {
 	static let shared = Uploader()
+	/// (Named from when Albums Lite was the only iOS app. Kept: uploads under way belong to this name.)
 	static let sessionID = "com.nelsul.albums.lite.uploads"
 	private static let maxAttempts = 8
 	/// How many files are prepared at a time (each is two small requests and a copy).

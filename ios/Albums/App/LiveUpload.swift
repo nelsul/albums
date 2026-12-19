@@ -7,7 +7,8 @@ import UIKit
 import WidgetKit
 
 /// The upload's Live Activity: started when something is being sent, updated at most once a second,
-/// ended a little after the last file arrives.
+/// ended a little after the last file arrives. Live Activities as used here came in iOS 16.2.
+@available(iOS 16.2, *)
 @MainActor
 final class LiveUpload {
 	static let shared = LiveUpload()
@@ -70,6 +71,7 @@ final class LiveUpload {
 }
 
 /// An Activity handed to a background task: ActivityKit's calls are safe from any thread.
+@available(iOS 16.2, *)
 nonisolated private final class ActivityBox: @unchecked Sendable {
 	let activity: Activity<UploadActivityAttributes>
 	init(_ a: Activity<UploadActivityAttributes>) { activity = a }

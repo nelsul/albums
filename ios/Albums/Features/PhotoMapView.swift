@@ -20,11 +20,15 @@ struct PhotoMapView: View {
 	@EnvironmentObject private var repo: Repo
 	@State private var opened: Opened?
 	@State private var day: Int?
+	/// What the map shows now: the pins are grouped for it.
 	@State private var region: MKCoordinateRegion?
-	@State private var camera: MapCameraPosition = .automatic
+	@State private var target = MapTarget()
+	/// Where the app sent the map, until a finger moves it.
+	@State private var asked: MKCoordinateRegion?
+	/// A finger moved the map since the app last sent it somewhere: it's left where the person put it.
+	@State private var userMoved = false
 	@State private var framed = false
 	@State private var failed = false
-	@Namespace private var zoom
 
 	private var album: Album? { repo.album(albumID) }
 	private var start: Day? { Day(album?.startsOn) }
@@ -36,48 +40,48 @@ struct PhotoMapView: View {
 	var body: some View {
 		let feed = repo.feeds[albumID]
 		let placed = placed(feed ?? [])
-		Map(position: $camera) {
-			// No pins before the first framing: left to itself the map moves to fit them (and a lone group
-			// took it to the closest zoom, where the group's middle has no photo: no pins at all).
-			ForEach(framed ? PhotoCluster.make(placed, region: region) : []) { c in
-				Annotation("", coordinate: c.center, anchor: .bottom) {
+		// No pins before the first framing: the map would be grouped for a place it isn't showing.
+		let clusters = framed ? PhotoCluster.make(placed, region: region) : []
+		MapCanvas(
+			pins: clusters.map { c in
+				MapPin(id: c.id, coordinate: c.center, size: CGSize(width: 70, height: 70), bottom: true, stamp: "\(c.items.count)|\(c.items.last?.id ?? "")") {
 					Button { tap(c) } label: { pin(c) }
 						.buttonStyle(.plain)
-						.matchedTransitionSource(id: c.cover.id, in: zoom)
 						.accessibilityLabel(c.items.count == 1 ? "Foto de \(c.cover.uploader.name)" : "\(c.items.count) fotos")
 				}
-			}
-		}
-		.mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll))
-		.onMapCameraChange(frequency: .onEnd) { seen in
+			},
+			target: target,
+			realistic: Tuning.shared.effects,
+			// The days float over the map's bottom: Maps keeps its logo and "Legal" visible above them.
+			bottomInset: Trips.days(start, end).count > 1 ? 56 : 0
+		) { seen, byUser in
 			// The map reports where it stopped, but a report of an earlier move can come after a newer
 			// one was asked for (the pins were then grouped for a place the map wasn't showing, and
 			// vanished until it was dragged). While the map is where the app sent it, only a report of
 			// that place counts.
-			if !camera.positionedByUser, let asked = camera.region, !Self.shows(seen.region, asked) { return }
-			region = seen.region
+			if byUser { asked = nil; userMoved = true } else if let asked, !Self.shows(seen, asked) { return }
+			region = seen
 		}
-		// The days sit in the map's bottom inset, so Maps keeps its logo and "Legal" visible above them.
+		.ignoresSafeArea()
 		.safeAreaInset(edge: .bottom) { if Trips.days(start, end).count > 1 { days } }
 		.overlay {
 			if feed == nil {
 				if failed {
-					Text("Não deu para carregar as fotos.").font(Type.text(15, .semibold)).padding(16).glassEffect(.regular, in: Capsule())
+					Text("Não deu para carregar as fotos.").font(Type.text(15, .semibold)).padding(16).glass(in: Capsule())
 				} else {
-					ProgressView().controlSize(.large).padding(20).glassEffect(.regular, in: Circle()).accessibilityLabel("Carregando o mapa")
+					ProgressView().controlSize(.large).padding(20).glass(in: Circle()).accessibilityLabel("Carregando o mapa")
 				}
 			} else if placed.isEmpty {
 				Text(day == nil ? "Nenhuma foto com localização ainda." : "Nenhuma foto com localização neste dia.")
-					.font(Type.text(15, .semibold)).multilineTextAlignment(.center).padding(16).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+					.font(Type.text(15, .semibold)).multilineTextAlignment(.center).padding(16).glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
 					.padding(.horizontal, 24)
 			}
 		}
-		.navigationTitle("Mapa")
-		.navigationSubtitle(album?.title ?? "")
+		.navigationTitle(album?.title.isEmpty == false ? "Mapa · \(album?.title ?? "")" : "Mapa")
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar(.hidden, for: .tabBar)
-		.navigationDestination(item: $opened) { o in
-			PhotoView(albumID: albumID, items: o.items, start: o.cover.id).navigationTransition(.zoom(sourceID: o.cover.id, in: zoom))
+		.destination(item: $opened) { o in
+			PhotoView(albumID: albumID, items: o.items, start: o.cover.id)
 		}
 		.task {
 			if repo.feeds[albumID] == nil {
@@ -85,18 +89,20 @@ struct PhotoMapView: View {
 			}
 			await frame()
 		}
-		.onChange(of: day) { _, _ in Task { await frame(animated: true) } }
+		.changed(of: day) { _ in Task { await frame(animated: true) } }
 		// The first photos with a place arrived (the feed comes in pages): frame them now.
-		.onChange(of: placed.isEmpty) { _, none in if !none, !camera.positionedByUser { Task { await frame() } } }
+		.changed(of: placed.isEmpty) { none in if !none, !userMoved { Task { await frame() } } }
 	}
 
 	/// Sends the map to a region. The pins are grouped for it at once, not when the map reports back.
-	private func show(_ target: MKCoordinateRegion, animated: Bool) {
-		region = target
+	private func show(_ r: MKCoordinateRegion, animated: Bool) {
+		region = r
 		// Already sent there (a day picked as its photos arrive asks twice): the move under way goes on.
-		if !camera.positionedByUser, let now = camera.region, now.center.latitude == target.center.latitude, now.center.longitude == target.center.longitude,
-			now.span.latitudeDelta == target.span.latitudeDelta, now.span.longitudeDelta == target.span.longitudeDelta { return }
-		if animated { withAnimation { camera = .region(target) } } else { camera = .region(target) }
+		if let now = asked, now.center.latitude == r.center.latitude, now.center.longitude == r.center.longitude,
+			now.span.latitudeDelta == r.span.latitudeDelta, now.span.longitudeDelta == r.span.longitudeDelta { return }
+		asked = r
+		userMoved = false
+		target.show(r, animated: animated)
 	}
 
 	/// Whether a region the map reports is the one it was sent to: the same middle, and all of it in view.
@@ -123,7 +129,7 @@ struct PhotoMapView: View {
 		// Photos that arrived while searching were framed meanwhile: the map stays on them.
 		guard !framed else { return }
 		framed = true
-		if let hit { show(MKCoordinateRegion(center: hit.location.coordinate, latitudinalMeters: 20_000, longitudinalMeters: 20_000), animated: animated) }
+		if let hit { show(MKCoordinateRegion(center: hit.placemark.coordinate, latitudinalMeters: 20_000, longitudinalMeters: 20_000), animated: animated) }
 	}
 
 	private func pin(_ c: PhotoCluster) -> some View {
@@ -170,7 +176,7 @@ struct PhotoMapView: View {
 
 	private var days: some View {
 		ScrollView(.horizontal, showsIndicators: false) {
-			GlassEffectContainer(spacing: 6) {
+			GlassGroup(spacing: 6) {
 				HStack(spacing: 6) {
 					chip("Tudo", nil)
 					ForEach(Array(Trips.days(start, end).indices), id: \.self) { i in chip("Dia \(i + 1)", i + 1) }
@@ -186,7 +192,7 @@ struct PhotoMapView: View {
 			Text(t).font(Type.text(14, day == d ? .bold : .semibold, maxScale: 1.4)).foregroundStyle(day == d ? Ink.butterInk : Ink.text)
 				.padding(.horizontal, 14).frame(minHeight: 40)
 				.background { if day == d { Capsule().fill(Ink.butter) } }
-				.glassEffect(day == d ? .identity : .regular.interactive(), in: Capsule())
+				.glass(interactive: true, off: day == d, in: Capsule())
 				.frame(minHeight: 44)
 				.contentShape(Rectangle())
 		}

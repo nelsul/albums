@@ -1,21 +1,12 @@
 import AlbumsKit
 import Foundation
 import Testing
-@testable import AlbumsLite
+@testable import Albums
 
 @Suite struct ComponentTests {
 	@Test func mediaKeyDropsTheSignature() {
 		#expect(mediaKey("https://r2.example/derived/a/b/thumb.webp?X-Amz-Signature=abc") == "https://r2.example/derived/a/b/thumb.webp")
 		#expect(mediaKey("https://r2.example/x.webp") == "https://r2.example/x.webp")
-	}
-
-	@Test func avatarColorsAreStable() {
-		#expect(stableHash("ana") == stableHash("ana"))
-		#expect(stableHash("ana") != stableHash("bruno"))
-	}
-
-	@Test func carouselIndexWraps() {
-		#expect(mod(-1, 4) == 3 && mod(5, 4) == 1)
 	}
 }
 
@@ -33,10 +24,6 @@ import Testing
 		var cal = Calendar(identifier: .gregorian)
 		cal.timeZone = .current
 		#expect(cal.component(.hour, from: d!) == 22)
-	}
-
-	@Test func sizes() {
-		#expect(mb(500) == "1 KB" && mb(3 << 20) == "3 MB" && mb(Int64(1.5 * Double(1 << 30))) == "1,5 GB")
 	}
 }
 

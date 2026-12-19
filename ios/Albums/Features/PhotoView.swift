@@ -1,5 +1,6 @@
 import AlbumsKit
 import AVKit
+import Combine
 import MapKit
 import Nuke
 import SwiftUI
@@ -40,6 +41,7 @@ struct PhotoView: View {
 	/// The player, the prefetcher and the id indexes, made once for the screen (`@StateObject` builds its
 	/// value once; a `@State` default would make a new player every time the album behind redrew).
 	@StateObject private var kit = PhotoKit()
+	@ObservedObject private var tuning = Tuning.shared
 	private var video: VideoModel { kit.video }
 	private var prefetcher: ImagePrefetcher { kit.prefetcher }
 
@@ -54,8 +56,9 @@ struct PhotoView: View {
 		guard let id else { return nil }
 		return kit.feedIndex.find(id, in: repo.feeds[albumID] ?? []) ?? kit.itemsIndex.find(id, in: items)
 	}
-	/// Photos are decoded at the screen's width in pixels: sharp, and no bigger than shows.
-	private var pixels: CGFloat { (max(size.width, size.height) * scale).rounded() }
+	/// Photos are decoded at the screen's size in pixels: sharp, and no bigger than shows (less, on a
+	/// phone kept light: Perfil › Desempenho).
+	private var pixels: CGFloat { tuning.photoPixels(screen: (max(size.width, size.height) * scale).rounded()) }
 	@State private var size = CGSize(width: 402, height: 874)
 	/// Small screens (the 4.7" iPhone, or sideways): a thinner video bar, and the controls step aside
 	/// while a video plays.
@@ -63,19 +66,14 @@ struct PhotoView: View {
 
 	var body: some View {
 		let media = live(current)
-		ScrollView(.vertical) {
-			LazyVStack(spacing: 0) {
-				ForEach(items) { m in
-					page(m, active: m.id == current)
-						.containerRelativeFrame([.horizontal, .vertical])
-						.id(m.id)
-				}
+		Group {
+			if #available(iOS 17, *), !Compat.legacy {
+				pages
+			} else {
+				// Before iOS 17 a scroll view has no paging of its own: UIKit's, one page per screen.
+				Pager(items: items, current: $current) { m, active in page(m, active: active) }
 			}
-			.scrollTargetLayout()
 		}
-		.scrollTargetBehavior(.paging)
-		.scrollPosition(id: $current)
-		.scrollIndicators(.hidden)
 		.onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
 		.background(Color.black)
 		.ignoresSafeArea()
@@ -95,8 +93,9 @@ struct PhotoView: View {
 		.task(id: current) {
 			captionOpen = false
 			prefetchAround()
-			// One player for the screen: the video on screen plays, anything else stops it.
-			if let m = live(current), m.isVideo, let url = URL(string: m.playURL), !m.playURL.isEmpty { video.load(url) } else { video.stop() }
+			// One player for the screen: the video on screen plays, anything else stops it. With videos
+			// that don't start by themselves (Perfil › Desempenho), nothing is fetched before the tap.
+			if tuning.autoplay, let m = live(current), m.isVideo, let url = URL(string: m.playURL), !m.playURL.isEmpty { video.load(url) } else { video.stop() }
 		}
 		// On a small screen the controls step aside after a few seconds of video; a tap brings them back.
 		.task(id: "\(chrome)\(video.url?.absoluteString ?? "")\(compact)") {
@@ -124,11 +123,29 @@ struct PhotoView: View {
 		.alert(error ?? "", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} }
 	}
 
+	@available(iOS 17, *)
+	private var pages: some View {
+		ScrollView(.vertical) {
+			LazyVStack(spacing: 0) {
+				ForEach(items) { m in
+					page(m, active: m.id == current)
+						.containerRelativeFrame([.horizontal, .vertical])
+						.id(m.id)
+				}
+			}
+			.scrollTargetLayout()
+		}
+		.scrollTargetBehavior(.paging)
+		.scrollPosition(id: $current)
+		.scrollIndicators(.hidden)
+	}
+
 	/// The pictures of the two items before and after, in the versions the pages will ask for, and the
 	/// next video's first seconds.
 	private func prefetchAround() {
 		guard let i = kit.itemsIndex.position(of: current, in: items) else { return }
-		let near = items[max(i - 2, 0)...min(i + 2, items.count - 1)]
+		let ahead = tuning.photosAhead
+		let near = items[max(i - ahead, 0)...min(i + ahead, items.count - 1)]
 		var reqs: [ImageRequest] = []
 		for m in near {
 			for (url, px) in [(m.quickURL, CGFloat(480)), (m.fullURL, pixels)] {
@@ -141,7 +158,7 @@ struct PhotoView: View {
 		}
 		prefetcher.startPrefetching(with: reqs)
 		let after = items[min(i + 1, items.count - 1)...min(i + 2, items.count - 1)]
-		if let next = after.first(where: { $0.isVideo && !$0.playURL.isEmpty }), let u = URL(string: next.playURL) { video.prewarm(u) }
+		if tuning.autoplay, let next = after.first(where: { $0.isVideo && !$0.playURL.isEmpty }), let u = URL(string: next.playURL) { video.prewarm(u) }
 	}
 
 	private var isOwner: Bool { repo.album(albumID)?.isOwner == true }
@@ -156,7 +173,7 @@ struct PhotoView: View {
 		} label: {
 			Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundStyle(Ink.text).frame(width: 44, height: 44)
 		}
-		.glassEffect(.regular.interactive(), in: Circle())
+		.glass(interactive: true, in: Circle())
 		.accessibilityLabel("Mais opções")
 	}
 
@@ -192,18 +209,27 @@ struct PhotoView: View {
 			if m.isVideo, active, let url = URL(string: m.playURL), !m.playURL.isEmpty {
 				// Only the video on screen has a player; the poster stays under it until it plays.
 				ProgressiveImage(media: m, full: true, contentMode: .fit, fullPixels: pixels)
-				if video.url == url { PlayerLayer(player: video.player) }
+				if video.url == url {
+					PlayerLayer(player: video.player)
+				} else if !tuning.autoplay {
+					Button { video.load(url) } label: {
+						Image(systemName: "play.fill").font(.system(size: 30, weight: .bold)).foregroundStyle(Ink.text)
+							.frame(width: 76, height: 76).glass(interactive: true, in: Circle())
+					}
+					.buttonStyle(.plain)
+					.accessibilityLabel("Tocar o vídeo")
+				}
 			} else {
 				ProgressiveImage(media: m, full: true, contentMode: .fit, fullPixels: pixels)
 					// HDR photos keep their brightness on iOS 26 once the server sends them (albums-full.md §3).
-					.allowedDynamicRange(.high)
+					.highDynamicRange()
 					.overlay {
 						// The app plays only the optimized MP4, never the original.
 						if m.isVideo && m.playURL.isEmpty {
 							Label(m.processing == "failed" ? "Não deu para preparar este vídeo" : "Preparando o vídeo…", systemImage: "hourglass")
 								.font(Type.label).foregroundStyle(.white)
 								.padding(.horizontal, 16).frame(height: 44)
-								.glassEffect(.regular, in: Capsule())
+								.glass(in: Capsule())
 						}
 					}
 			}
@@ -218,7 +244,7 @@ struct PhotoView: View {
 	private func top(_ media: Media?) -> some View {
 		HStack(spacing: 10) {
 			Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).frame(width: 44, height: 44) }
-				.glassEffect(.regular.interactive(), in: Circle())
+				.glass(interactive: true, in: Circle())
 				.accessibilityLabel("Fechar")
 			Spacer(minLength: 0)
 			if let media {
@@ -289,11 +315,11 @@ struct PhotoView: View {
 				if m.isVideo && video.url != nil {
 					action(video.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", label: video.muted ? "Ligar o som" : "Tirar o som") { video.toggleMute() }
 				}
-				if m.lat != nil, m.lng != nil { action("mappin.and.ellipse", label: "Ver no mapa") { mapping = m } }
+				if tuning.maps, m.lat != nil, m.lng != nil { action("mappin.and.ellipse", label: "Ver no mapa") { mapping = m } }
 				if m.canSave { action("arrow.down.to.line", label: "Salvar original na galeria") { saving = [m] } }
 			}
 		}
-		if m.isVideo && video.url != nil { VideoControls(video: video, compact: compact) }
+		if m.isVideo && video.url != nil { VideoControls(video: video, clock: video.clock, compact: compact) }
 		}
 		.padding(.horizontal, 16).padding(.bottom, compact ? 12 : 24)
 		.background(alignment: .bottom) {
@@ -304,7 +330,7 @@ struct PhotoView: View {
 	private func action(_ symbol: String, tint: Color = Ink.text, label: String, _ run: @escaping () -> Void) -> some View {
 		Button(action: run) {
 			Image(systemName: symbol).font(.system(size: compact ? 22 : 26, weight: .semibold)).foregroundStyle(tint)
-				.frame(width: compact ? 44 : 48, height: compact ? 44 : 48).glassEffect(.regular.interactive(), in: Circle())
+				.frame(width: compact ? 44 : 48, height: compact ? 44 : 48).glass(interactive: true, in: Circle())
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel(label)
@@ -331,7 +357,7 @@ struct PhotoView: View {
 			.font(Type.text(15, .bold, maxScale: 1.3)).foregroundStyle(Ink.butter).lineLimit(1).fixedSize().frame(minHeight: 44)
 		}
 		.padding(.horizontal, 18)
-		.glassEffect(.regular, in: Capsule())
+		.glass(in: Capsule())
 	}
 
 	private func likeOnly(_ m: Media) {
@@ -382,10 +408,16 @@ private struct SavingNote: View {
 	}
 }
 
-/// What a full-screen photo view keeps for its whole life. Publishes nothing: the video model is
-/// observed per property on its own.
+/// What a full-screen photo view keeps for its whole life. It passes on the video's changes (which
+/// one is loaded, playing, muted): rare ones. The video's clock is followed only by its controls.
 final class PhotoKit: ObservableObject {
 	let video = VideoModel()
+	private var watching: AnyCancellable?
+
+	init() {
+		watching = video.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+	}
+
 	/// Remade with the view, a prefetcher cancelled what it was fetching.
 	let prefetcher = ImagePrefetcher(destination: .memoryCache)
 	/// Positions in the album's feed and in the list being swiped (two lists, two indexes).
@@ -410,25 +442,33 @@ final class ItemIndex {
 	func find(_ id: String, in list: [Media]) -> Media? { position(of: id, in: list).map { list[$0] } }
 }
 
+/// Where the video on screen is, 10 times a second. Apart from `VideoModel`, so only the controls are
+/// drawn again with it, never the page.
+final class VideoClock: ObservableObject {
+	@Published var time: Double = 0
+	@Published fileprivate(set) var duration: Double = 0
+}
+
 /// The one player of the screen: loops like Reels, with sound even when the phone is on silent (the
-/// playback audio category) unless muted here. Observable per property: the page reads only `url`,
-/// and only the controls follow the clock (10 times a second).
-@MainActor @Observable
-final class VideoModel {
+/// playback audio category) unless muted here. It publishes which video is loaded, playing and muted;
+/// the time is in `clock`.
+@MainActor
+final class VideoModel: ObservableObject {
 	let player = AVPlayer()
-	private(set) var url: URL?
-	private(set) var playing = false
-	var time: Double = 0
-	private(set) var duration: Double = 0
+	let clock = VideoClock()
+	@Published private(set) var url: URL?
+	@Published private(set) var playing = false
+	private var time: Double { get { clock.time } set { clock.time = newValue } }
+	private var duration: Double { get { clock.duration } set { clock.duration = newValue } }
 	/// Remembered between videos and launches.
-	private(set) var muted = UserDefaults.standard.bool(forKey: "videoMuted")
+	@Published private(set) var muted = UserDefaults.standard.bool(forKey: "videoMuted")
 	/// While the slider is held, its position wins over the player's.
-	@ObservationIgnored var scrubbing = false
-	@ObservationIgnored private var observer: Any?
-	@ObservationIgnored private var looping: NSObjectProtocol?
+	var scrubbing = false
+	private var observer: Any?
+	private var looping: NSObjectProtocol?
 	/// The next video, opened ahead so it starts at once.
-	@ObservationIgnored private var warm: [URL: AVURLAsset] = [:]
-	@ObservationIgnored private static var audioReady = false
+	private var warm: [URL: AVURLAsset] = [:]
+	private static var audioReady = false
 
 	init() {
 		player.isMuted = muted
@@ -535,7 +575,8 @@ private struct PlayerLayer: UIViewRepresentable {
 /// Pause and play, back and forward 10 seconds, and a bar to drag to any moment. Compact (small
 /// screens): one row, play and the bar.
 private struct VideoControls: View {
-	@Bindable var video: VideoModel
+	@ObservedObject var video: VideoModel
+	@ObservedObject var clock: VideoClock
 	var compact = false
 
 	var body: some View {
@@ -544,14 +585,14 @@ private struct VideoControls: View {
 				HStack(spacing: 8) {
 					button(video.playing ? "pause.fill" : "play.fill", video.playing ? "Pausar" : "Tocar") { video.toggle() }
 					slider
-					Text(clock(video.time)).monospacedDigit().font(Type.text(12, .semibold, maxScale: 1.3)).foregroundStyle(.white)
+					Text(stamp(clock.time)).monospacedDigit().font(Type.text(12, .semibold, maxScale: 1.3)).foregroundStyle(.white)
 				}
 				.padding(.horizontal, 8).padding(.vertical, 2)
 			} else {
 				VStack(spacing: 6) {
 					slider
 					HStack {
-						Text(clock(video.time)).monospacedDigit()
+						Text(stamp(clock.time)).monospacedDigit()
 						Spacer()
 						HStack(spacing: 18) {
 							button("gobackward.10", "Voltar 10 segundos") { video.skip(-10) }
@@ -559,24 +600,24 @@ private struct VideoControls: View {
 							button("goforward.10", "Avançar 10 segundos") { video.skip(10) }
 						}
 						Spacer()
-						Text(clock(video.duration)).monospacedDigit()
+						Text(stamp(clock.duration)).monospacedDigit()
 					}
 					.font(Type.text(12, .semibold, maxScale: 1.3)).foregroundStyle(.white)
 				}
 				.padding(.horizontal, 14).padding(.vertical, 10)
 			}
 		}
-		.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+		.glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
 	}
 
 	private var slider: some View {
-		Slider(value: $video.time, in: 0...max(video.duration, 0.1)) { editing in
+		Slider(value: $clock.time, in: 0...max(clock.duration, 0.1)) { editing in
 			video.scrubbing = editing
-			if !editing { video.seek(to: video.time) }
+			if !editing { video.seek(to: clock.time) }
 		}
 		.tint(.white)
 		.accessibilityLabel("Posição do vídeo")
-		.accessibilityValue("\(clock(video.time)) de \(clock(video.duration))")
+		.accessibilityValue("\(stamp(clock.time)) de \(stamp(clock.duration))")
 	}
 
 	private func button(_ symbol: String, _ label: String, _ run: @escaping () -> Void) -> some View {
@@ -587,7 +628,7 @@ private struct VideoControls: View {
 		.accessibilityLabel(label)
 	}
 
-	private func clock(_ s: Double) -> String {
+	private func stamp(_ s: Double) -> String {
 		guard s.isFinite, s >= 0 else { return "0:00" }
 		return String(format: "%d:%02d", Int(s) / 60, Int(s) % 60)
 	}
@@ -602,16 +643,19 @@ struct ItemMap: View {
 
 	var body: some View {
 		NavigationStack {
-			Map(initialPosition: .region(MKCoordinateRegion(center: spot, latitudinalMeters: 800, longitudinalMeters: 800))) {
-				Annotation("", coordinate: spot, anchor: .bottom) {
+			MapCanvas(
+				pins: [MapPin(id: media.id, coordinate: spot, size: CGSize(width: 64, height: 64), bottom: true) {
 					ProgressiveImage(media: media, full: false)
 						.frame(width: 56, height: 56)
 						.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 						.overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white, lineWidth: 3))
 						.shadow(radius: 4, y: 3)
-				}
-			}
-			.mapStyle(.standard(pointsOfInterest: .including([.restaurant, .park, .museum, .beach, .nationalPark, .theater, .cafe])))
+						.accessibilityLabel("Onde foi tirada")
+				}],
+				target: MapTarget(region: MKCoordinateRegion(center: spot, latitudinalMeters: 800, longitudinalMeters: 800)),
+				pointsOfInterest: MKPointOfInterestFilter(including: [.restaurant, .park, .museum, .beach, .nationalPark, .theater, .cafe])
+			)
+			.ignoresSafeArea(edges: .bottom)
 			.navigationTitle("Onde foi")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
