@@ -69,7 +69,7 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 - **The full Albums (`Albums/`): iOS 26 is the floor.** Liquid Glass and iOS 26 APIs directly. Its plan and design: [docs/research/albums-full.md](docs/research/albums-full.md). Check it on a current iPhone simulator (iPhone 17).
 - Edit `ios/project.yml`, never the generated `.xcodeproj`; run `xcodegen generate` after.
 - Verify with `swift test` in `ios/AlbumsKit`, `xcodebuild build` for `generic/platform=iOS Simulator`, then the app on the iPhone SE (3rd generation) simulator with a screenshot, against the local stack.
-- The same design rules as Android: 375×667 pt first, touch targets ≥ 44 pt, Apple Invites outside albums and the album's own look inside.
+- The same design rules as Android: 375×667 pt first, touch targets ≥ 44 pt, Apple Invites outside albums and the album's own look inside. In the full app each kind dresses its album (`Albums/UI/Theme.swift`, `KindDecor.swift`): trips are an island in the spirit of Animal Crossing: New Horizons, not Cotinha's blue.
 - **No warnings.** A clean build of `AlbumsLite` and `Albums` (Debug for the simulator, Release for `generic/platform=iOS`) and `build-for-testing` show zero warnings outside third-party packages. Fix a warning, don't silence it.
 - Never edit signing or the team ID (`ios/Config/Local.xcconfig` is Nelson's), and add or change capabilities (`entitlements:` in `ios/project.yml`) only when Nelson asks.
 - TestFlight: archive and upload as in [ios/README.md](ios/README.md#testflight); each upload needs a higher `CURRENT_PROJECT_VERSION`.

@@ -157,6 +157,16 @@ struct AlbumView: View {
 	private func header(items: [Media], all: [Media]) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
 			hero
+			page(items: items, all: all)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.background { if p.dotted { PageDots() } }
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+	}
+
+	/// Under the cover: the days, the section's title, and what to say when there's nothing to show.
+	private func page(items: [Media], all: [Media]) -> some View {
+		VStack(alignment: .leading, spacing: 0) {
 			if isTrip { tickets(all: all, loading: loading != nil).padding(.top, 18) }
 			// While the first load runs, the count waits (it showed the first page's 100, then 1.281).
 			sectionHeader(count: loading == nil ? items.count : nil).padding(.top, 22).padding(.bottom, 10)
@@ -179,7 +189,6 @@ struct AlbumView: View {
 				.frame(maxWidth: .infinity).padding(.horizontal, 40).padding(.top, 20).padding(.bottom, 130)
 			}
 		}
-		.frame(maxWidth: .infinity, alignment: .leading)
 	}
 
 	// MARK: Pieces
@@ -189,17 +198,18 @@ struct AlbumView: View {
 	private var hero: some View {
 		ParallaxCover(scroll: scroll, kind: kind, url: album.flatMap(repo.coverOf), still: reduceMotion)
 			.frame(height: scroll.cover)
-			.overlay { if p.confetti { Confetti() } }
-			.overlay { if p.snow { Snow() } }
-			.overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, p.bg], startPoint: .top, endPoint: .bottom))
+			.overlay { CoverDecor(kind: kind) }
+			// Into the page's color, or (under a silhouette) only darker, so the silhouette shows.
+			.overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, p.fades ? p.bg : .black.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+			.overlay(alignment: .bottom) { if p.edge > 0 { CoverEdge(kind: kind, p: p) } }
 			.overlay(alignment: .bottomLeading) {
 				VStack(alignment: .leading, spacing: 10) {
 					HStack(spacing: 8) {
 						let range = Trips.range(start, end)
-						if !range.isEmpty { Sticker(text: range, fill: p.pick, edge: p.pickEdge, ink: p.pickInk) }
+						if !range.isEmpty { Sticker(text: range, fill: p.pick, edge: p.pickEdge, ink: p.pickInk, tilt: p.straight ? 0 : -3, font: p.label(13)) }
 						if let album {
 							Button { showMembers = true } label: {
-								Sticker(text: album.memberCount == 1 ? "1 pessoa ›" : "\(album.memberCount) pessoas ›", fill: Ink.peach, edge: Ink.peachEdge, ink: Ink.peachInk, tilt: 2)
+								Sticker(text: album.memberCount == 1 ? "1 pessoa ›" : "\(album.memberCount) pessoas ›", fill: p.second, edge: p.secondEdge, ink: p.secondInk, tilt: p.straight ? 0 : 2, font: p.label(13))
 							}
 							.buttonStyle(.plain)
 							// The sticker is ~29 pt tall: the touch area reaches 44 without moving it.
@@ -208,12 +218,17 @@ struct AlbumView: View {
 							.accessibilityHint("Mostra quem está no álbum")
 						}
 					}
-					Text(album?.title ?? "").font(p.display(50)).foregroundStyle(p.text).lineLimit(2).minimumScaleFactor(0.6)
+					Text(album?.title ?? "").font(p.display(50))
+						.foregroundStyle(LinearGradient(colors: p.titleFill ?? [p.text], startPoint: .top, endPoint: .bottom))
+						.lineLimit(2).minimumScaleFactor(0.6)
 						.shadow(color: p.glow ?? .clear, radius: p.glow == nil ? 0 : 14)
 						.shadow(color: p.glow ?? .clear, radius: p.glow == nil ? 0 : 4)
+						// Over a photo that isn't faded into the page, the words need their own shade.
+						.shadow(color: .black.opacity(p.fades ? 0 : 0.45), radius: 6, y: 2)
 						.accessibilityAddTraits(.isHeader)
 				}
-				.padding(.horizontal, 20).padding(.bottom, 4)
+				// Right above the cover's themed edge (a tall one, the sun over the hills, only on its low part).
+				.padding(.horizontal, 20).padding(.bottom, 4 + min(p.edge, 56))
 			}
 			.clipped()
 	}
@@ -250,17 +265,24 @@ struct AlbumView: View {
 		let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 		return Button { withAnimation(.snappy) { dayAuto = false; action() } } label: {
 			VStack(spacing: 3) {
-				Text(top).font(Type.text(11, .heavy, maxScale: 1.3)).tracking(1.1).opacity(0.8)
-				Text(big).font(Type.text(big.count > 3 ? 17 : 22, .heavy, maxScale: 1.3)).monospacedDigit()
+				Text(top).font(p.label(11, maxScale: 1.3)).tracking(1.1).opacity(0.8)
+				Text(big).font(p.label(big.count > 3 ? 17 : 22, maxScale: 1.3)).monospacedDigit()
 			}
 			.lineLimit(1)
 			.fixedSize()
-			.foregroundStyle(on ? p.pickInk : (future ? p.text.opacity(0.5) : p.text))
+			.foregroundStyle(on ? p.pickInk : (p.cardInk ?? p.text).opacity(future ? 0.5 : 1))
 			.padding(.horizontal, 8)
 			.frame(minWidth: 68, minHeight: height)
-			.background { if on { shape.fill(p.pick) } else { shape.fill(.white.opacity(future ? 0.04 : 0.09)) } }
-			.background { if on { shape.fill(p.pickEdge).offset(y: 4) } }
-			.overlay { if !on { shape.strokeBorder(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: future ? [4, 3] : [])) } }
+			.background {
+				if on { shape.fill(p.pick) } else if let card = p.card { shape.fill(card.opacity(future ? 0.55 : 1)) } else { shape.fill(.white.opacity(future ? 0.04 : 0.09)) }
+			}
+			.background {
+				// Cards stand on an edge, picked or not (days to come lie flat).
+				if on { shape.fill(p.pickEdge).offset(y: 4) } else if let edge = p.cardEdge, !future { shape.fill(edge).offset(y: 4) }
+			}
+			.overlay { if !on, p.card == nil { shape.strokeBorder(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: future ? [4, 3] : [])) } }
+			// The picked card leans, like a note pinned on a board.
+			.rotationEffect(.degrees(on && p.card != nil && !reduceMotion ? -3 : 0))
 		}
 		.buttonStyle(.plain)
 		.accessibilityAddTraits(on ? .isSelected : [])
@@ -268,7 +290,10 @@ struct AlbumView: View {
 
 	private func sectionHeader(count: Int?) -> some View {
 		HStack(alignment: .firstTextBaseline) {
-			Text(sectionTitle).font(Type.heading).foregroundStyle(p.text).lineLimit(1).minimumScaleFactor(0.7)
+			if let symbol = p.symbol {
+				Image(systemName: symbol).font(.system(size: 17, weight: .bold)).foregroundStyle(p.pick).accessibilityHidden(true)
+			}
+			Text(sectionTitle).font(p.face == .grotesque ? Type.heading : p.display(p.face == .serif ? 24 : 22)).foregroundStyle(p.text).lineLimit(1).minimumScaleFactor(0.7)
 				.accessibilityAddTraits(.isHeader)
 			Spacer()
 			if let count {
@@ -309,9 +334,9 @@ struct AlbumView: View {
 
 	private var backButton: some View {
 		Button { dismiss() } label: {
-			Image(systemName: "chevron.left").font(.system(size: 19, weight: .bold)).foregroundStyle(p.text).frame(width: 44, height: 44)
+			Image(systemName: "chevron.left").font(.system(size: 19, weight: .bold)).foregroundStyle(p.cardInk ?? p.text).frame(width: 44, height: 44)
 		}
-		.glassEffect(.regular.interactive(), in: Circle())
+		.modifier(RoundChrome(p: p))
 		.accessibilityLabel("Voltar")
 		.padding(.leading, 16).padding(.top, 4)
 	}
@@ -334,9 +359,9 @@ struct AlbumView: View {
 				}
 			}
 		} label: {
-			Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundStyle(p.text).frame(width: 44, height: 44)
+			Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundStyle(p.cardInk ?? p.text).frame(width: 44, height: 44)
 		}
-		.glassEffect(.regular.interactive(), in: Circle())
+		.modifier(RoundChrome(p: p))
 		.accessibilityLabel("Mais opções")
 		.padding(.trailing, 16).padding(.top, 4)
 	}
@@ -464,17 +489,19 @@ struct AlbumView: View {
 			.padding(.horizontal, icons ? 14 : 16).frame(minHeight: 48)
 			.accessibilityLabel(title)
 		}
-		return GlassEffectContainer {
-			HStack(spacing: 0) {
-				item("Fotos", "photo.on.rectangle").font(Type.text(15, .bold, maxScale: 1.2)).foregroundStyle(p.text)
-					.background(.white.opacity(0.16), in: Capsule())
-					// Where you are (it does nothing): selected, not a button.
-					.accessibilityAddTraits(.isSelected)
-				NavigationLink(value: Route.roteiro(albumID)) { item("Roteiro", "list.bullet").font(Type.text(15, .semibold, maxScale: 1.2)).foregroundStyle(p.text.opacity(0.85)) }
-				NavigationLink(value: Route.photoMap(albumID)) { item("Mapa", "map").font(Type.text(15, .semibold, maxScale: 1.2)).foregroundStyle(p.text.opacity(0.85)) }
-			}
-			.padding(4)
-			.glassEffect(.regular, in: Capsule())
+		let ink = p.cardInk ?? p.text
+		let row = HStack(spacing: 0) {
+			item("Fotos", "photo.on.rectangle").font(p.label(15, .bold, maxScale: 1.2)).foregroundStyle(p.card == nil ? p.text : p.pickInk)
+				.background(p.card == nil ? Color.white.opacity(0.16) : p.pick, in: Capsule())
+				// Where you are (it does nothing): selected, not a button.
+				.accessibilityAddTraits(.isSelected)
+			NavigationLink(value: Route.roteiro(albumID)) { item("Roteiro", "list.bullet").font(p.label(15, .semibold, maxScale: 1.2)).foregroundStyle(ink.opacity(0.85)) }
+			NavigationLink(value: Route.photoMap(albumID)) { item("Mapa", "map").font(p.label(15, .semibold, maxScale: 1.2)).foregroundStyle(ink.opacity(0.85)) }
+		}
+		.padding(4)
+		return Group {
+			// A paper bar on its edge where the kind has cards; glass otherwise.
+			if let card = p.card { row.tactile(card, edge: p.cardEdge ?? card) } else { GlassEffectContainer { row.glassEffect(.regular, in: Capsule()) } }
 		}
 		.accessibilityElement(children: .contain)
 	}
@@ -605,6 +632,19 @@ private struct UploadPill: View {
 			.buttonStyle(.plain)
 			.glassEffect(.regular.interactive(), in: Capsule())
 			.accessibilityHint("Mostra os envios")
+		}
+	}
+}
+
+/// A round button's backing: the kind's paper on its edge where it has cards, glass otherwise.
+private struct RoundChrome: ViewModifier {
+	let p: Palette
+
+	func body(content: Content) -> some View {
+		if let card = p.card {
+			content.background(card, in: Circle()).background((p.cardEdge ?? card), in: Circle().offset(y: 3))
+		} else {
+			content.glassEffect(.regular.interactive(), in: Circle())
 		}
 	}
 }
