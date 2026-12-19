@@ -296,6 +296,11 @@ func (a *App) handlePartURLs(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCompleteUpload joins the parts and checks the file has the size announced.
+//
+// It goes to the end even if the phone hangs up meanwhile (a connection dropping right here is
+// common on mobile data): stopped between joining the file and marking it ready, the upload was
+// left joined in the bucket and "uploading" in the database, and asking again answered 400. For
+// the same reason a file that is already there, whole, counts as joined.
 func (a *App) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	md, _, ok := a.memberMedia(w, r)
 	if !ok || !uploadingMine(w, r, md) {
@@ -311,11 +316,14 @@ func (a *App) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Faltam partes do arquivo.")
 		return
 	}
-	ctx := r.Context()
+	ctx := context.WithoutCancel(r.Context())
 	if err := a.store.Complete(ctx, md.objectKey, md.uploadID, in.ETags); err != nil {
-		a.log.Warn("complete upload", "media", md.ID, "err", err)
-		writeError(w, 400, "Não deu para juntar as partes do arquivo. Envie de novo as que faltam.")
-		return
+		// Joined by an earlier "complete" that never got to mark it ready? Then the file is there.
+		if n, serr := a.store.Size(ctx, md.objectKey); serr != nil || n != md.SizeBytes {
+			a.log.Warn("complete upload", "media", md.ID, "err", err)
+			writeError(w, 400, "Não deu para juntar as partes do arquivo. Envie de novo as que faltam.")
+			return
+		}
 	}
 	size, err := a.store.Size(ctx, md.objectKey)
 	if err != nil {
@@ -458,6 +466,18 @@ func (a *App) handleListMedia(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	a.writeFeed(w, r, `m.album_id = $1`, al.ID)
+}
+
+// handleFeed is the home feed: the photos and videos of every album the person is in, in one
+// list, newest moment first. The same items, order and pages as an album's feed; each item's
+// album_id says which album it is from.
+func (a *App) handleFeed(w http.ResponseWriter, r *http.Request) {
+	a.writeFeed(w, r, `m.album_id IN (SELECT album_id FROM album_members WHERE user_id = $1)`, currentUser(r.Context()))
+}
+
+// writeFeed answers a page of the media that `where` picks ($1 is arg), newest moment first.
+func (a *App) writeFeed(w http.ResponseWriter, r *http.Request, where string, arg any) {
 	limit := 50
 	if s := r.URL.Query().Get("limit"); s != "" {
 		n, err := strconv.Atoi(s)
@@ -481,10 +501,10 @@ func (a *App) handleListMedia(w http.ResponseWriter, r *http.Request) {
 	// sees the photo at once, sharpening as the original and its versions arrive.
 	rows, err := a.db.Query(ctx, `SELECT `+mediaCols+`
 		FROM media m JOIN users u ON u.id = m.uploader_id
-		WHERE m.album_id = $1 AND (m.status = 'ready' OR m.preview_key <> '')
+		WHERE `+where+` AND (m.status = 'ready' OR m.preview_key <> '')
 			AND (coalesce(m.taken_at, m.created_at), m.id) < ($2, $3::uuid)
 		ORDER BY coalesce(m.taken_at, m.created_at) DESC, m.id DESC
-		LIMIT $4`, al.ID, beforeT, beforeID, limit+1)
+		LIMIT $4`, arg, beforeT, beforeID, limit+1)
 	if err != nil {
 		a.serverError(w, r, err)
 		return

@@ -163,7 +163,7 @@ The originals are kept as sent, in full quality, in a private bucket (Cloudflare
 2. `POST /api/media/{id}/parts` `{parts: [1, 2, …]}` → `{parts: [{number, url}]}`, up to 100 per call. Each URL works for an hour; an app resuming later asks again.
 3. Optional but recommended, right after starting: `PUT /api/media/{id}/preview` with a low-res JPEG or WebP of the file (about 480 px, up to 512 KB, `Content-Type: image/jpeg`), 204. The album shows it to everyone while the original uploads and is processed; it's dropped once the versions exist.
 4. `PUT` each part's bytes to its URL (no extra headers) and keep the `ETag` response header.
-5. `POST /api/media/{id}/complete` `{etags: ["…", …]}`, in part order → the `ready` media. If the stored file doesn't have the announced size, it's dropped (400) and the app starts again.
+5. `POST /api/media/{id}/complete` `{etags: ["…", …]}`, in part order → the `ready` media. If the stored file doesn't have the announced size, it's dropped (400) and the app starts again. Safe to ask again: a `complete` whose answer was lost (the connection dropped) is answered with the `ready` media if it hadn't been marked yet, or 409 if it had.
 
 Only the uploader asks for parts or completes. An upload left unfinished for 3 days is cancelled.
 
@@ -172,6 +172,7 @@ Only the uploader asks for parts or completes. An upload left unfinished for 3 d
 | | |
 |---|---|
 | `GET /api/albums/{id}/media?limit=&before=` | the feed: `{items: [media], next}`. Ready items, and items still uploading that have a preview; newest moment first (`taken_at`, else when sent). `limit` 1–500 (default 50; older servers allow up to 100); pass `next` as `before` for the next page; `next` is null on the last page |
+| `GET /api/feed?limit=&before=` | the home feed: the same as an album's feed (items, order, `limit`, `before`/`next`), over every album the person is in. Each item's `album_id` says which album it is from |
 | `GET /api/media/{id}` | one item (an upload in progress only for the uploader, or once it has a preview) |
 | `PATCH /api/media/{id}` `{caption}` | the item with its new caption (up to 2000 characters, trimmed). Only the uploader |
 | `DELETE /api/media/{id}` | 204. The uploader or the album's owner. Cancels an upload in progress |

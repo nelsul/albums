@@ -154,6 +154,97 @@ func TestUpload(t *testing.T) {
 	}
 }
 
+// A "complete" cut off after the file was joined in the bucket (the phone lost its connection)
+// left it "uploading": asking again finishes it, instead of 400 and the file sent all over again.
+func TestCompleteAfterOneThatWasCutOff(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno")
+	album := newSharedAlbum(t, ta)
+	bruno := ta.as("bruno")
+	size := int64(5000)
+	var st startAnswer
+	if code := bruno.do("POST", album+"/media", map[string]any{"filename": "a.jpg", "content_type": "image/jpeg", "size": size}, &st); code != 201 {
+		t.Fatalf("start: %d", code)
+	}
+	key := st.Media.objectKeyFromStore(ta)
+	ta.store.put(key, size)
+	// What the first request got done before it was cut off: the parts joined, nothing marked.
+	var uploadID string
+	if err := ta.db.QueryRow(context.Background(), `SELECT upload_id FROM media WHERE id = $1`, st.Media.ID).Scan(&uploadID); err != nil {
+		t.Fatal(err)
+	}
+	if err := ta.store.Complete(context.Background(), key, uploadID, []string{"etag"}); err != nil {
+		t.Fatal(err)
+	}
+	var md Media
+	if code := bruno.do("POST", "/api/media/"+st.Media.ID+"/complete", map[string]any{"etags": []string{"etag"}}, &md); code != 200 || md.Status != "ready" || md.URL == "" {
+		t.Fatalf("complete again: %d %+v", code, md)
+	}
+	var f feed
+	if code := ta.as("ana").do("GET", album+"/media", nil, &f); code != 200 || len(f.Items) != 1 || f.Items[0].ID != md.ID {
+		t.Fatalf("feed: %d %+v", code, f)
+	}
+
+	// Parts that were never sent are still refused, and the upload stays to be finished.
+	if code := bruno.do("POST", album+"/media", map[string]any{"filename": "b.jpg", "content_type": "image/jpeg", "size": size}, &st); code != 201 {
+		t.Fatalf("start: %d", code)
+	}
+	if code := bruno.do("POST", "/api/media/"+st.Media.ID+"/complete", map[string]any{"etags": []string{"etag"}}, nil); code != 400 {
+		t.Fatalf("complete with nothing sent: %d", code)
+	}
+	if code := bruno.do("GET", "/api/media/"+st.Media.ID, nil, nil); code != 200 {
+		t.Fatalf("upload gone after a refused complete: %d", code)
+	}
+}
+
+// The home feed: every album the person is in, in one list, newest moment first.
+func TestHomeFeed(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno", "carla")
+	shared := newSharedAlbum(t, ta) // ana's, with bruno
+	var own, hers Album
+	if code := ta.as("bruno").do("POST", "/api/albums", map[string]any{"kind": "birthday", "title": "Festa"}, &own); code != 201 {
+		t.Fatalf("create: %d", code)
+	}
+	if code := ta.as("carla").do("POST", "/api/albums", map[string]any{"kind": "wedding", "title": "Casamento"}, &hers); code != 201 {
+		t.Fatalf("create: %d", code)
+	}
+	day := time.Date(2027, 1, 12, 18, 0, 0, 0, time.UTC)
+	a1 := upload(t, ta, "ana", shared, 1000, ptr(day))
+	b1 := upload(t, ta, "bruno", "/api/albums/"+own.ID, 1000, ptr(day.Add(time.Hour)))
+	a2 := upload(t, ta, "bruno", shared, 1000, ptr(day.Add(2*time.Hour)))
+	upload(t, ta, "carla", "/api/albums/"+hers.ID, 1000, ptr(day.Add(3*time.Hour)))
+
+	// Bruno is in two of the three albums: their photos together, each saying its album.
+	var page feed
+	if code := ta.as("bruno").do("GET", "/api/feed?limit=2", nil, &page); code != 200 || len(page.Items) != 2 ||
+		page.Items[0].ID != a2.ID || page.Items[1].ID != b1.ID || page.Items[1].AlbumID != own.ID || page.Next == nil {
+		t.Fatalf("page 1: %d %+v", code, page)
+	}
+	var page2 feed
+	if code := ta.as("bruno").do("GET", "/api/feed?limit=2&before="+*page.Next, nil, &page2); code != 200 || len(page2.Items) != 1 ||
+		page2.Items[0].ID != a1.ID || page2.Next != nil {
+		t.Fatalf("page 2: %d %+v", code, page2)
+	}
+	// Ana isn't in bruno's album, Carla only in her own.
+	if code := ta.as("ana").do("GET", "/api/feed", nil, &page); code != 200 || len(page.Items) != 2 || page.Items[0].ID != a2.ID || page.Items[1].ID != a1.ID {
+		t.Fatalf("ana: %d %+v", code, page)
+	}
+	if code := ta.as("carla").do("GET", "/api/feed", nil, &page); code != 200 || len(page.Items) != 1 || page.Items[0].AlbumID != hers.ID {
+		t.Fatalf("carla: %d %+v", code, page)
+	}
+	if code := ta.as("bruno").do("GET", "/api/feed?before=nope", nil, nil); code != 400 {
+		t.Fatalf("bad cursor: %d", code)
+	}
+	// Leaving an album takes its photos out of the feed.
+	var me Person
+	ta.as("bruno").do("GET", "/api/me", nil, &me)
+	if code := ta.as("bruno").do("DELETE", shared+"/members/"+me.ID, nil, nil); code != 204 {
+		t.Fatalf("leave: %d", code)
+	}
+	if code := ta.as("bruno").do("GET", "/api/feed", nil, &page); code != 200 || len(page.Items) != 1 || page.Items[0].ID != b1.ID {
+		t.Fatalf("after leaving: %d %+v", code, page)
+	}
+}
+
 func TestFeedAndDelete(t *testing.T) {
 	ta := newTestApp(t, "ana", "bruno")
 	album := newSharedAlbum(t, ta)
