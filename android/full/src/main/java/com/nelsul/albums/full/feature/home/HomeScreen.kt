@@ -72,6 +72,9 @@ import com.nelsul.albums.full.ui.GlassIconButton
 import com.nelsul.albums.full.ui.Icons
 import com.nelsul.albums.full.ui.PillButton
 import com.nelsul.albums.full.ui.Type
+import com.nelsul.albums.full.ui.paletteOf
+import com.nelsul.albums.full.ui.kindFrameBehind
+import com.nelsul.albums.full.ui.kindFrame
 import com.nelsul.albums.full.ui.sharedCover
 import kotlinx.coroutines.launch
 
@@ -189,7 +192,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 						Text("Outros álbuns", style = Type.heading, color = AppColors.text, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 10.dp))
 					}
 					items(others.chunked(perRow)) { pair ->
-						Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+						Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
 							pair.forEach { a -> Small(a, coverOf(a, covers), Modifier.weight(1f)) { onOpen(a.id) } }
 							repeat(perRow - pair.size) { Spacer(Modifier.weight(1f)) }
 						}
@@ -254,21 +257,24 @@ private fun Featured(a: Album, cover: String?, onClick: () -> Unit) {
 	val start = Trips.parse(a.startsOn)
 	val end = Trips.parse(a.endsOn ?: a.startsOn)
 	val day = Trips.today(start, end)
+	val look = paletteOf(a.albumKind)
+	val framed = a.albumKind != AlbumKind.Other
 	Box(
-		Modifier.padding(horizontal = 16.dp).padding(top = 14.dp).fillMaxWidth().height(404.dp).sharedCover(a.id).clip(RoundedCornerShape(32.dp))
+		Modifier.padding(horizontal = 16.dp).padding(top = 14.dp).fillMaxWidth().height(404.dp).sharedCover(a.id)
+			.kindFrameBehind(a.albumKind, 32.dp).clip(RoundedCornerShape(32.dp)).kindFrame(a.albumKind, 32.dp)
 			.clickable(role = Role.Button, onClickLabel = "Abrir ${a.title}", onClick = onClick),
 	) {
 		Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 1200)
-		if (day != null) Glass(Modifier.padding(16.dp).height(32.dp), CircleShape) {
+		if (day != null) Glass(Modifier.padding(if (framed) 22.dp else 16.dp).height(32.dp), CircleShape) {
 			Row(Modifier.align(Alignment.Center).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
 				Box(Modifier.size(8.dp).clip(CircleShape).background(AppColors.live))
 				Text(if (end != null && start != null && end != start) "Dia $day de ${Trips.days(start, end).size}" else "Hoje", style = Type.small, color = AppColors.text, modifier = Modifier.padding(start = 6.dp))
 			}
 		}
-		Glass(Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(), RoundedCornerShape(24.dp)) {
+		Glass(Modifier.align(Alignment.BottomCenter).padding(if (framed) 18.dp else 12.dp).fillMaxWidth(), RoundedCornerShape(24.dp)) {
 			Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
 				Column(Modifier.weight(1f).padding(end = 10.dp)) {
-					Text(a.title, style = Type.title.copy(fontSize = 30.sp, lineHeight = 32.sp), color = AppColors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+					Text(a.title, style = kindTitle(look, 30), color = AppColors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
 					Text(listOf(a.albumKind.label, Trips.range(start, Trips.parse(a.endsOn)), "${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"}").filter { it.isNotEmpty() }.joinToString(" · "),
 						style = Type.small, color = AppColors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				}
@@ -282,12 +288,15 @@ private fun Featured(a: Album, cover: String?, onClick: () -> Unit) {
 
 @Composable
 private fun Small(a: Album, cover: String?, modifier: Modifier, onClick: () -> Unit) {
-	Box(modifier.height(190.dp).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClickLabel = "Abrir ${a.title}", onClick = onClick)) {
+	val look = paletteOf(a.albumKind)
+	val framed = a.albumKind != AlbumKind.Other
+	Box(modifier.height(190.dp).kindFrameBehind(a.albumKind, 26.dp, small = true).clip(RoundedCornerShape(26.dp)).kindFrame(a.albumKind, 26.dp, small = true)
+		.clickable(role = Role.Button, onClickLabel = "Abrir ${a.title}", onClick = onClick)) {
 		Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 600)
-		Glass(Modifier.align(Alignment.BottomCenter).padding(6.dp).fillMaxWidth(), RoundedCornerShape(14.dp), color = AppColors.glassStrong) {
+		Glass(Modifier.align(Alignment.BottomCenter).padding(if (framed) 9.dp else 6.dp).fillMaxWidth(), RoundedCornerShape(14.dp), color = AppColors.glassStrong) {
 			Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-				Text(a.title, style = Type.heading.copy(fontSize = 15.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				Text(a.albumKind.label, style = Type.small, color = AppColors.muted)
+				Text(a.title, style = if (framed) kindTitle(look, 15) else Type.heading.copy(fontSize = 15.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				Text(a.albumKind.label, style = look.label(12f, androidx.compose.ui.text.font.FontWeight.SemiBold), color = if (framed) look.pick else AppColors.muted)
 			}
 		}
 	}
@@ -436,4 +445,15 @@ private fun NotificationOffer(hasAlbums: Boolean) {
 		confirmButton = { androidx.compose.material3.TextButton({ done(); ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("Ativar") } },
 		dismissButton = { androidx.compose.material3.TextButton(::done) { Text("Agora não") } },
 	)
+}
+
+/** An album's title on its card in the list, in its kind's letters: serif and gold leaf, heavy round, glowing. */
+private fun kindTitle(look: com.nelsul.albums.full.ui.AlbumPalette, size: Int): androidx.compose.ui.text.TextStyle {
+	val glow = look.glow
+	val fill = look.titleFill
+	// Small titles drop the display letters' tight spacing (it squeezed them on the small cards).
+	var s = look.display(size).copy(lineHeight = (size * 1.08).sp).let { if (size < 20) it.copy(letterSpacing = 0.sp) else it }
+	if (glow != null) s = s.copy(shadow = androidx.compose.ui.graphics.Shadow(glow, androidx.compose.ui.geometry.Offset.Zero, 18f))
+	if (fill != null) s = s.copy(brush = androidx.compose.ui.graphics.Brush.verticalGradient(fill))
+	return s
 }

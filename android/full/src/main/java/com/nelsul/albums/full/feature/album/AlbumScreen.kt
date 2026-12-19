@@ -268,10 +268,11 @@ fun AlbumScreen(
 						Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else heroHeight, live = slot.live)
 					}
 					if (isTrip) item(span = { GridItemSpan(maxLineSpan) }, key = "days", contentType = "days") {
-						DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it }
+						// A trip's printed paper behind its days and title.
+						Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it } }
 					}
 					item(span = { GridItemSpan(maxLineSpan) }, key = "head", contentType = "head") {
-						SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) }
+						Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) } }
 					}
 					error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }, key = "error") { Text(e, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
 					if (selection == null) items(mine, key = { "local-" + it.id }, contentType = { "local" }) { j -> LocalTile(j, p, onClick = onUploads) }
