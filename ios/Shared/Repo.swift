@@ -38,6 +38,16 @@ final class Repo: ObservableObject {
 
 	func loadWaiting() async throws { waiting = try await API.waiting() }
 
+	/// A newer build of this app to install, when there is one: the home screen says so.
+	@Published var update: AppRelease?
+
+	/// Asks the server which build is the newest. No answer (no connection) leaves things as they are.
+	func checkUpdate() async {
+		guard let mine = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap(Int.init),
+			let latest = try? await API.release().ios else { return }
+		update = latest.newer(than: mine)
+	}
+
 	/// Albums, me, the bell and the waiting list at once (they don't depend on each other), then the
 	/// automatic covers an older server doesn't send with the albums, all published together.
 	func loadHome() async throws {

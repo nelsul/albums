@@ -25,6 +25,20 @@ cp local.properties.example local.properties   # then set sdk.dir
 
 Release builds are signed with the real key when `android/keystore.properties` exists (git-ignored, only on Nelson's Mac: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`), else with this machine's debug key. A debug-key build installs fine for testing, but a phone has to uninstall it before installing one signed with the real key.
 
+**A new version reaches people as an APK, not through a store**, so the app says when there is one: at the top of the home screen, "Tem versão nova do Albums" with "Baixar" (`UpdateCard` in `HomeScreen.kt`, `Repo.checkUpdate`, `GET /api/app/release`), which hands the APK's address to the browser; opened, it installs over the one there (the same signing key, or Android refuses it). "Depois" hides it until the app opens again. **To release:** raise `versionCode` and `versionName`, build `:full:assembleRelease`, put the APK in the bucket (below), then set `android` in `api/release.json` to that version, build and address (`https://albums.nelsul.com/api/app/android/Albums-<version>-android.apk`, which sends the browser to the file in the bucket), and merge (it deploys). To see the notice on the local stack, start the API with a higher build in `APP_RELEASE` (api/API.md).
+
+The APK goes into the bucket from the server, which has the bucket's keys (the Mac doesn't): copy it there and run the API's `put-app` in the deployed app's container, as the Viagem import ran.
+
+```bash
+V=0.2.3   # the version built
+cp full/build/outputs/apk/release/full-release.apk /tmp/Albums-$V-android.apk
+scp /tmp/Albums-$V-android.apk <server>:/tmp/
+ssh <server> "cd ~/apps/albums && docker compose run --rm --no-deps -v /tmp/Albums-$V-android.apk:/tmp/Albums-$V-android.apk:ro app /app/albums put-app /tmp/Albums-$V-android.apk && rm /tmp/Albums-$V-android.apk"
+curl -sIL https://albums.nelsul.com/api/app/android/Albums-$V-android.apk | grep -i -E '^HTTP|content-length'   # 302, then 200 and its size
+```
+
+Locally the same command is `./dev.sh put-app /absolute/path/Albums-$V-android.apk`.
+
 ## Against the local stack
 
 With the API (`./dev.sh`, port 8096), the account service (8092) and SeaweedFS (8336) running on the Mac (see AGENTS.md), set in `local.properties`:

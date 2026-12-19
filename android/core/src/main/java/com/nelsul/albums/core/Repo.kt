@@ -31,6 +31,15 @@ object Repo {
 	val waiting = MutableStateFlow<List<InvitePreview>>(emptyList())
 
 	suspend fun loadWaiting() { waiting.value = Api.waiting() }
+
+	/** A newer build of this app to install, when there is one: the home screen says so. */
+	val update = MutableStateFlow<AppRelease?>(null)
+
+	/** Asks the server which build is the newest; [build] is this app's versionCode. */
+	suspend fun checkUpdate(build: Int) { update.value = newer(Api.release().android, build) }
+
+	/** The release, when it's newer than [build] and says where to get it. */
+	fun newer(release: AppRelease, build: Int): AppRelease? = release.takeIf { it.build > build && it.url.startsWith("https://") }
 	/** Each album's photos and videos, newest moment first. */
 	val feeds = MutableStateFlow<Map<String, List<Media>>>(emptyMap())
 

@@ -110,6 +110,10 @@ fun HomeScreen(onOpen: (String) -> Unit, onPhoto: (String, String) -> Unit, onNe
 	val scope = rememberCoroutineScope()
 	var busyId by remember { mutableStateOf<String?>(null) }
 	var allWaiting by rememberSaveable { mutableStateOf(false) }
+	// A newer build to install: said at the top until "Depois", and again the next time the app opens.
+	val update by Repo.update.collectAsState()
+	var updateLater by rememberSaveable { mutableStateOf(false) }
+	LaunchedEffect(Unit) { runCatching { Repo.checkUpdate(com.nelsul.albums.full.BuildConfig.VERSION_CODE) } }
 	// Two invites fill a 4.7" screen: one there, the rest a tap away.
 	val waitingCap = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 700) 1 else 2
 	var tries by remember { mutableIntStateOf(0) }
@@ -185,6 +189,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onPhoto: (String, String) -> Unit, onNe
 					}
 				}
 			}
+			update?.takeIf { !updateLater }?.let { u -> item(key = "update") { UpdateCard(u) { updateLater = true } } }
 			if (waiting.isNotEmpty()) {
 				item {
 					Text("Convites e pedidos", style = Type.heading, color = AppColors.text, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
@@ -277,6 +282,34 @@ private fun WaitingCard(w: InvitePreview, busy: Boolean, onAccept: () -> Unit, o
 					SecondaryPill("Recusar", onDecline, Modifier.weight(1f), enabled = !busy)
 					PillButton("Aceitar", onAccept, Modifier.weight(1f), loading = busy)
 				} else SecondaryPill("Cancelar pedido", onDecline, Modifier.fillMaxWidth(), enabled = !busy)
+			}
+		}
+	}
+}
+
+/**
+ * A newer build of the app: the APK isn't in a store, so the app says it's there and where to get it.
+ * "Baixar" hands the APK's address to the browser, which downloads it; opened, it installs over this one.
+ */
+@Composable
+private fun UpdateCard(release: com.nelsul.albums.core.AppRelease, onLater: () -> Unit) {
+	val ctx = androidx.compose.ui.platform.LocalContext.current
+	Glass(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 5.dp).fillMaxWidth(), RoundedCornerShape(22.dp)) {
+		Column(Modifier.padding(10.dp)) {
+			Row(verticalAlignment = Alignment.CenterVertically) {
+				Box(Modifier.size(48.dp).clip(CircleShape).background(AppColors.field), contentAlignment = Alignment.Center) {
+					Icon(Icons.download, null, tint = AppColors.text, modifier = Modifier.size(24.dp))
+				}
+				Column(Modifier.weight(1f).padding(start = 12.dp)) {
+					Text("Tem versão nova do Albums", style = Type.heading.copy(fontSize = 16.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+					Text("Baixe a ${release.version} e instale por cima desta.", style = Type.small, color = AppColors.muted, modifier = Modifier.padding(top = 2.dp))
+				}
+			}
+			Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+				SecondaryPill("Depois", onLater, Modifier.weight(1f))
+				PillButton("Baixar", {
+					runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(release.url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+				}, Modifier.weight(1f))
 			}
 		}
 	}

@@ -215,6 +215,13 @@ data class Comment(
 @Serializable
 data class LikeState(@SerialName("like_count") val likeCount: Int = 0, val liked: Boolean = false)
 
+/** The newest build of an app that people can install, and where from (`GET /api/app/release`). */
+@Serializable
+data class AppRelease(val version: String = "", val build: Int = 0, val url: String = "")
+
+@Serializable
+data class Releases(val android: AppRelease = AppRelease(), val ios: AppRelease = AppRelease())
+
 @Serializable
 data class Feed(val items: List<Media> = emptyList(), val next: String? = null) {
 	/** When it was asked for (elapsed realtime; not from the API). */

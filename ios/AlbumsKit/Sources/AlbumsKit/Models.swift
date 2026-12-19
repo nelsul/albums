@@ -337,6 +337,29 @@ public struct Media: Codable, Hashable, Sendable, Identifiable {
 
 func firstNonEmpty(_ values: String...) -> String { values.first { !$0.isEmpty } ?? "" }
 
+/// The newest build of an app that people can install, and where from (`GET /api/app/release`).
+public struct AppRelease: Codable, Hashable, Sendable {
+	public var version: String
+	/// What an app compares with its own build number (CFBundleVersion).
+	public var build: Int
+	/// Where to get it: on iOS, the app's page in TestFlight.
+	public var url: String
+
+	public init(version: String, build: Int, url: String) {
+		self.version = version
+		self.build = build
+		self.url = url
+	}
+
+	/// This release, when it's newer than `build` and says where to get it.
+	public func newer(than build: Int) -> AppRelease? { self.build > build && url.hasPrefix("https://") ? self : nil }
+}
+
+public struct Releases: Codable, Sendable {
+	public var android: AppRelease
+	public var ios: AppRelease
+}
+
 public struct Feed: Codable, Sendable {
 	public var items: [Media]
 	public var next: String?

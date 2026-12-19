@@ -78,6 +78,7 @@ cd api && TEST_DATABASE_URL=postgres://albums:albums@127.0.0.1:5437/albums go te
 - **No warnings.** A clean build of `Albums` (Debug for the simulator, Release for `generic/platform=iOS`) and `build-for-testing` show zero warnings outside third-party packages. Fix a warning, don't silence it.
 - Never edit signing or the team ID (`ios/Config/Local.xcconfig` is Nelson's), and add or change capabilities (`entitlements:` in `ios/project.yml`) only when Nelson asks.
 - TestFlight: archive and upload as in [ios/README.md](ios/README.md#testflight); each upload needs a higher `CURRENT_PROJECT_VERSION`.
+- **After a release, `api/release.json`** gets the new version, build and address of that app, once the APK is at its address and the TestFlight build is processed: older apps show a notice that sends people there (`GET /api/app/release`). Never point it at a build people can't get yet.
 
 ## Agent skills
 

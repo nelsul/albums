@@ -122,6 +122,8 @@ object Api {
 		return get<Feed>("/api/albums/$albumId/media", mapOf("before" to before, "limit" to limit.toString())).also { it.at = asked }
 	}
 	/** The photos and videos of every album I'm in, newest moment first (`GET /api/feed`). */
+	/** Which build of each app is the newest. */
+	suspend fun release(): Releases = get("/api/app/release")
 	suspend fun homeFeed(before: String? = null, limit: Int = 30): Feed = get("/api/feed", mapOf("before" to before, "limit" to limit.toString()))
 	suspend fun media(id: String): Media = get("/api/media/$id")
 	suspend fun deleteMedia(id: String) = delete("/api/media/$id")

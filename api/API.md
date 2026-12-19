@@ -17,6 +17,8 @@ Web pages under nelsul.com may send the `nelsul_session` cookie instead. Request
 | | |
 |---|---|
 | `GET /api/health` | `{"ok": "true"}`, no login |
+| `GET /api/app/release` | no login. The newest build of each app people can install: `{"android": {"version": "0.2.3", "build": 7, "url": "https://albums.nelsul.com/api/app/android/Albums-0.2.3-android.apk"}, "ios": {"version": "0.2.3", "build": 8, "url": "https://beta.itunes.apple.com/v1/app/…"}}`. An app whose own build (Android's `versionCode`, iOS's `CFBundleVersion`) is lower than `build` shows a notice: Android offers the APK at `url`, iOS sends people to TestFlight (`url` is the app's page there). It is `api/release.json`, changed with every release; `APP_RELEASE` (the same JSON, in the environment) replaces it on a local stack |
+| `GET /api/app/android/{file}` | no login. The Android APK by its name (`Albums-x.y.z-android.apk`, nothing else): 302 to a signed address of the file in the bucket (`apps/`), 404 when it isn't there. A browser downloads it. The file gets there with `albums put-app <file>`, run on the server |
 | `GET /api/me` | the person: `{id, name, handle, avatar_url}` (`id` is the Albums id) |
 | `POST /api/me/sync` | copies the profile from the account service now, after the person changed it there |
 | `POST /api/session/forget` | call before logging out at the account service, so this API stops trusting the session at once |
