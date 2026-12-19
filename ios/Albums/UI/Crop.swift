@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Picking a profile photo: the photo picker, then the circle framer (pinch to zoom, drag to place), then
-/// a 512 px JPEG. Used by the profile and the album cover. The same as Lite's, in the full app's look.
+/// a 512 px JPEG. Used by the profile and the album cover.
 struct AvatarPicker: ViewModifier {
 	@Binding var isPresented: Bool
 	/// Width / height of the frame; nil for the profile circle (a 512 px square).
@@ -18,7 +18,7 @@ struct AvatarPicker: ViewModifier {
 	func body(content: Content) -> some View {
 		content
 			.photosPicker(isPresented: $isPresented, selection: $item, matching: .images, preferredItemEncoding: .compatible)
-			.onChange(of: item) { _, picked in
+			.changed(of: item) { picked in
 				guard let picked else { return }
 				item = nil
 				Task {
@@ -102,7 +102,7 @@ struct AvatarCropView: View {
 					Button { done(nil) } label: {
 						Text("Cancelar").font(Type.text(17, .bold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 54)
 					}
-					.glassEffect(.regular.interactive(), in: Capsule())
+					.glass(interactive: true, in: Capsule())
 					Button { done(render(scale: s, offset: o)) } label: {
 						Text("Usar foto").font(Type.text(17, .bold)).foregroundStyle(Ink.bg).frame(maxWidth: .infinity, minHeight: 54).background(Ink.text, in: Capsule())
 					}

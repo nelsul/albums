@@ -183,11 +183,13 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 		player.addListener(l)
 		onDispose { player.removeListener(l); player.release() }
 	}
-	LaunchedEffect(current.id) {
+	// With videos that don't start by themselves (Perfil › Desempenho), nothing is fetched before the tap.
+	var started by remember(current.id) { mutableStateOf(com.nelsul.albums.full.Tuning.autoplay) }
+	LaunchedEffect(current.id, started) {
 		rendered = false
 		videoFailed = false
 		videoAspect = null
-		if (current.isVideo && current.playUrl.isNotEmpty()) {
+		if (started && current.isVideo && current.playUrl.isNotEmpty()) {
 			player.setMediaItem(MediaItem.fromUri(current.playUrl))
 			player.prepare()
 			player.play()
@@ -226,10 +228,14 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 				Box((if (landscape) Modifier.aspectRatio(aspect) else Modifier.fillMaxWidth().aspectRatio(aspect)).sharedMedia(m.id, enabled = i == startIndex)) {
 					if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize(), ContentScale.Crop, blur = true)
 					if (m.gridUrl.isNotEmpty()) MediaImage(m.gridUrl, Modifier.fillMaxSize(), sizePx = 480, contentScale = ContentScale.Crop)
-					if (m.fullUrl.isNotEmpty()) MediaImage(m.fullUrl, Modifier.fillMaxSize(), sizePx = 1600, contentScale = ContentScale.Crop, description = (if (m.isVideo) "Vídeo de " else "Foto de ") + m.uploader.name.ifEmpty { "alguém" })
-					if (m.isVideo && i == pager.currentPage && m.playUrl.isNotEmpty()) {
+					if (m.fullUrl.isNotEmpty()) MediaImage(m.fullUrl, Modifier.fillMaxSize(), sizePx = com.nelsul.albums.full.Tuning.photoPx(ctx), contentScale = ContentScale.Crop, description = (if (m.isVideo) "Vídeo de " else "Foto de ") + m.uploader.name.ifEmpty { "alguém" })
+					if (m.isVideo && i == pager.currentPage && m.playUrl.isNotEmpty() && started) {
 						PlayerSurface(player, Modifier.fillMaxSize().graphicsLayer { alpha = if (rendered) 1f else 0f })
 					}
+				}
+				if (m.isVideo && i == pager.currentPage && m.playUrl.isNotEmpty() && !started) Glass(
+					Modifier.size(76.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Tocar o vídeo") { started = true }, CircleShape, color = Color(0x99000000)) {
+					Icon(Icons.play, "Tocar o vídeo", Modifier.align(Alignment.Center).size(30.dp), tint = Color.White)
 				}
 				if (m.isVideo && i == pager.currentPage && videoFailed) Glass(Modifier.clip(CircleShape), CircleShape) {
 					Text("Não deu para tocar este vídeo.", style = Type.label, color = Color.White, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
@@ -294,7 +300,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 							if (current.liked) "Descurtir" else "Curtir", onLong = { likesFor = current.id },
 							onCount = if (current.likeCount > 0) ({ likesFor = current.id }) else null) { toggleLike(current) }
 						Action(Icons.comment, "${current.commentCount}", Color.White, "Comentários") { commentsFor = current.id }
-						if (current.lat != null && current.lng != null) Action(Icons.pin, null, Color.White, "Ver no mapa") { mapFor = current }
+						if (com.nelsul.albums.full.Tuning.maps && current.lat != null && current.lng != null) Action(Icons.pin, null, Color.White, "Ver no mapa") { mapFor = current }
 						if (current.canSave) Action(Icons.download, null, Color.White, "Salvar original na galeria") {
 							saving = current
 						}

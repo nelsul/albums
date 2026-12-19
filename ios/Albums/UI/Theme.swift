@@ -2,7 +2,8 @@ import AlbumsKit
 import SwiftUI
 
 /// The full app's colors. Outside albums it follows Apple Invites (dark, glass over the cover); inside
-/// an album, the album kind's palette (`Palette.of`). The design canvas: docs/research/albums-full.md.
+/// an album, the album kind's palette (`Palette.of`) and what dresses its cover (`KindDecor.swift`). The
+/// design canvas: docs/research/albums-full.md.
 enum Ink {
 	static let bg = Color(hex: 0x0B0B10)
 	static let text = Color(hex: 0xF5F5F7)
@@ -30,50 +31,104 @@ struct Palette {
 	var pickEdge = Ink.butterEdge
 	var pickInk = Ink.butterInk
 
-	/// How the album's title is set: the brand's grotesque, or a serif for weddings.
-	var serif = false
+	/// The people sticker on the cover.
+	var second = Ink.peach
+	var secondEdge = Ink.peachEdge
+	var secondInk = Ink.peachInk
+	/// Solid cards with their own ink for the day tickets, the bar and the round buttons (a trip's
+	/// cream paper). Without them those are translucent, or glass.
+	var card: Color?
+	var cardEdge: Color?
+	var cardInk: Color?
+
+	/// How the album's words are set: the brand's grotesque, a serif for weddings, round letters for trips.
+	enum Face { case grotesque, serif, rounded }
+	var face = Face.grotesque
+	/// The title's colors, top to bottom (gold leaf at a wedding); the text color without them.
+	var titleFill: [Color]?
 	/// A glow behind the title (night out).
 	var glow: Color?
+	/// Stickers sit straight instead of tilted (weddings).
+	var straight = false
+	/// How round the photos' corners are in the grid at 3 per row (less in denser grids, none past 5).
+	var tileRadius: CGFloat = 0
+	/// Pale dots behind the tickets and the section's title, like printed paper.
+	var dotted = false
+	/// A symbol before the section's title.
+	var symbol: String?
+	/// How tall the cover's themed edge is (`CoverEdge`): waves, hills, a skyline, a garland. 0 for none.
+	var edge: CGFloat = 0
+	/// The cover fades into the page at the bottom. Under a silhouette it only darkens, so the
+	/// silhouette shows against the photo.
+	var fades = true
 	/// Confetti over the cover (birthday).
 	var confetti = false
 	/// Snow over the cover (Christmas).
 	var snow = false
 
 	func display(_ size: CGFloat) -> Font {
-		serif ? .system(size: size, weight: .semibold, design: .serif) : Type.display(size)
+		switch face {
+		case .serif: .system(size: size, weight: .semibold, design: .serif)
+		case .rounded: Type.rounded(size, .black)
+		case .grotesque: Type.display(size)
+		}
+	}
+
+	/// Small words in a shape (a sticker, a ticket, the bar).
+	func label(_ size: CGFloat, _ weight: Font.Weight = .heavy, maxScale: CGFloat = 1.6) -> Font {
+		face == .rounded ? Type.rounded(size, weight, maxScale: maxScale) : Type.text(size, weight, maxScale: maxScale)
 	}
 
 	/// Each kind's look inside the album. Outside albums the app stays Apple Invites.
 	static func of(_ kind: AlbumKind) -> Palette {
 		switch kind {
 		case .trip:
-			// Cotinha's blue, stickers in butter, peach and mint.
-			Palette(bg: Color(hex: 0x0A0F1A), accent: Color(hex: 0x5AB0FF), accentEdge: Color(hex: 0x2F7FCC), accentInk: Color(hex: 0x06213D))
+			// An island getaway, in the spirit of Animal Crossing: New Horizons: sea-green pages, cream
+			// paper cards with brown ink, sunny yellow for what's picked, leaf green, round letters, and
+			// waves under the cover.
+			Palette(bg: Color(hex: 0x0B6A63), text: Color(hex: 0xFFFBEA), muted: Color(hex: 0xC8EFE6),
+				accent: Color(hex: 0xFFD23F), accentEdge: Color(hex: 0xC9980F), accentInk: Color(hex: 0x5B4420),
+				pick: Color(hex: 0xFFD23F), pickEdge: Color(hex: 0xC9980F), pickInk: Color(hex: 0x5B4420),
+				second: Color(hex: 0x9BDB6E), secondEdge: Color(hex: 0x5FA33B), secondInk: Color(hex: 0x21430F),
+				card: Color(hex: 0xFBF4DA), cardEdge: Color(hex: 0xC9B98C), cardInk: Color(hex: 0x6B5333),
+				face: .rounded, tileRadius: 12, dotted: true, symbol: "leaf.fill", edge: 46, fades: false)
 		case .wedding:
-			// Paper and gold: warm darks, champagne picks, a serif title.
+			// An invitation: warm darks, champagne and gold leaf, a serif title, petals, straight labels.
 			Palette(bg: Color(hex: 0x15110C), text: Color(hex: 0xF6EEDF), muted: Color(hex: 0xC9B99B),
 				accent: Color(hex: 0xD9B45A), accentEdge: Color(hex: 0xA2802F), accentInk: Color(hex: 0x241A05),
-				pick: Color(hex: 0xF3E3C3), pickEdge: Color(hex: 0xC9B38A), pickInk: Color(hex: 0x2A2010), serif: true)
+				pick: Color(hex: 0xF3E3C3), pickEdge: Color(hex: 0xC9B38A), pickInk: Color(hex: 0x2A2010),
+				second: Color(hex: 0xD9B45A), secondEdge: Color(hex: 0xA2802F), secondInk: Color(hex: 0x241A05),
+				face: .serif, titleFill: [Color(hex: 0xFFF3D6), Color(hex: 0xE9C877), Color(hex: 0xC79A3E)],
+				straight: true, symbol: "heart.fill", edge: 26)
 		case .birthday:
-			// Party: deep purple, hot pink, butter, confetti on the cover.
+			// Party: deep purple, hot pink, butter, confetti and balloons on the cover, bunting under it.
 			Palette(bg: Color(hex: 0x170D22), text: Color(hex: 0xFFF4FB), muted: Color(hex: 0xCDB3DA),
-				accent: Color(hex: 0xFF5FA2), accentEdge: Color(hex: 0xC2306F), accentInk: Color(hex: 0x3A0A1E), confetti: true)
+				accent: Color(hex: 0xFF5FA2), accentEdge: Color(hex: 0xC2306F), accentInk: Color(hex: 0x3A0A1E),
+				second: Ink.sky, secondEdge: Color(hex: 0x5F95D0), secondInk: Ink.skyInk,
+				symbol: "party.popper.fill", edge: 38, confetti: true)
 		case .dayOut:
-			// Sky and park: deep green, mint, sky-blue picks.
+			// A day at the park: deep green, mint, sky-blue picks, the sun and clouds over the cover, hills
+			// under it.
 			Palette(bg: Color(hex: 0x0B1712), text: Color(hex: 0xF1FBF5), muted: Color(hex: 0xA6C7B6),
 				accent: Ink.mint, accentEdge: Ink.mintEdge, accentInk: Ink.mintInk,
-				pick: Ink.sky, pickEdge: Color(hex: 0x5F95D0), pickInk: Ink.skyInk)
+				pick: Ink.sky, pickEdge: Color(hex: 0x5F95D0), pickInk: Ink.skyInk,
+				second: Ink.butter, secondEdge: Ink.butterEdge, secondInk: Ink.butterInk,
+				symbol: "sun.max.fill", edge: 96, fades: false)
 		case .nightOut:
-			// Neon: near black, pink and cyan, a glowing title.
+			// Neon: near black, pink and cyan, a glowing title, city lights and a skyline under the cover.
 			Palette(bg: Color(hex: 0x07050E), text: Color(hex: 0xFFF2FA), muted: Color(hex: 0xB9A7C9),
 				accent: Color(hex: 0xFF2E93), accentEdge: Color(hex: 0xB0105F), accentInk: Color(hex: 0x2B0016),
-				pick: Color(hex: 0x3BF0FF), pickEdge: Color(hex: 0x0FA8B8), pickInk: Color(hex: 0x00262B), glow: Color(hex: 0xFF2E93))
+				pick: Color(hex: 0x3BF0FF), pickEdge: Color(hex: 0x0FA8B8), pickInk: Color(hex: 0x00262B),
+				second: Color(hex: 0xFF2E93), secondEdge: Color(hex: 0xB0105F), secondInk: Color(hex: 0xFFF2FA),
+				glow: Color(hex: 0xFF2E93), symbol: "moon.stars.fill", edge: 64, fades: false)
 		case .christmas:
-			// A winter night: pine green, Christmas red, gold picks, cream text, snow on the cover. The
-			// same colors as Android (AlbumKind.Christmas).
+			// A winter night: pine green, Christmas red, gold picks, cream text, snow on the cover and a
+			// string of lights under it. The colors are Android's too (AlbumKind.Christmas).
 			Palette(bg: Color(hex: 0x0B1A12), text: Color(hex: 0xFFF8EC), muted: Color(hex: 0xB9C9B4),
 				accent: Color(hex: 0xD7263D), accentEdge: Color(hex: 0xA01B2D), accentInk: Color(hex: 0xFFF8EC),
-				pick: Color(hex: 0xF2C14E), pickEdge: Color(hex: 0xB8891F), pickInk: Color(hex: 0x2A1C00), snow: true)
+				pick: Color(hex: 0xF2C14E), pickEdge: Color(hex: 0xB8891F), pickInk: Color(hex: 0x2A1C00),
+				second: Color(hex: 0xD7263D), secondEdge: Color(hex: 0xA01B2D), secondInk: Color(hex: 0xFFF8EC),
+				symbol: "snowflake", edge: 40, snow: true)
 		default:
 			Palette(bg: Ink.bg, accent: Ink.text, accentEdge: Color(hex: 0x9A9AA2), accentInk: Ink.bg)
 		}
@@ -87,6 +142,9 @@ enum Type {
 	/// (a ticket, a bar): 1.6 times by default.
 	static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy, maxScale: CGFloat = 1.6) -> Font { make("Bricolage Grotesque", size, weight, maxScale) }
 	static func text(_ size: CGFloat, _ weight: Font.Weight = .regular, maxScale: CGFloat = 1.6) -> Font { make("Inter", size, weight, maxScale) }
+	/// The system's round letters (a trip's look), sized with the person's text size like the rest.
+	static func rounded(_ size: CGFloat, _ weight: Font.Weight = .heavy, maxScale: CGFloat = 1.6) -> Font { make(roundedFamily, size, weight, maxScale) }
+	private static let roundedFamily = "system-rounded"
 	static var title: Font { display(38) }
 	static var heading: Font { display(22, .bold) }
 	static var body: Font { text(16) }
@@ -105,8 +163,13 @@ enum Type {
 		let w = uiWeight(weight)
 		let key = Key(family: family, size: size, weight: w.rawValue, maxScale: maxScale, category: UIApplication.shared.preferredContentSizeCategory)
 		if let hit = made[key] { return hit }
-		let d = UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: w]])
-		let f = UIFont(descriptor: d, size: size)
+		let f: UIFont
+		if family == roundedFamily {
+			let base = UIFont.systemFont(ofSize: size, weight: w)
+			f = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base
+		} else {
+			f = UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: w]]), size: size)
+		}
 		let font = Font(UIFontMetrics.default.scaledFont(for: f, maximumPointSize: size * maxScale))
 		made[key] = font
 		return font
@@ -169,9 +232,10 @@ struct Sticker: View {
 	var edge = Ink.butterEdge
 	var ink = Ink.butterInk
 	var tilt: Double = -3
+	var font = Type.text(13, .heavy)
 
 	var body: some View {
-		Text(text).font(Type.text(13, .heavy)).foregroundStyle(ink)
+		Text(text).font(font).foregroundStyle(ink)
 			.padding(.horizontal, 11).padding(.vertical, 6)
 			.tactile(fill, edge: edge, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 			.rotationEffect(.degrees(tilt))
@@ -252,13 +316,15 @@ struct Snow: View {
 		.accessibilityHidden(true)
 	}
 
-	/// 0..<1, the same for the same index and channel every time (a SplitMix64 step): the pattern looks
-	/// random but never changes.
-	private nonisolated static func random(_ i: Int, _ channel: UInt64) -> Double {
-		var x = UInt64(truncatingIfNeeded: i) &* 0x9E37_79B9_7F4A_7C15 &+ channel &* 0xBF58_476D_1CE4_E5B9
-		x = (x ^ (x >> 30)) &* 0xBF58_476D_1CE4_E5B9
-		x = (x ^ (x >> 27)) &* 0x94D0_49BB_1331_11EB
-		x ^= x >> 31
-		return Double(x >> 11) / Double(UInt64(1) << 53)
-	}
+	private nonisolated static func random(_ i: Int, _ channel: UInt64) -> Double { steady(i, channel) }
+}
+
+/// 0..<1, the same for the same index and channel every time (a SplitMix64 step): a pattern drawn with
+/// it looks random but never changes.
+nonisolated func steady(_ i: Int, _ channel: UInt64) -> Double {
+	var x = UInt64(truncatingIfNeeded: i) &* 0x9E37_79B9_7F4A_7C15 &+ channel &* 0xBF58_476D_1CE4_E5B9
+	x = (x ^ (x >> 30)) &* 0xBF58_476D_1CE4_E5B9
+	x = (x ^ (x >> 27)) &* 0x94D0_49BB_1331_11EB
+	x ^= x >> 31
+	return Double(x >> 11) / Double(UInt64(1) << 53)
 }

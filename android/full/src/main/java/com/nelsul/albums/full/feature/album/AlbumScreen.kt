@@ -124,6 +124,8 @@ fun AlbumScreen(
 	/** Where a sideways drag began, and what was picked before it (it adds to that, or takes from it). */
 	var dragBase by remember { mutableStateOf<Pair<Set<String>, Boolean>?>(null) }
 	var tab by rememberSaveable { mutableStateOf(AlbumTab.Photos) }
+	// Maps turned off (Perfil › Desempenho): no Mapa tab, no "Ver no mapa", and the Roteiro is the day's list.
+	val maps = com.nelsul.albums.full.Tuning.maps
 	var levelShown by remember { mutableStateOf(GalleryLevel.saved(ctx)) }
 	val zoom = rememberZoomState { levelShown = it }
 	var deleting by remember { mutableStateOf<com.nelsul.albums.core.Media?>(null) }
@@ -171,7 +173,10 @@ fun AlbumScreen(
 	}
 	val addPhotos = {
 		// Notifications are asked on the home screen, with what they're for; not here, without a word.
-		askThenPick.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.ACCESS_MEDIA_LOCATION))
+		askThenPick.launch(
+			if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.ACCESS_MEDIA_LOCATION)
+			// Before Android 13 the gallery is one permission.
+			else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION))
 	}
 	// "Enviar fotos" (a shortcut, or the widget) opens the picker right away.
 	LaunchedEffect(pickNow) { if (pickNow) addPhotos() }
@@ -227,7 +232,7 @@ fun AlbumScreen(
 	val batch = remember(jobs) { Uploads.batch(albumId, jobs) }
 	val latestMenu by rememberUpdatedState<(com.nelsul.albums.core.Media) -> List<TileAction>>({ m -> buildList {
 		if (m.canSave) add(TileAction("Salvar na galeria", Icons.download) { saving = listOf(m) })
-		if (m.lat != null && m.lng != null) add(TileAction("Ver no mapa", Icons.map) { mapFocus = m.id; tab = AlbumTab.Map })
+		if (maps && m.lat != null && m.lng != null) add(TileAction("Ver no mapa", Icons.map) { mapFocus = m.id; tab = AlbumTab.Map })
 		add(TileAction("Selecionar", Icons.check) { tab = AlbumTab.Photos; selection = if (m.canSave) setOf(m.id) else emptySet() })
 		if (album.isOwner || m.uploader.id == me?.id) add(TileAction("Apagar", Icons.trash, destructive = true) { deleting = m })
 	} })
@@ -268,10 +273,11 @@ fun AlbumScreen(
 						Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else heroHeight, live = slot.live)
 					}
 					if (isTrip) item(span = { GridItemSpan(maxLineSpan) }, key = "days", contentType = "days") {
-						DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it }
+						// A trip's printed paper behind its days and title.
+						Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it } }
 					}
 					item(span = { GridItemSpan(maxLineSpan) }, key = "head", contentType = "head") {
-						SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) }
+						Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) } }
 					}
 					error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }, key = "error") { Text(e, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
 					if (selection == null) items(mine, key = { "local-" + it.id }, contentType = { "local" }) { j -> LocalTile(j, p, onClick = onUploads) }
@@ -358,7 +364,7 @@ fun AlbumScreen(
 					saving = items.filter { it.id in sel }
 				}, Modifier.weight(1f), fill = p.pick, edge = p.pickEdge, ink = p.pickInk, icon = Icons.download)
 			} else if ((isTrip || tab == AlbumTab.Map) && !choosingCover) Box(Modifier.fillMaxWidth().padding(end = if (tab == AlbumTab.Photos) 64.dp else 0.dp), contentAlignment = Alignment.Center) {
-				TabBar(tab, if (isTrip) AlbumTab.entries else listOf(AlbumTab.Photos, AlbumTab.Map), p) { tab = it }
+				TabBar(tab, (if (isTrip) AlbumTab.entries else listOf(AlbumTab.Photos, AlbumTab.Map)).filter { maps || it != AlbumTab.Map }, p) { tab = it }
 			}
 		}
 
@@ -425,7 +431,7 @@ private fun AlbumMenu(
 			leadingIcon = { Icon(icon, null, Modifier.size(20.dp), tint = p.text) }, modifier = Modifier.heightIn(min = 48.dp))
 	DropdownMenu(open, onClose, containerColor = p.surface, shape = RoundedCornerShape(22.dp)) {
 		row("Selecionar para salvar", Icons.check, select)
-		row("Mapa das fotos", Icons.map, map)
+		if (com.nelsul.albums.full.Tuning.maps) row("Mapa das fotos", Icons.map, map)
 		row("Envios", Icons.share, uploads)
 		row("Pessoas", Icons.people, people)
 		row("Convidar", Icons.invite, invite)

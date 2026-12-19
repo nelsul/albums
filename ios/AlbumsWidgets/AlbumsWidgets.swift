@@ -106,7 +106,7 @@ struct TripWidget: Widget {
 	var body: some WidgetConfiguration {
 		StaticConfiguration(kind: "trip", provider: TripProvider()) { e in
 			TripWidgetView(entry: e)
-				.containerBackground(for: .widget) {
+				.backdrop {
 					if let photo = e.photo {
 						Image(uiImage: photo).resizable().scaledToFill()
 							.overlay(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom))
@@ -119,6 +119,18 @@ struct TripWidget: Widget {
 		.configurationDisplayName("Viagem")
 		.description("O dia da viagem e a capa do álbum.")
 		.supportedFamilies([.systemSmall, .systemMedium])
+	}
+}
+
+private extension View {
+	/// The widget's own background (iOS 17). Before it a widget has no margins or background of its
+	/// own: the view fills it, padded, over the same drawing.
+	@ViewBuilder func backdrop(@ViewBuilder _ drawing: () -> some View) -> some View {
+		if #available(iOS 17, *) {
+			containerBackground(for: .widget, content: drawing)
+		} else {
+			padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).background(drawing())
+		}
 	}
 }
 

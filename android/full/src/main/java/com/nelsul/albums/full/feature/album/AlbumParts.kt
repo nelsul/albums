@@ -76,6 +76,9 @@ import com.nelsul.albums.core.upload.UploadJob
 import com.nelsul.albums.core.weekdayShort
 import com.nelsul.albums.full.ui.AlbumPalette
 import com.nelsul.albums.full.ui.Cover
+import com.nelsul.albums.full.ui.CoverDecor
+import com.nelsul.albums.full.ui.CoverEdge
+import com.nelsul.albums.full.ui.KindTag
 import com.nelsul.albums.full.ui.Icons
 import com.nelsul.albums.full.ui.MediaImage
 import com.nelsul.albums.full.ui.Placeholder
@@ -101,26 +104,37 @@ internal fun Hero(a: Album, cover: String?, p: AlbumPalette, grid: LazyGridState
 		Box(Modifier.fillMaxSize().then(if (live) Modifier.sharedCover(a.id) else Modifier).graphicsLayer {
 			// Only while the hero is the first item: half the scroll, so the photo drifts behind the title.
 			val off = if (grid.firstVisibleItemIndex == 0) grid.firstVisibleItemScrollOffset.toFloat() else 0f
-			translationY = off * 0.5f
+			// (Still, with the visual effects off: Perfil › Desempenho.)
+			translationY = if (com.nelsul.albums.full.Tuning.effects) off * 0.5f else 0f
 		}) {
 			Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 1200)
-			if (p.confetti) Confetti(Modifier.fillMaxSize())
-			if (p.snow) Snow(Modifier.fillMaxSize())
+			CoverDecor(a.albumKind, Modifier.fillMaxSize())
 		}
-		Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.62f to Color.Transparent, 1f to p.bg)))
-		// Below the back and menu buttons, however short the cover.
-		Column(Modifier.align(Alignment.BottomStart).statusBarsPadding().padding(top = 56.dp).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-			Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-				Trips.range(start, end).takeIf { it.isNotEmpty() }?.let { Sticker(it, StickerColor(p.pick, p.pickEdge, p.pickInk), rotation = -3f) }
+		// Into the page's color, or (under a silhouette) only darker, so the silhouette shows.
+		Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.62f to Color.Transparent,
+			1f to if (p.fades) p.bg else Color.Black.copy(alpha = 0.5f))))
+		CoverEdge(a.albumKind, p, Modifier.align(Alignment.BottomCenter))
+		// Below the back and menu buttons, however short the cover; right above the themed edge.
+		Column(Modifier.align(Alignment.BottomStart).statusBarsPadding().padding(top = 56.dp).padding(horizontal = 20.dp).padding(bottom = minOf(p.edge, 56).dp),
+			verticalArrangement = Arrangement.spacedBy(10.dp)) {
+			Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+				Trips.range(start, end).takeIf { it.isNotEmpty() }?.let { KindTag(it, a.albumKind, p) }
 				Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Ver pessoas", onClick = onPeople), contentAlignment = Alignment.Center) {
-					Sticker("${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"} ›", Stickers.peach, rotation = 2f)
+					KindTag("${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"} ›", a.albumKind, p, people = true)
 				}
 			}
 			val glow = p.glow
+			val fill = p.titleFill
 			// A short cover (an empty day) has room for two lines of a smaller title, below the buttons.
 			val short = height < 300.dp
-			Text(a.title, style = p.display(if (short) 30 else if (a.title.length > 26) 36 else 46).let { s -> if (glow != null) s.copy(shadow = Shadow(glow, Offset.Zero, 36f)) else s },
-				color = p.text, maxLines = if (short) 2 else 3, overflow = TextOverflow.Ellipsis)
+			Text(a.title, style = p.display(if (short) 30 else if (a.title.length > 26) 36 else 46).let { s ->
+				when {
+					glow != null -> s.copy(shadow = Shadow(glow, Offset.Zero, 36f))
+					// Over a photo that isn't faded into the page, the words need their own shade.
+					!p.fades -> s.copy(shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 4f), 14f))
+					else -> s
+				}.let { if (fill != null) it.copy(brush = Brush.verticalGradient(fill)) else it }
+			}, color = p.text, maxLines = if (short) 2 else 3, overflow = TextOverflow.Ellipsis)
 			if (a.place.isNotEmpty()) Text(a.place, style = Type.label.copy(fontWeight = FontWeight.Medium), color = p.soft)
 		}
 	}
@@ -231,11 +245,13 @@ internal fun DayTickets(days: List<LocalDate>, selected: LocalDate?, total: Int,
 
 @Composable
 private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded: Boolean = false, spoken: String? = null, onClick: () -> Unit) {
-	val fill = if (on) p.pick else p.surface
-	val edge = if (on) p.pickEdge else p.ticketEdge
-	val ink = if (on) p.pickInk else p.text
+	// A trip's cards are cream paper with brown ink; the picked one leans, like a note pinned on a board.
+	val card = p.card
+	val fill = if (on) p.pick else card?.fill ?: p.surface
+	val edge = if (on) p.pickEdge else card?.edge ?: p.ticketEdge
+	val ink = if (on) p.pickInk else card?.ink ?: p.text
 	val shape = RoundedCornerShape(16.dp)
-	Box(Modifier.width(76.dp).height(66.dp).graphicsLayer { alpha = if (faded && !on) 0.6f else 1f }) {
+	Box(Modifier.width(76.dp).height(66.dp).graphicsLayer { alpha = if (faded && !on) 0.6f else 1f; rotationZ = if (on && card != null) -3f else 0f }) {
 		Box(Modifier.fillMaxWidth().height(62.dp).offset(y = 4.dp).clip(shape).background(edge))
 		Box(
 			Modifier.fillMaxWidth().height(62.dp).clip(shape).background(fill)
@@ -249,8 +265,8 @@ private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, faded
 			contentAlignment = Alignment.Center,
 		) {
 			Column(horizontalAlignment = Alignment.CenterHorizontally) {
-				Text(top, style = Type.small.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(11f, 1.3f), fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp), color = ink.copy(alpha = 0.75f), maxLines = 1)
-				Text(big, style = Type.title.copy(fontSize = com.nelsul.albums.full.ui.cappedSp(21f, 1.2f), lineHeight = com.nelsul.albums.full.ui.cappedSp(24f, 1.2f)), color = ink, maxLines = 1)
+				Text(top, style = p.label(11f).copy(fontSize = com.nelsul.albums.full.ui.cappedSp(11f, 1.3f), letterSpacing = 0.8.sp), color = ink.copy(alpha = 0.75f), maxLines = 1)
+				Text(big, style = (if (p.rounded) p.display(21) else Type.title).copy(fontSize = com.nelsul.albums.full.ui.cappedSp(21f, 1.2f), lineHeight = com.nelsul.albums.full.ui.cappedSp(24f, 1.2f)), color = ink, maxLines = 1)
 			}
 		}
 	}
@@ -267,7 +283,7 @@ internal fun SectionHeader(day: LocalDate?, n: Int, loaded: Boolean, selection: 
 				day != null -> day.weekdayShort.lowercase().replaceFirstChar { it.uppercase() } + ", " + day.short
 				else -> "Todas as fotos"
 			},
-			style = Type.heading.copy(fontSize = 24.sp), color = p.text, modifier = Modifier.weight(1f),
+			style = (if (p.serif || p.rounded) p.display(24) else Type.heading.copy(fontSize = 24.sp)), color = p.text, modifier = Modifier.weight(1f),
 		)
 		if (loaded) Text("$n ${if (n == 1) "item" else "itens"}", style = Type.body, color = p.muted)
 		Box {
@@ -310,7 +326,10 @@ internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: 
 	val menu = if (menuOpen && tileMenu != null) tileMenu.of(m) else emptyList()
 	Column {
 		Box(
-			Modifier.fillMaxWidth().aspectRatio(if (one) (m.aspect ?: 1f).coerceIn(0.5f, 2.2f) else 1f).background(p.tile)
+			Modifier.fillMaxWidth().aspectRatio(if (one) (m.aspect ?: 1f).coerceIn(0.5f, 2.2f) else 1f)
+				// Round corners where the kind has them (a trip's photos are stickers on the page): less in a denser grid, none past 5 per row.
+				.then(if (!one && columns <= 5 && p.tileRadius > 0) Modifier.clip(RoundedCornerShape((p.tileRadius * if (columns <= 3) 1f else 0.6f).dp)) else Modifier)
+				.background(p.tile)
 				.then(if (chosen || picked == true) Modifier.border(3.dp, p.pick) else Modifier)
 				.graphicsLayer { alpha = if (picked != null && !m.canSave) 0.4f else 1f }
 				.combinedClickable(

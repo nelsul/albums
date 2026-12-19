@@ -121,6 +121,8 @@ object Api {
 		val asked = android.os.SystemClock.elapsedRealtime()
 		return get<Feed>("/api/albums/$albumId/media", mapOf("before" to before, "limit" to limit.toString())).also { it.at = asked }
 	}
+	/** The photos and videos of every album I'm in, newest moment first (`GET /api/feed`). */
+	suspend fun homeFeed(before: String? = null, limit: Int = 30): Feed = get("/api/feed", mapOf("before" to before, "limit" to limit.toString()))
 	suspend fun media(id: String): Media = get("/api/media/$id")
 	suspend fun deleteMedia(id: String) = delete("/api/media/$id")
 

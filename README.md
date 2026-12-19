@@ -2,20 +2,23 @@
 
 Shared photo and video albums for events: trips, weddings, birthdays, and days and nights out with friends. Everyone at the event adds their photos and videos in full quality, and the album has its own look for each kind of event.
 
-There are two native apps, each on Android and iOS:
+One native app on each system, **Albums**:
 
 | | Android | iOS |
 |---|---|---|
-| **Albums Lite**: made to work well on small, simple phones | Android 11+, designed for 4.7" 720p | iOS 16+, runs well on an iPhone 8 |
-| **Albums**: the full app, on what newer systems offer | Android 16+ | iOS 26+ (Liquid Glass) |
+| **Albums** | Android 11+, designed for 4.7" 720p first | iOS 16+, from an iPhone 8 to the newest (Liquid Glass on iOS 26+) |
+
+It runs on small, old phones and uses what newer systems offer where they have it; how heavy it is follows the phone, and the person can change it (Perfil › Desempenho). Until 2026-12-19 there was also an Albums Lite for the old phones; the full app took its place on both systems.
 
 Behind them are a Go API with Postgres, live at https://albums.nelsul.com, and the shared account service [nelsul/accounts](https://github.com/nelsul/accounts) for login, profiles and friends. The UI is in Portuguese (pt-BR).
 
 ## What the apps do
 
-**Both apps:** login with an email code, albums of every kind (trip, wedding, birthday, day out, night out, Christmas, other) that the owner can edit, photos and videos sent in full quality in the background, captions, likes and comments, friends, inviting friends or joining with a code, album covers, notifications, and saving the originals to the phone (as new, or with the original date).
+**The basics:** login with an email code, albums of every kind (trip, wedding, birthday, day out, night out, Christmas, other) that the owner can edit, photos and videos sent in full quality in the background, captions, likes and comments, friends, inviting friends or joining with a code, album covers, notifications, and saving the originals to the phone (as new, or with the original date).
 
-**Albums adds:**
+**And more:**
+
+- a home that's a feed: the albums in a row, then the photos and videos of every album, newest first, each in its album's frame;
 
 - a gallery you pinch like Apple Photos (1 to 9 photos per row), and photos and videos full screen like Reels;
 - each album kind's own look inside the album (trips in blue, weddings in paper and gold, birthdays with confetti, days out in green, nights out in neon, Christmas in pine green, red and gold with falling snow);
@@ -33,8 +36,8 @@ Version 0.1.1. Both iOS apps go to friends through TestFlight. Push notification
 | Folder | What |
 |---|---|
 | `api/` | Go API (chi, pgx, embedded SQL migrations), Postgres 17, S3-compatible storage (Cloudflare R2), and the media worker (libvips, ffmpeg). The contract with the apps: [api/API.md](api/API.md) |
-| `android/` | `:core` (shared API client, login, uploads), `:lite` (Albums Lite) and `:full` (Albums). See [android/README.md](android/README.md) |
-| `ios/` | `AlbumsKit` (Swift package), `Shared/`, `AlbumsLite/`, `Albums/` and its widget and share extensions. See [ios/README.md](ios/README.md) |
+| `android/` | `:core` (API client, login, uploads) and `:full` (Albums). See [android/README.md](android/README.md) |
+| `ios/` | `AlbumsKit` (Swift package), `Shared/`, `Albums/` and its widget and share extensions. See [ios/README.md](ios/README.md) |
 | `.github/workflows/` | CI on every pull request; a merge to `main` that touches the API deploys it |
 | `docs/research/` | Research notes behind the stack, and the full app's plan |
 | `docs/agents/` | Settings for the AI agent skills (issue tracker, labels, domain docs) |
@@ -59,24 +62,10 @@ Android 16+, at 1080×2400 (411×914 dp):
 |---|---|---|---|---|---|
 | ![Início](docs/screenshots/albums-android-inicio.jpg) | ![Álbuns](docs/screenshots/albums-android-albuns.jpg) | ![Viagem](docs/screenshots/albums-android-viagem.jpg) | ![Roteiro](docs/screenshots/albums-android-roteiro.jpg) | ![Rolê de noite](docs/screenshots/albums-android-show.jpg) | ![Casamento](docs/screenshots/albums-android-casamento.jpg) |
 
-### Albums Lite
-
-Android, at 720×1280 (360×640 dp):
-
-| Início | Viagem | Foto | Notificações | Pessoas do álbum |
-|---|---|---|---|---|
-| ![Início](docs/screenshots/lite-android-inicio.jpg) | ![Viagem](docs/screenshots/lite-android-viagem.jpg) | ![Foto](docs/screenshots/lite-android-foto.jpg) | ![Notificações](docs/screenshots/lite-android-notificacoes.jpg) | ![Pessoas do álbum](docs/screenshots/lite-android-pessoas.jpg) |
-
-iOS, iPhone SE (4.7"):
-
-| Início | Viagem | Foto |
-|---|---|---|
-| ![Início](docs/screenshots/lite-ios-inicio.jpg) | ![Viagem](docs/screenshots/lite-ios-viagem.jpg) | ![Foto](docs/screenshots/lite-ios-foto.jpg) |
-
 ### Christmas albums (Natal)
 
-Both apps, on a 4.7" iPhone SE (iOS 26.4) and a 720×1280 Android:
+On a 4.7" iPhone SE (iOS 26.4) and a 720×1280 Android:
 
-| Albums iOS | Albums Android | Novo álbum (iOS) | Lite iOS | Lite Android |
-|---|---|---|---|---|
-| ![Natal no Albums iOS](docs/screenshots/albums-ios-natal.jpg) | ![Natal no Albums Android](docs/screenshots/albums-android-natal.jpg) | ![Novo álbum de Natal](docs/screenshots/albums-ios-novo-natal.jpg) | ![Natal no Lite iOS](docs/screenshots/lite-ios-natal.jpg) | ![Natal no Lite Android](docs/screenshots/lite-android-natal.jpg) |
+| Albums iOS | Albums Android | Novo álbum (iOS) |
+|---|---|---|
+| ![Natal no Albums iOS](docs/screenshots/albums-ios-natal.jpg) | ![Natal no Albums Android](docs/screenshots/albums-android-natal.jpg) | ![Novo álbum de Natal](docs/screenshots/albums-ios-novo-natal.jpg) |

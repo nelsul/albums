@@ -293,6 +293,17 @@ import Testing
 		#expect(!HTTP.cancelled(URLError(.notConnectedToInternet)))
 		#expect(!HTTP.cancelled(APIError(status: 0, message: "x")))
 	}
+
+	/// An upload waits out a lost connection or a stumbling server, and gives up when the server says no.
+	@Test func whatIsWorthTryingAgainByItself() {
+		#expect(APIError(status: 0, message: "x", offline: true).isTemporary)
+		#expect(APIError(status: 502, message: "x").isTemporary)
+		#expect(APIError(status: 429, message: "x").isTemporary)
+		#expect(!APIError(status: 404, message: "x").isTemporary)
+		#expect(!APIError(status: 401, message: "x").isTemporary)
+		// An answer the app couldn't read isn't a lost connection.
+		#expect(!APIError(status: 0, message: "x").isTemporary)
+	}
 }
 
 @Suite struct RoteiroTextTests {

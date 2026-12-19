@@ -4,7 +4,12 @@ import Foundation
 public struct APIError: Error, Sendable, LocalizedError {
 	public let status: Int
 	public let message: String
+	/// The request got no answer at all (no connection, a timeout).
+	public var offline = false
 	public var isUnauthorized: Bool { status == 401 }
+	/// No answer, or the server stumbling (5xx, 429): the same request may well work in a moment, so
+	/// work that goes on by itself (uploads) waits and tries again instead of giving up.
+	public var isTemporary: Bool { offline || status >= 500 || status == 429 }
 	public var errorDescription: String? { message }
 }
 
@@ -59,7 +64,7 @@ public enum HTTP {
 			// A request cancelled because its screen went away (SwiftUI cancels a `.task` when the view
 			// leaves) isn't a lost connection: say so, and screens show nothing for it.
 			if error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled { throw CancellationError() }
-			throw APIError(status: 0, message: "Sem conexão. Tente de novo em instantes.")
+			throw APIError(status: 0, message: "Sem conexão. Tente de novo em instantes.", offline: true)
 		}
 		let code = (response as? HTTPURLResponse)?.statusCode ?? 0
 		guard (200..<300).contains(code) else {
@@ -112,6 +117,10 @@ public enum API {
 	public static func removeMember(_ albumID: String, _ userID: String) async throws { try await call("DELETE", "/api/albums/\(albumID)/members/\(userID)") }
 	public static func feed(_ albumID: String, before: String? = nil, limit: Int = 60) async throws -> Feed {
 		try await get("/api/albums/\(albumID)/media", query: ["before": before, "limit": String(limit)])
+	}
+	/// The home feed: the photos and videos of every album I'm in, newest moment first, in pages like an album's.
+	public static func homeFeed(before: String? = nil, limit: Int = 30) async throws -> Feed {
+		try await get("/api/feed", query: ["before": before, "limit": String(limit)])
 	}
 	public static func media(_ id: String) async throws -> Media { try await get("/api/media/\(id)") }
 	public static func deleteMedia(_ id: String) async throws { try await call("DELETE", "/api/media/\(id)") }
@@ -183,6 +192,10 @@ public enum API {
 	}
 
 	public static func completeBody(etags: [String]) -> Data { HTTP.body(["etags": etags]) }
+	/// "Complete", asked right now (the app is running). Throws the server's status, or `offline`.
+	public static func completeUpload(_ mediaID: String, etags: [String]) async throws {
+		try await HTTP.send(HTTP.request(base, "POST", "/api/media/\(mediaID)/complete", body: completeBody(etags: etags)))
+	}
 
 	public static func notifications(before: String? = nil) async throws -> NotificationPage { try await get("/api/notifications", query: ["before": before]) }
 	public static func unreadNotifications() async throws -> Int {

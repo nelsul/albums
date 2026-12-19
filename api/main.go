@@ -288,6 +288,7 @@ func (a *App) routes() http.Handler {
 			r.Post("/albums/{id}/invite/decline", a.handleDeclineInvite)
 			r.Delete("/albums/{id}/request", a.handleWithdrawRequest)
 
+			r.Get("/feed", a.handleFeed)
 			r.Get("/albums/{id}/media", a.handleListMedia)
 			r.Post("/albums/{id}/media", a.handleStartUpload)
 			r.Get("/media/{id}", a.handleGetMedia)

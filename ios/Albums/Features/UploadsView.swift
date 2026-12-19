@@ -26,13 +26,23 @@ struct UploadsView: View {
 								Text("de \(size(total))").font(Type.text(17, .semibold)).foregroundStyle(p.muted)
 							}
 							ProgressView(value: Double(done), total: Double(total)).tint(p.accent)
-							Text("Continua mesmo se você fechar o app. Vai em qualidade original.").font(Type.small).foregroundStyle(p.muted)
+							if uploader.offline && active > 0 {
+								Label("Sem conexão. Os envios continuam sozinhos quando ela voltar.", systemImage: "wifi.slash").font(Type.small).foregroundStyle(p.text)
+							} else {
+								Text("Continua mesmo se você fechar o app. Vai em qualidade original.").font(Type.small).foregroundStyle(p.muted)
+							}
 						}
 						.padding(.vertical, 6)
 					}
 				}
 				Section {
 					if mine.isEmpty { Text("Nada sendo enviado.").foregroundStyle(p.muted) }
+					if mine.filter({ $0.state == .failed }).count > 1 {
+						Button { uploader.retryFailed(albumID) } label: {
+							Label("Tentar todos de novo", systemImage: "arrow.clockwise").font(Type.text(15, .bold)).frame(maxWidth: .infinity, minHeight: 44)
+						}
+						.tint(p.accent)
+					}
 					ForEach(mine) { j in row(j, p) }
 				}
 				Section {
@@ -60,7 +70,7 @@ struct UploadsView: View {
 		let label: String = switch job.state {
 		case .done: "Pronto"
 		case .failed: "Erro"
-		case .waiting, .preparing: job.wifiOnly ? "Esperando Wi-Fi" : "Na fila"
+		case .waiting, .preparing: uploader.offline ? "Sem conexão" : job.wifiOnly ? "Esperando Wi-Fi" : "Na fila"
 		default: "\(pct)%"
 		}
 		return HStack(spacing: 12) {

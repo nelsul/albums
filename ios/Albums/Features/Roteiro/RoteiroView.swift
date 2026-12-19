@@ -22,7 +22,9 @@ struct RoteiroView: View {
 	@State private var stays = false
 	@State private var openPlace: TripPlace?
 	@State private var error: String?
-	@State private var camera: MapCameraPosition = .automatic
+	@State private var target = MapTarget()
+	@State private var height: CGFloat = 667
+	@ObservedObject private var tuning = Tuning.shared
 	/// Routes already asked for, by their points: going back to a day doesn't ask Apple again.
 	@State private var routeCache: [String: [MKRoute]] = [:]
 	/// Thumbnails of places whose photo isn't in the loaded album (fetched one by one, not the whole feed).
@@ -54,10 +56,12 @@ struct RoteiroView: View {
 
 	var body: some View {
 		VStack(spacing: 0) {
-			// A share of the screen, not a fixed 340 pt: on a 4.7" iPhone the day's list keeps room.
-			map.containerRelativeFrame(.vertical) { h, _ in min(max(h * 0.38, 200), 340) }
+			// A share of the screen, not a fixed 340 pt: on a 4.7" iPhone the day's list keeps room. No
+			// map with maps turned off (Perfil › Desempenho): the day's list takes the screen.
+			if tuning.maps { map.frame(height: min(max(height * 0.38, 200), 340)) }
 			list
 		}
+		.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
 		.background(p.bg.ignoresSafeArea())
 		.navigationTitle("Roteiro")
 		.navigationBarTitleDisplayMode(.inline)
@@ -91,7 +95,7 @@ struct RoteiroView: View {
 		.sheet(isPresented: $stays) {
 			if let roteiro { StaysSheet(albumID: albumID, roteiro: roteiro, isOwner: isOwner, near: center) { self.roteiro = $0 } }
 		}
-		.navigationDestination(item: $openPlace) { pl in
+		.destination(item: $openPlace) { pl in
 			PlaceView(albumID: albumID, placeID: pl.id, roteiro: Binding(get: { roteiro ?? Roteiro() }, set: { roteiro = $0 }), isOwner: isOwner)
 		}
 		.task {
@@ -120,40 +124,55 @@ struct RoteiroView: View {
 	// MARK: Map
 
 	private var map: some View {
-		Map(position: $camera) {
-			ForEach(Array(routes.enumerated()), id: \.offset) { i, r in
-				MapPolyline(r.polyline).stroke(p.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: i == routes.count - 1 && dayStays.night != nil && routes.count > 1 ? [2, 8] : []))
+		MapCanvas(pins: pins, lines: lines, target: target)
+			// At the top: at the bottom it covered Maps' "Legal" once the text grew.
+			.overlay(alignment: .topTrailing) {
+				Text("Lugares © OpenStreetMap").font(Type.text(11, .medium, maxScale: 1.0)).foregroundStyle(.secondary).padding(6)
 			}
-			if routes.isEmpty, points.count > 1 {
-				MapPolyline(coordinates: points).stroke(p.accent.opacity(0.7), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [2, 8]))
+	}
+
+	/// The stays (a green house), then the trip's places or the day's numbered stops, each with its name.
+	private var pins: [MapPin] {
+		var out = mapStays.map { s in
+			MapPin(id: "stay-\(s.id)", coordinate: .init(latitude: s.lat, longitude: s.lng), title: s.name, size: CGSize(width: 34, height: 34)) {
+				Image(systemName: "house.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Ink.mintInk)
+					.frame(width: 34, height: 34).background(Ink.mint, in: Circle()).overlay(Circle().stroke(p.bg, lineWidth: 3))
+					.accessibilityLabel("Hospedagem: \(s.name)")
 			}
-			ForEach(mapStays) { s in
-				Annotation(s.name, coordinate: .init(latitude: s.lat, longitude: s.lng)) {
-					Image(systemName: "house.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Ink.mintInk)
-						.frame(width: 34, height: 34).background(Ink.mint, in: Circle()).overlay(Circle().stroke(p.bg, lineWidth: 3))
+		}
+		if showingPlaces {
+			out += (roteiro?.places ?? []).map { pl in
+				let url = thumb(pl)
+				return MapPin(id: "place-\(pl.id)", coordinate: .init(latitude: pl.lat, longitude: pl.lng), title: pl.name, size: CGSize(width: 52, height: 52), stamp: url ?? "") {
+					Button { openPlace = pl } label: { PlaceThumb(url: url, size: 40) { EmptyView() } }.buttonStyle(.plain).accessibilityLabel(pl.name)
 				}
 			}
-			if showingPlaces {
-				ForEach(roteiro?.places ?? []) { pl in
-					Annotation(pl.name, coordinate: .init(latitude: pl.lat, longitude: pl.lng)) {
-						Button { openPlace = pl } label: { PlaceThumb(url: thumb(pl), size: 40) { EmptyView() } }.buttonStyle(.plain)
+		} else {
+			out += numbered.map { item in
+				let url = thumb(item.place), visited = item.stop.visitedAt != nil
+				return MapPin(id: "stop-\(item.stop.id)", coordinate: .init(latitude: item.place.lat, longitude: item.place.lng), title: item.place.name,
+					size: CGSize(width: 62, height: 62), stamp: "\(item.n)|\(visited)|\(url ?? "")") {
+					Button { openPlace = item.place } label: {
+						PlaceThumb(url: url, size: 44) { pin(item.n, visited: visited).scaleEffect(0.8) }
 					}
-				}
-			} else {
-				ForEach(Array(numbered.enumerated()), id: \.offset) { _, item in
-					Annotation(item.place.name, coordinate: .init(latitude: item.place.lat, longitude: item.place.lng)) {
-						Button { openPlace = item.place } label: {
-							PlaceThumb(url: thumb(item.place), size: 44) { pin(item.n, visited: item.stop.visitedAt != nil).scaleEffect(0.8) }
-						}
-						.buttonStyle(.plain)
-					}
+					.buttonStyle(.plain)
+					.accessibilityLabel("Parada \(item.n): \(item.place.name)")
 				}
 			}
 		}
-		.mapStyle(.standard(pointsOfInterest: .excludingAll))
-		// At the top: at the bottom it covered Maps' "Legal" once the text grew.
-		.overlay(alignment: .topTrailing) {
-			Text("Lugares © OpenStreetMap").font(Type.text(11, .medium, maxScale: 1.0)).foregroundStyle(.secondary).padding(6)
+		return out
+	}
+
+	/// The streets between the day's points (the way back to the stay dotted), or straight dotted lines
+	/// while Apple's routes load or when they fail.
+	private var lines: [MapLine] {
+		if routes.isEmpty {
+			let pts = points
+			guard pts.count > 1 else { return [] }
+			return [MapLine(id: "straight-\(routeKey)", polyline: MKPolyline(coordinates: pts, count: pts.count), color: UIColor(p.accent).withAlphaComponent(0.7), width: 3, dotted: true)]
+		}
+		return routes.enumerated().map { i, r in
+			MapLine(id: "route-\(routeKey)-\(i)", polyline: r.polyline, color: UIColor(p.accent), dotted: i == routes.count - 1 && dayStays.night != nil && routes.count > 1)
 		}
 	}
 
@@ -195,15 +214,13 @@ struct RoteiroView: View {
 			// One place: the neighborhood around it, not a street. None: the trip's places and stays (not
 			// the whole continent).
 			if let one = pts.first {
-				camera = .region(MKCoordinateRegion(center: one, latitudinalMeters: 8000, longitudinalMeters: 8000))
-			} else if let r = tripRegion {
-				camera = .region(r)
+				target.show(MKCoordinateRegion(center: one, latitudinalMeters: 8000, longitudinalMeters: 8000))
 			} else {
-				camera = .automatic
+				target.show(tripRegion)
 			}
 			return
 		}
-		camera = .automatic
+		target.show(nil)
 		if let hit = routeCache[key] { routes = hit; return }
 		routes = []
 		let found = await withTaskGroup(of: (Int, RouteBox).self) { group in
@@ -211,8 +228,8 @@ struct RoteiroView: View {
 				let from = pts[i - 1], to = pts[i]
 				group.addTask {
 					let req = MKDirections.Request()
-					req.source = MKMapItem(location: CLLocation(latitude: from.latitude, longitude: from.longitude), address: nil)
-					req.destination = MKMapItem(location: CLLocation(latitude: to.latitude, longitude: to.longitude), address: nil)
+					req.source = MKMapItem(placemark: MKPlacemark(coordinate: from))
+					req.destination = MKMapItem(placemark: MKPlacemark(coordinate: to))
 					req.transportType = .automobile
 					return (i, RouteBox(route: try? await MKDirections(request: req).calculate().routes.first))
 				}
@@ -273,7 +290,7 @@ struct RoteiroView: View {
 		.listStyle(.plain)
 		.scrollContentBackground(.hidden)
 		// The + floats over the list's end: the last stop scrolls clear of it.
-		.contentMargins(.bottom, isOwner ? 96 : 16, for: .scrollContent)
+		.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: isOwner ? 96 : 16).allowsHitTesting(false) }
 	}
 
 	/// "Lugares" stays put on the left (the days scroll to today and would hide it), then the days.

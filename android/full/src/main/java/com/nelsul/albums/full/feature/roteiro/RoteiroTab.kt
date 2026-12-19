@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -183,7 +184,8 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 			item(key = "map") {
 				// About a third of the screen: the day's list still shows under it on a small phone.
 				val mapHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.36f).coerceIn(200f, 360f).dp
-				Box(Modifier.fillMaxWidth().height(mapHeight)) {
+				// No map with maps turned off (Perfil › Desempenho): the day's list takes the screen.
+				if (com.nelsul.albums.full.Tuning.maps) Box(Modifier.fillMaxWidth().height(mapHeight)) {
 					if (pins.isNotEmpty()) PinMap(pins, Modifier.fillMaxSize(), route = points, accent = p.accent.toArgb(), padding = 70) { id ->
 						if (!id.startsWith("stay-")) { openPlace = id; openStop = stops.firstOrNull { it.placeId == id }?.id } else stays = true
 					}
@@ -193,6 +195,8 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 					Text("Mapa e lugares © OpenStreetMap", style = Type.small.copy(fontSize = 10.sp), color = Color(0xFF333333),
 						modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xCCFFFFFF)).padding(horizontal = 6.dp, vertical = 2.dp))
 				}
+				// Without the map, room for the status bar and the back button's row above the days.
+				else androidx.compose.foundation.layout.Spacer(Modifier.fillMaxWidth().height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp))
 			}
 			item(key = "days") {
 				DayRow(days, if (showingPlaces) null else d, r?.places?.size, showingPlaces, p,

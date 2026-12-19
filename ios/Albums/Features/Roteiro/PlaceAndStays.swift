@@ -48,7 +48,7 @@ struct PlaceView: View {
 						}
 						Link(destination: directionsURL(place)) {
 							Image(systemName: "arrow.triangle.turn.up.right.diamond.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(Ink.text)
-								.frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: Circle())
+								.frame(width: 48, height: 48).glass(interactive: true, in: Circle())
 						}
 						.accessibilityLabel("Como chegar")
 					}
@@ -75,11 +75,12 @@ struct PlaceView: View {
 						let title = uploading > 0 ? "Enviando \(uploading)…" : "Adicionar imagens do lugar"
 						let font = Type.text(15, .bold), ink = Ink.text
 						PhotosPicker(selection: $picked, maxSelectionCount: 12, matching: .images) {
-							Label(title, systemImage: "photo.badge.plus")
+							Label(title, systemImage: "photo.on.rectangle.angled")
 								.font(font).foregroundStyle(ink)
 								.frame(maxWidth: .infinity, minHeight: 48)
-								.glassEffect(.regular.interactive(), in: Capsule())
 						}
+						// (Outside the label: its closure isn't on the main actor, the glass is.)
+						.glass(interactive: true, in: Capsule())
 						.disabled(uploading > 0)
 						Text("Imagens para ver o lugar antes de ir, como as que você salvou da internet. Ficam só no roteiro, fora da galeria do álbum.")
 							.font(Type.small).foregroundStyle(Ink.muted)
@@ -94,7 +95,7 @@ struct PlaceView: View {
 						ForEach(photos) { m in
 							Button { opened = m } label: { ProgressiveImage(media: m, full: false).aspectRatio(1, contentMode: .fit) }
 								.buttonStyle(.plain)
-								.matchedTransitionSource(id: m.id, in: zoom)
+								.zoomSource(m.id, in: zoom)
 						}
 					}
 					if photos.isEmpty {
@@ -121,7 +122,7 @@ struct PlaceView: View {
 		.confirmationDialog("Apagar este lugar?", isPresented: $deleting, titleVisibility: .visible) {
 			Button("Apagar lugar", role: .destructive) { deletePlace() }
 		} message: { Text("Sai do roteiro de todos os dias, com as imagens que foram adicionadas a ele.") }
-		.onChange(of: picked) { _, items in if !items.isEmpty { upload(items); picked = [] } }
+		.changed(of: picked) { items in if !items.isEmpty { upload(items); picked = [] } }
 		.confirmationDialog("Apagar esta imagem?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
 			Button("Apagar", role: .destructive) { if let img = removing { removeImage(img) } }
 		}
@@ -131,8 +132,8 @@ struct PlaceView: View {
 			Button("Salvar") { saveNote() }
 			Button("Cancelar", role: .cancel) {}
 		}
-		.navigationDestination(item: $opened) { m in
-			PhotoView(albumID: albumID, items: photos, start: m.id).navigationTransition(.zoom(sourceID: m.id, in: zoom))
+		.destination(item: $opened) { m in
+			PhotoView(albumID: albumID, items: photos, start: m.id).zoomed(from: m.id, in: zoom)
 		}
 		.task { if repo.feeds[albumID] == nil { try? await repo.loadFeed(albumID) } }
 	}
@@ -156,7 +157,7 @@ struct PlaceView: View {
 				}
 				.padding(.horizontal, 18)
 				.frame(maxWidth: .infinity, minHeight: 48)
-				.glassEffect(.regular.interactive(), in: Capsule())
+				.glass(interactive: true, in: Capsule())
 			}
 			.accessibilityLabel("Dias do lugar: \(on.isEmpty ? "nenhum" : RoteiroDays.list(on))")
 		} else if !on.isEmpty {
@@ -185,7 +186,7 @@ struct PlaceView: View {
 								Button { removing = img } label: {
 									Image(systemName: "trash").font(.system(size: 15, weight: .bold)).foregroundStyle(.white).frame(width: 44, height: 44)
 								}
-								.glassEffect(.regular.interactive(), in: Circle())
+								.glass(interactive: true, in: Circle())
 								.padding(10)
 								.accessibilityLabel("Apagar imagem")
 							}

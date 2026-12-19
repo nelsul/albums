@@ -76,6 +76,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class MembersRoute(val albumId: String)
 @Serializable object ProfileRoute
 @Serializable object FriendsRoute
+@Serializable object PerformanceRoute
 @Serializable object NewProfileRoute
 
 /**
@@ -147,7 +148,8 @@ fun AlbumsApp(entry: Entry? = null, onEntryUsed: () -> Unit = {}) {
 				}
 				composable<EditAlbumRoute> { e ->
 					val id = e.toRoute<EditAlbumRoute>().id
-					val album = Repo.albums.value?.firstOrNull { it.id == id }
+					val list by Repo.albums.collectAsState()
+					val album = list?.firstOrNull { it.id == id }
 					if (album == null) LaunchedEffect(Unit) { nav.popBackStack() }
 					else AlbumFormScreen(album, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() }, onExpired = expired)
 				}
@@ -182,8 +184,10 @@ fun AlbumsApp(entry: Entry? = null, onEntryUsed: () -> Unit = {}) {
 					)
 				}
 				composable<ProfileRoute> {
-					ProfileScreen(onBack = { nav.popBackStack() }, onFriends = { nav.navigate(FriendsRoute) { launchSingleTop = true } }, onSignOut = signOut, onExpired = expired)
+					ProfileScreen(onBack = { nav.popBackStack() }, onFriends = { nav.navigate(FriendsRoute) { launchSingleTop = true } },
+						onPerformance = { nav.navigate(PerformanceRoute) { launchSingleTop = true } }, onSignOut = signOut, onExpired = expired)
 				}
+				composable<PerformanceRoute> { com.nelsul.albums.full.feature.people.PerformanceScreen(onBack = { nav.popBackStack() }) }
 				composable<FriendsRoute> {
 					FriendsScreen(onBack = { nav.popBackStack() }, onProfile = { nav.navigate(ProfileRoute) { popUpTo(ProfileRoute) { inclusive = true } } }, onExpired = expired)
 				}
@@ -195,7 +199,7 @@ fun AlbumsApp(entry: Entry? = null, onEntryUsed: () -> Unit = {}) {
 	}
 }
 
-/** Álbuns, Atividade and Amigos, switched in a floating glass bar (Apple Invites' tab bar). */
+/** Início, Atividade and Amigos, switched in a floating glass bar (Apple Invites' tab bar). */
 @Composable
 private fun Tabs(nav: NavHostController, initial: Int, expired: () -> Unit) {
 	var tab by rememberSaveable { mutableStateOf(initial) }
@@ -205,6 +209,7 @@ private fun Tabs(nav: NavHostController, initial: Int, expired: () -> Unit) {
 		when (tab) {
 			0 -> HomeScreen(
 				onOpen = { nav.navigate(AlbumRoute(it)) },
+				onPhoto = { a, m -> nav.navigate(PhotoRoute(a, m)) },
 				onNewTrip = { nav.navigate(NewAlbumRoute) },
 				onProfile = { nav.navigate(ProfileRoute) { launchSingleTop = true } },
 				onExpired = expired,
@@ -221,7 +226,7 @@ private fun Tabs(nav: NavHostController, initial: Int, expired: () -> Unit) {
 		}
 		Glass(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp).height(62.dp), CircleShape, color = AppColors.glassStrong) {
 			Row(Modifier.padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
-				TabButton("Álbuns", Icons.image, tab == 0, 0) { tab = 0 }
+				TabButton("Início", Icons.home, tab == 0, 0) { tab = 0 }
 				TabButton("Atividade", Icons.bell, tab == 1, if (tab == 1) 0 else unread) { tab = 1 }
 				TabButton("Amigos", Icons.people, tab == 2, requests.incoming.size) { tab = 2 }
 			}

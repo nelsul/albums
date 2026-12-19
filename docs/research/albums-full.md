@@ -1,29 +1,33 @@
 # Albums (full app): what it adds over Albums Lite
 
+> **2026-12-19: the full app is the only app, on both systems.** Its floor went from iOS 26 to iOS 16 and from Android 16 to Android 11 (friends use an iPhone 8 and 8 Plus), and Albums Lite was removed from both. What only newer systems have is behind `ios/Albums/UI/Compat.swift` and Android's version checks; iOS maps are MapKit's `MKMapView` (`MapCanvas`), the same on every system; how heavy the app is follows the phone and the person (`Tuning`, Perfil › Desempenho, on both). Where the plan below says "iOS 26" or "Android 16", read "where the system has it", and where it says "Lite", read "what the app does on old phones".
+
 > **Plan (2026-11-30).** The full Albums app targets **Android 16+** (Android 17 features behind version checks) and **iOS 26+**. It shares the API and the client cores (`android/core`, `ios/AlbumsKit`) with Albums Lite, and replaces only the UI layer. Lite is built for weak phones: Android 11 at 360×640 dp, and iPhone 8 with 2 GB on iOS 16. The full app drops Lite's compromises and uses what newer systems offer.
 
 This is a planning note, not research checked against sources. The API names come from memory. Before building, check them in the current docs, especially Android 16's embedded photo picker and iOS 26's `BGContinuedProcessingTask`. Items marked **[server]** need API work first, and **[accounts]** needs changes in [nelsul/accounts](https://github.com/nelsul/accounts).
 
 ## Where it stands
 
-- **iOS** (`ios/Albums/`, iOS 26): the features of Lite, plus:
+- **iOS** (`ios/Albums/`, iOS 16 and later): the features of Lite, plus:
   - the brand fonts (Inter and Bricolage Grotesque, in `Albums/Resources/Fonts`, SIL OFL);
-  - Liquid Glass tab bar (Álbuns, Atividade, Amigos), the photo growing out of its tile and back;
+  - Liquid Glass tab bar (Início, Atividade, Amigos) on iOS 26, the photo growing out of its tile and back on iOS 18;
   - the pinch gallery (§2): 1, 3 and 5 columns and the mosaic, with a menu for the same levels; the last level is remembered;
   - the photo map (photos with GPS as pins, by day), on Apple's map;
   - the Roteiro (§4), on Apple's map with Apple's free routes between stops.
   - the gallery levels 1 to 15 per row (UIKit), the photo zooming out of its tile, Reels-style photos and videos;
   - each album kind's look (wedding, birthday, day out, night out, Christmas);
+  - the home as a feed: the albums in a row of framed cards, then every album's photos and videos newest first, each in its album kind's frame (`GET /api/feed`);
   - push notifications, the upload Live Activity, `BGContinuedProcessingTask`, the share extension (Maps links into the Roteiro), the trip widget, Siri and Shortcuts, and iPad;
-  - its own icon.
+  - its own icon;
+  - Perfil › Desempenho (`Tuning`): Leve, Equilibrado or Completo, and each piece by itself (photo quality, pictures in memory, visual effects, videos that start by themselves, maps). An iPhone with less than 3.5 GB of memory starts on Leve.
   Not yet: HDR (§3, the server's media pipeline), passkeys (the account service and an associated-domains entitlement), the privacy manifest, TestFlight, UI tests and an accessibility pass.
-- **Android** (`android/full`, Android 16): the same as iOS, with Android's own pieces: MapLibre maps on OpenStreetMap tiles, Media3 for videos, the upload as a Live Update, a home screen widget, shortcuts on the app icon and sharing to the app. Not yet: real-time push (needs Firebase keys), HDR and passkeys.
+- **Android** (`android/full`, Android 11 and later): the same as iOS (the home feed and Perfil › Desempenho included), with Android's own pieces: MapLibre maps on OpenStreetMap tiles, Media3 for videos, the upload as a Live Update, a home screen widget, shortcuts on the app icon and sharing to the app. Not yet: real-time push (needs Firebase keys), HDR, passkeys, and the photos kept on the phone (iOS's Perfil › Armazenamento).
 
 ## What stays the same
 
 - The JSON API ([api/API.md](../../api/API.md)), the uploader, feeds, invites, notifications and saving originals, all in `:core` / `AlbumsKit`.
 - The design rules in [AGENTS.md](../../AGENTS.md). Outside albums the app follows Apple Invites, and each album kind has its own look inside the album. All text is in pt-BR, and touch targets are at least 44.
-- On Android, the full app is a new `:full` module next to `:lite`. On iOS, it's the `Albums` target (iOS 26) next to `AlbumsLite`; `ios/Shared/` (Repo, Uploader, Saver) is compiled into both.
+- On Android, the full app is a new `:full` module next to `:lite`. On iOS, it's the `Albums` target (iOS 16 since 2026-12-19, when `AlbumsLite` was removed), with `ios/Shared/` (Repo, Uploader, Saver).
 
 ## 1. Look and motion
 
@@ -33,7 +37,7 @@ This is a planning note, not research checked against sources. The API names com
 | Opening a photo | The viewer just appears. | The grid tile grows into the full-screen photo and shrinks back. Android: Compose shared elements with predictive back. iOS: `.navigationTransition(.zoom)`. |
 | Scrolling | Plain, to stay cheap. | Parallax on the album cover, day tickets reacting to the scroll (`scrollTransition` on iOS), and smooth 120 Hz. |
 | Fonts | System sans (`Type` is the one place to change). | Inter and Bricolage Grotesque. This could also go to Lite. |
-| Album kinds | Only trips have their own look (blue, tactile buttons, stickers, boarding-pass days). | The other kinds get theirs: wedding (paper, serif, gold), birthday (confetti), day out (sky tones), night out (neon), Christmas (pine green, red and gold, snow; its colors also in Lite). This could also go to Lite. |
+| Album kinds | Only trips have their own look (blue, tactile buttons, stickers, boarding-pass days). | Every kind dresses its album, with little regard for Liquid Glass inside it. On iOS (`Albums/UI/Theme.swift`, `KindDecor.swift`): a trip is an island in the spirit of Animal Crossing: New Horizons (sea-green pages, cream paper cards with brown ink, sunny yellow, round letters, waves under the cover, photos with round corners); a wedding has a gold-leaf serif title, petals and a gold rule; a birthday has confetti, balloons and bunting; a day out has hills with the sun rising behind them; a night out has a neon title over a skyline with lit windows; Christmas has snow and a string of lights (its colors also in Lite). Nothing big is drawn over the middle of the cover: it's a photo of people. Android still has the earlier looks. |
 
 ## 2. The gallery: pinch to zoom, like Apple Photos
 

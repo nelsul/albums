@@ -198,15 +198,26 @@ fun Cover(kind: AlbumKind, url: String?, modifier: Modifier = Modifier, sizePx: 
 	}
 }
 
-/** The soft, color-filled backdrop of Apple Invites screens: the cover, blurred live (Android 12+ RenderEffect). */
+/**
+ * The soft, color-filled backdrop of Apple Invites screens: the cover, blurred live where Android can
+ * (12+, a RenderEffect) and the effects are on (Perfil › Desempenho). Otherwise a 24 px decode of it
+ * stretched out, which is as soft and costs nothing per frame.
+ */
 @Composable
 fun Backdrop(kind: AlbumKind, url: String?, modifier: Modifier = Modifier, scrim: Brush = Brush.verticalGradient(listOf(Color(0x590B0B0F), Color(0xE60B0B0F)))) {
 	Box(modifier.fillMaxSize().background(AppColors.bg)) {
 		Box(Modifier.fillMaxSize().background(kindBrush(kind)))
-		if (!url.isNullOrEmpty()) MediaImage(url, Modifier.fillMaxSize().blur(60.dp), sizePx = 300)
+		if (!url.isNullOrEmpty()) {
+			if (liveBlur()) MediaImage(url, Modifier.fillMaxSize().blur(60.dp), sizePx = 300)
+			else MediaImage(url, Modifier.fillMaxSize(), sizePx = 24)
+		}
 		Box(Modifier.fillMaxSize().background(scrim))
 	}
 }
+
+/** Whether to blur live: Android 12 and later, with the visual effects on. */
+@Composable
+fun liveBlur(): Boolean = android.os.Build.VERSION.SDK_INT >= 31 && com.nelsul.albums.full.Tuning.effects
 
 /** The ~24 px placeholder from the API (a data: URI), stretched smoothly; blurred where Android can (12+). */
 @Composable
@@ -214,8 +225,9 @@ fun Placeholder(dataUri: String, modifier: Modifier = Modifier, contentScale: Co
 	val bitmap = PlaceholderCache.image(dataUri) ?: return
 	// A blur per tile is a render effect per tile (a whole level of them in one frame during a pinch): the
 	// tiny picture stretched smoothly is soft enough there. One photo full screen gets the blur.
-	androidx.compose.foundation.Image(bitmap, null, if (blur) modifier.blur(14.dp) else modifier, contentScale = contentScale,
-		filterQuality = if (blur) androidx.compose.ui.graphics.FilterQuality.Low else androidx.compose.ui.graphics.FilterQuality.Medium)
+	val blurred = blur && liveBlur()
+	androidx.compose.foundation.Image(bitmap, null, if (blurred) modifier.blur(14.dp) else modifier, contentScale = contentScale,
+		filterQuality = if (blurred) androidx.compose.ui.graphics.FilterQuality.Low else androidx.compose.ui.graphics.FilterQuality.Medium)
 }
 
 /** Decoded placeholders (~1 KB each), kept while the app runs: a level change composes hundreds of tiles at once. */
@@ -240,26 +252,26 @@ object PlaceholderCache {
  * that don't exist yet are skipped, so a file still uploading or being processed just looks low-res.
  */
 @Composable
-fun ProgressiveImage(m: com.nelsul.albums.core.Media, full: Boolean, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+fun ProgressiveImage(m: com.nelsul.albums.core.Media, full: Boolean, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop, fullPx: Int? = null, fill: Boolean = false) {
 	val aspect = m.aspect
-	if (full && aspect != null) {
+	if (full && aspect != null && !fill) {
 		// Full screen with the shape known: every layer fills the same box, so a lower one never sticks out
 		// around the sharp one, and the screen around a wide or tall photo stays black.
 		Box(modifier, contentAlignment = Alignment.Center) {
-			ProgressiveLayers(m, true, Modifier.aspectRatio(aspect).clipToBounds(), ContentScale.Crop)
+			ProgressiveLayers(m, true, Modifier.aspectRatio(aspect).clipToBounds(), ContentScale.Crop, fullPx)
 		}
-	} else ProgressiveLayers(m, full, modifier, contentScale)
+	} else ProgressiveLayers(m, full, modifier, contentScale, fullPx)
 }
 
 @Composable
-private fun ProgressiveLayers(m: com.nelsul.albums.core.Media, full: Boolean, modifier: Modifier, contentScale: ContentScale) {
+private fun ProgressiveLayers(m: com.nelsul.albums.core.Media, full: Boolean, modifier: Modifier, contentScale: ContentScale, fullPx: Int? = null) {
 	Box(modifier) {
 		if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize(), contentScale)
 		val quick = if (full) m.quickUrl else m.gridUrl
 		if (quick.isNotEmpty()) MediaImage(quick, Modifier.fillMaxSize(), sizePx = if (full) 480 else 240, contentScale = contentScale)
 		if (full) {
 			val best = m.fullUrl
-			if (best.isNotEmpty() && best != quick) MediaImage(best, Modifier.fillMaxSize(), sizePx = 1600, contentScale = contentScale, description = "Foto de ${m.uploader.name}")
+			if (best.isNotEmpty() && best != quick) MediaImage(best, Modifier.fillMaxSize(), sizePx = fullPx ?: com.nelsul.albums.full.Tuning.photoPx(LocalContext.current), contentScale = contentScale, description = "Foto de ${m.uploader.name}")
 		}
 	}
 }

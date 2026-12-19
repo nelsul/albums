@@ -27,6 +27,7 @@ struct AlbumView: View {
 	@AppStorage("galleryLevel") private var level: GalleryLevel = .three
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@ObservedObject private var tuning = Tuning.shared
 	@Environment(\.dynamicTypeSize) private var typeSize
 	@Namespace private var zoom
 	/// Where the tapped tile is on screen: the photo grows out of it and shrinks back into it.
@@ -43,6 +44,8 @@ struct AlbumView: View {
 	@State private var loadedAt: Date?
 	/// The first load runs on its own, so opening a photo halfway doesn't cancel it.
 	@State private var loading: Task<Void, Never>?
+	/// The list on screen is the one saved on this iPhone (`KeptPhotos.savedFeed`), not yet the server's.
+	@State private var fromDisk = false
 	@State private var handledArrivals = Uploader.shared.arrivals
 	/// Saving many at once asks first (a whole album is gigabytes of originals).
 	/// The items to save, while asking how they show in Photos (as new, or on their own day).
@@ -78,7 +81,7 @@ struct AlbumView: View {
 		// The zoom transition's source: an invisible view where the tapped tile is.
 		.overlay(alignment: .topLeading) {
 			Color.clear.frame(width: max(sourceFrame.width, 1), height: max(sourceFrame.height, 1))
-				.matchedTransitionSource(id: opened?.id ?? "", in: zoom)
+				.zoomSource(opened?.id ?? "", in: zoom)
 				.offset(x: sourceFrame.minX, y: sourceFrame.minY)
 				.ignoresSafeArea()
 				.allowsHitTesting(false)
@@ -95,8 +98,8 @@ struct AlbumView: View {
 		.overlay(alignment: .bottom) { SaveNoteOverlay().padding(.bottom, 90) }
 		.overlay(alignment: .bottom) { bottomBar(items: items) }
 		.background { Arrivals(albumID: albumID, handled: $handledArrivals) }
-		.navigationDestination(item: $opened) { m in
-			PhotoView(albumID: albumID, items: items, start: m.id).navigationTransition(.zoom(sourceID: m.id, in: zoom))
+		.destination(item: $opened) { m in
+			PhotoView(albumID: albumID, items: items, start: m.id).zoomed(from: m.id, in: zoom)
 		}
 		.sheet(isPresented: $showUploads) { UploadsView(albumID: albumID) }
 		.sheet(isPresented: $editing) { if let album { EditAlbumView(album: album) } }
@@ -105,7 +108,7 @@ struct AlbumView: View {
 		.navigationDestination(isPresented: $showMembers) { MembersView(albumID: albumID) }
 		.photosPicker(isPresented: $picking, selection: $pickerItems, maxSelectionCount: 100, matching: .any(of: [.images, .videos]),
 			preferredItemEncoding: .current, photoLibrary: .shared())
-		.onChange(of: pickerItems) { _, items in
+		.changed(of: pickerItems) { items in
 			guard !items.isEmpty else { return }
 			pickerItems = []
 			add(items)
@@ -124,7 +127,13 @@ struct AlbumView: View {
 			} else if loading == nil {
 				// Not tied to the screen: pushing a photo cancels this `.task`, not the load.
 				loading = Task {
-					await load(full: repo.feeds[albumID] == nil)
+					// An album that keeps its photos opens with its list as it last loaded (all there is
+					// without the network); the whole list is then asked for again, not just its top.
+					if repo.feeds[albumID] == nil, let saved = await KeptPhotos.shared.savedFeed(of: albumID), repo.feeds[albumID] == nil {
+						repo.feeds[albumID] = saved
+						fromDisk = true
+					}
+					await load(full: repo.feeds[albumID] == nil || fromDisk)
 					loading = nil
 				}
 			}
@@ -138,7 +147,7 @@ struct AlbumView: View {
 		let a = album
 		return [a?.title ?? "", a.flatMap(repo.coverOf) ?? "", "\(a?.memberCount ?? 0)", a?.startsOn ?? "", a?.endsOn ?? "",
 			"\(day ?? 0)", "\(items.count)", "\(all.count)", error ?? "", "\(repo.feeds[albumID] == nil)",
-			"\(Trips.today(start, end) ?? 0)", "\(reduceMotion)", "\(typeSize)", "\(loading != nil)",
+			"\(Trips.today(start, end) ?? 0)", "\(reduceMotion)\(tuning.effects)\(tuning.maps)", "\(typeSize)", "\(loading != nil)",
 			// The days' photo counts (VoiceOver reads them on the tickets).
 			"\(byDay.signature(all, start: start, end: end))"] as [String]
 	}
@@ -149,6 +158,16 @@ struct AlbumView: View {
 	private func header(items: [Media], all: [Media]) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
 			hero
+			page(items: items, all: all)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.background { if p.dotted { PageDots() } }
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+	}
+
+	/// Under the cover: the days, the section's title, and what to say when there's nothing to show.
+	private func page(items: [Media], all: [Media]) -> some View {
+		VStack(alignment: .leading, spacing: 0) {
 			if isTrip { tickets(all: all, loading: loading != nil).padding(.top, 18) }
 			// While the first load runs, the count waits (it showed the first page's 100, then 1.281).
 			sectionHeader(count: loading == nil ? items.count : nil).padding(.top, 22).padding(.bottom, 10)
@@ -164,14 +183,13 @@ struct AlbumView: View {
 							Text("Ver todas (\(all.count))").font(Type.text(15, .bold)).foregroundStyle(p.text).padding(.horizontal, 18).frame(minHeight: 44)
 						}
 						.buttonStyle(.plain)
-						.glassEffect(.regular.interactive(), in: Capsule())
+						.glass(interactive: true, in: Capsule())
 					}
 				}
 				// Clear of the bar and the + at the bottom.
 				.frame(maxWidth: .infinity).padding(.horizontal, 40).padding(.top, 20).padding(.bottom, 130)
 			}
 		}
-		.frame(maxWidth: .infinity, alignment: .leading)
 	}
 
 	// MARK: Pieces
@@ -179,19 +197,20 @@ struct AlbumView: View {
 	/// The cover stretches when pulled down and moves at half speed when scrolled (parallax), unless
 	/// the person asked for less motion.
 	private var hero: some View {
-		ParallaxCover(scroll: scroll, kind: kind, url: album.flatMap(repo.coverOf), still: reduceMotion)
+		ParallaxCover(scroll: scroll, kind: kind, url: album.flatMap(repo.coverOf), still: reduceMotion || !tuning.effects)
 			.frame(height: scroll.cover)
-			.overlay { if p.confetti { Confetti() } }
-			.overlay { if p.snow { Snow() } }
-			.overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, p.bg], startPoint: .top, endPoint: .bottom))
+			.overlay { CoverDecor(kind: kind) }
+			// Into the page's color, or (under a silhouette) only darker, so the silhouette shows.
+			.overlay(LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, p.fades ? p.bg : .black.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+			.overlay(alignment: .bottom) { if p.edge > 0 { CoverEdge(kind: kind, p: p) } }
 			.overlay(alignment: .bottomLeading) {
 				VStack(alignment: .leading, spacing: 10) {
 					HStack(spacing: 8) {
 						let range = Trips.range(start, end)
-						if !range.isEmpty { Sticker(text: range, fill: p.pick, edge: p.pickEdge, ink: p.pickInk) }
+						if !range.isEmpty { KindTag(text: range, kind: kind, p: p) }
 						if let album {
 							Button { showMembers = true } label: {
-								Sticker(text: album.memberCount == 1 ? "1 pessoa ›" : "\(album.memberCount) pessoas ›", fill: Ink.peach, edge: Ink.peachEdge, ink: Ink.peachInk, tilt: 2)
+								KindTag(text: album.memberCount == 1 ? "1 pessoa ›" : "\(album.memberCount) pessoas ›", kind: kind, p: p, role: .people)
 							}
 							.buttonStyle(.plain)
 							// The sticker is ~29 pt tall: the touch area reaches 44 without moving it.
@@ -200,12 +219,17 @@ struct AlbumView: View {
 							.accessibilityHint("Mostra quem está no álbum")
 						}
 					}
-					Text(album?.title ?? "").font(p.display(50)).foregroundStyle(p.text).lineLimit(2).minimumScaleFactor(0.6)
+					Text(album?.title ?? "").font(p.display(50))
+						.foregroundStyle(LinearGradient(colors: p.titleFill ?? [p.text], startPoint: .top, endPoint: .bottom))
+						.lineLimit(2).minimumScaleFactor(0.6)
 						.shadow(color: p.glow ?? .clear, radius: p.glow == nil ? 0 : 14)
 						.shadow(color: p.glow ?? .clear, radius: p.glow == nil ? 0 : 4)
+						// Over a photo that isn't faded into the page, the words need their own shade.
+						.shadow(color: .black.opacity(p.fades ? 0 : 0.45), radius: 6, y: 2)
 						.accessibilityAddTraits(.isHeader)
 				}
-				.padding(.horizontal, 20).padding(.bottom, 4)
+				// Right above the cover's themed edge (a tall one, the sun over the hills, only on its low part).
+				.padding(.horizontal, 20).padding(.bottom, 4 + min(p.edge, 56))
 			}
 			.clipped()
 	}
@@ -242,17 +266,24 @@ struct AlbumView: View {
 		let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 		return Button { withAnimation(.snappy) { dayAuto = false; action() } } label: {
 			VStack(spacing: 3) {
-				Text(top).font(Type.text(11, .heavy, maxScale: 1.3)).tracking(1.1).opacity(0.8)
-				Text(big).font(Type.text(big.count > 3 ? 17 : 22, .heavy, maxScale: 1.3)).monospacedDigit()
+				Text(top).font(p.label(11, maxScale: 1.3)).tracking(1.1).opacity(0.8)
+				Text(big).font(p.label(big.count > 3 ? 17 : 22, maxScale: 1.3)).monospacedDigit()
 			}
 			.lineLimit(1)
 			.fixedSize()
-			.foregroundStyle(on ? p.pickInk : (future ? p.text.opacity(0.5) : p.text))
+			.foregroundStyle(on ? p.pickInk : (p.cardInk ?? p.text).opacity(future ? 0.5 : 1))
 			.padding(.horizontal, 8)
 			.frame(minWidth: 68, minHeight: height)
-			.background { if on { shape.fill(p.pick) } else { shape.fill(.white.opacity(future ? 0.04 : 0.09)) } }
-			.background { if on { shape.fill(p.pickEdge).offset(y: 4) } }
-			.overlay { if !on { shape.strokeBorder(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: future ? [4, 3] : [])) } }
+			.background {
+				if on { shape.fill(p.pick) } else if let card = p.card { shape.fill(card.opacity(future ? 0.55 : 1)) } else { shape.fill(.white.opacity(future ? 0.04 : 0.09)) }
+			}
+			.background {
+				// Cards stand on an edge, picked or not (days to come lie flat).
+				if on { shape.fill(p.pickEdge).offset(y: 4) } else if let edge = p.cardEdge, !future { shape.fill(edge).offset(y: 4) }
+			}
+			.overlay { if !on, p.card == nil { shape.strokeBorder(.white.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: future ? [4, 3] : [])) } }
+			// The picked card leans, like a note pinned on a board.
+			.rotationEffect(.degrees(on && p.card != nil && !reduceMotion ? -3 : 0))
 		}
 		.buttonStyle(.plain)
 		.accessibilityAddTraits(on ? .isSelected : [])
@@ -260,7 +291,10 @@ struct AlbumView: View {
 
 	private func sectionHeader(count: Int?) -> some View {
 		HStack(alignment: .firstTextBaseline) {
-			Text(sectionTitle).font(Type.heading).foregroundStyle(p.text).lineLimit(1).minimumScaleFactor(0.7)
+			if let symbol = p.symbol {
+				Image(systemName: symbol).font(.system(size: 17, weight: .bold)).foregroundStyle(p.pick).accessibilityHidden(true)
+			}
+			Text(sectionTitle).font(p.face == .grotesque ? Type.heading : p.display(p.face == .serif ? 24 : 22)).foregroundStyle(p.text).lineLimit(1).minimumScaleFactor(0.7)
 				.accessibilityAddTraits(.isHeader)
 			Spacer()
 			if let count {
@@ -301,9 +335,9 @@ struct AlbumView: View {
 
 	private var backButton: some View {
 		Button { dismiss() } label: {
-			Image(systemName: "chevron.left").font(.system(size: 19, weight: .bold)).foregroundStyle(p.text).frame(width: 44, height: 44)
+			Image(systemName: "chevron.left").font(.system(size: 19, weight: .bold)).foregroundStyle(p.cardInk ?? p.text).frame(width: 44, height: 44)
 		}
-		.glassEffect(.regular.interactive(), in: Circle())
+		.modifier(RoundChrome(p: p))
 		.accessibilityLabel("Voltar")
 		.padding(.leading, 16).padding(.top, 4)
 	}
@@ -313,7 +347,7 @@ struct AlbumView: View {
 		Menu {
 			Button { selection = [] } label: { Label("Selecionar", systemImage: "checkmark.circle") }
 			// Every album has its map, not only trips (their bar has it too).
-			NavigationLink(value: Route.photoMap(albumID)) { Label("Mapa das fotos", systemImage: "map") }
+			if tuning.maps { NavigationLink(value: Route.photoMap(albumID)) { Label("Mapa das fotos", systemImage: "map") } }
 			sizeMenu { Label("Tamanho das fotos", systemImage: "square.grid.3x3") }
 			Button { showUploads = true } label: { Label("Envios", systemImage: "arrow.up.circle") }
 			NavigationLink(value: Route.members(albumID)) { Label("Pessoas", systemImage: "person.2") }
@@ -326,9 +360,9 @@ struct AlbumView: View {
 				}
 			}
 		} label: {
-			Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundStyle(p.text).frame(width: 44, height: 44)
+			Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundStyle(p.cardInk ?? p.text).frame(width: 44, height: 44)
 		}
-		.glassEffect(.regular.interactive(), in: Circle())
+		.modifier(RoundChrome(p: p))
 		.accessibilityLabel("Mais opções")
 		.padding(.trailing, 16).padding(.top, 4)
 	}
@@ -337,7 +371,7 @@ struct AlbumView: View {
 	private func tileMenu(_ m: Media) -> UIMenu? {
 		var actions: [UIMenuElement] = []
 		if m.canSave { actions.append(UIAction(title: "Salvar na galeria", image: UIImage(systemName: "arrow.down.to.line")) { _ in saving = [m] }) }
-		if m.lat != nil, m.lng != nil { actions.append(UIAction(title: "Ver no mapa", image: UIImage(systemName: "mappin.and.ellipse")) { _ in mapping = m }) }
+		if tuning.maps, m.lat != nil, m.lng != nil { actions.append(UIAction(title: "Ver no mapa", image: UIImage(systemName: "mappin.and.ellipse")) { _ in mapping = m }) }
 		actions.append(UIAction(title: "Selecionar", image: UIImage(systemName: "checkmark.circle")) { _ in selection = [m.id] })
 		if m.uploader.id == repo.me?.id || album?.isOwner == true {
 			actions.append(UIMenu(options: .displayInline, children: [
@@ -359,6 +393,7 @@ struct AlbumView: View {
 			do {
 				try await API.deleteMedia(m.id)
 				repo.forget(m.id, in: albumID)
+				KeptPhotos.shared.remove(m.id, in: albumID)
 			} catch { if let msg = repo.handle(error) { self.error = msg } }
 		}
 	}
@@ -366,12 +401,12 @@ struct AlbumView: View {
 	/// Selecting: how many, and all or none, at the top (where back and the menu were).
 	private func selectionBar(_ picked: Set<String>, items: [Media]) -> some View {
 		let allPicked = !items.isEmpty && items.allSatisfy { picked.contains($0.id) }
-		return GlassEffectContainer(spacing: 8) {
+		return GlassGroup(spacing: 8) {
 			HStack(spacing: 8) {
 				Button { selection = nil } label: {
 					Text("Cancelar").font(Type.text(16, .semibold, maxScale: 1.3)).foregroundStyle(p.text).lineLimit(1).fixedSize().padding(.horizontal, 16).frame(minHeight: 44)
 				}
-				.glassEffect(.regular.interactive(), in: Capsule())
+				.glass(interactive: true, in: Capsule())
 				Spacer(minLength: 0)
 				// On glass, so it reads over the photos; just the number when the words don't fit.
 				ViewThatFits(in: .horizontal) {
@@ -380,7 +415,7 @@ struct AlbumView: View {
 				}
 				.font(Type.text(16, .bold, maxScale: 1.3)).foregroundStyle(p.text).monospacedDigit().lineLimit(1)
 				.padding(.horizontal, 14).frame(minHeight: 44)
-				.glassEffect(.regular, in: Capsule())
+				.glass(in: Capsule())
 				.accessibilityElement(children: .ignore)
 				.accessibilityLabel(picked.count == 1 ? "1 selecionada" : "\(picked.count) selecionadas")
 				.accessibilityAddTraits(.isHeader)
@@ -388,7 +423,7 @@ struct AlbumView: View {
 				Button { selection = allPicked ? [] : Set(items.map(\.id)) } label: {
 					Text(allPicked ? "Nenhuma" : "Todas").font(Type.text(16, .semibold, maxScale: 1.3)).foregroundStyle(p.text).lineLimit(1).fixedSize().padding(.horizontal, 16).frame(minHeight: 44)
 				}
-				.glassEffect(.regular.interactive(), in: Capsule())
+				.glass(interactive: true, in: Capsule())
 				.accessibilityLabel(allPicked ? "Desmarcar todas" : "Selecionar todas")
 			}
 		}
@@ -403,7 +438,7 @@ struct AlbumView: View {
 					// Nothing picked yet: a hint on glass (it read faintly over light photos).
 					Label("Escolha fotos", systemImage: "hand.tap").font(Type.text(16, .semibold)).foregroundStyle(p.text)
 						.padding(.horizontal, 20).frame(minHeight: 52)
-						.glassEffect(.regular, in: Capsule())
+						.glass(in: Capsule())
 				} else {
 					Button {
 						let picked = items.filter { selection.contains($0.id) }
@@ -455,17 +490,19 @@ struct AlbumView: View {
 			.padding(.horizontal, icons ? 14 : 16).frame(minHeight: 48)
 			.accessibilityLabel(title)
 		}
-		return GlassEffectContainer {
-			HStack(spacing: 0) {
-				item("Fotos", "photo.on.rectangle").font(Type.text(15, .bold, maxScale: 1.2)).foregroundStyle(p.text)
-					.background(.white.opacity(0.16), in: Capsule())
-					// Where you are (it does nothing): selected, not a button.
-					.accessibilityAddTraits(.isSelected)
-				NavigationLink(value: Route.roteiro(albumID)) { item("Roteiro", "list.bullet").font(Type.text(15, .semibold, maxScale: 1.2)).foregroundStyle(p.text.opacity(0.85)) }
-				NavigationLink(value: Route.photoMap(albumID)) { item("Mapa", "map").font(Type.text(15, .semibold, maxScale: 1.2)).foregroundStyle(p.text.opacity(0.85)) }
-			}
-			.padding(4)
-			.glassEffect(.regular, in: Capsule())
+		let ink = p.cardInk ?? p.text
+		let row = HStack(spacing: 0) {
+			item("Fotos", "photo.on.rectangle").font(p.label(15, .bold, maxScale: 1.2)).foregroundStyle(p.card == nil ? p.text : p.pickInk)
+				.background(p.card == nil ? Color.white.opacity(0.16) : p.pick, in: Capsule())
+				// Where you are (it does nothing): selected, not a button.
+				.accessibilityAddTraits(.isSelected)
+			NavigationLink(value: Route.roteiro(albumID)) { item("Roteiro", "list.bullet").font(p.label(15, .semibold, maxScale: 1.2)).foregroundStyle(ink.opacity(0.85)) }
+			if tuning.maps { NavigationLink(value: Route.photoMap(albumID)) { item("Mapa", "map").font(p.label(15, .semibold, maxScale: 1.2)).foregroundStyle(ink.opacity(0.85)) } }
+		}
+		.padding(4)
+		return Group {
+			// A paper bar on its edge where the kind has cards; glass otherwise.
+			if let card = p.card { row.tactile(card, edge: p.cardEdge ?? card) } else { GlassGroup(spacing: 0) { row.glass(in: Capsule()) } }
 		}
 		.accessibilityElement(children: .contain)
 	}
@@ -478,6 +515,9 @@ struct AlbumView: View {
 			try await repo.loadAlbum(albumID)
 			if full || repo.feeds[albumID] == nil {
 				try await repo.loadFeed(albumID)
+				fromDisk = false
+				// The whole album is here: what's kept of photos no longer in it goes.
+				if let feed = repo.feeds[albumID] { KeptPhotos.shared.prune(albumID, keeping: Set(feed.map(\.id))) }
 			} else {
 				// The first page, plus what's still sharpening anywhere in the album (an upload with an
 				// older date sits past the first page, and nothing else would ask for it again).
@@ -486,6 +526,7 @@ struct AlbumView: View {
 			}
 			loadedAt = Date()
 			error = nil
+			if let feed = repo.feeds[albumID] { KeptPhotos.shared.saveFeed(feed, of: albumID) }
 			// This phone's finished uploads that the album now shows ready: their rows can go.
 			if let feed = repo.feeds[albumID] { Uploader.shared.forgetArrived(Set(feed.filter { !$0.isPending }.map(\.id))) }
 		} catch {
@@ -582,16 +623,32 @@ private struct UploadPill: View {
 		if copying > 0 || active || failed > 0 {
 			Button(action: open) {
 				HStack(spacing: 8) {
-					if copying > 0 || active { ProgressView().tint(palette.text).scaleEffect(0.8) } else { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Ink.error) }
-					Text(copying > 0 ? "Preparando \(copying)…" : active ? "Enviando \(jobs.filter { $0.state == .done }.count) de \(jobs.count)" : (failed == 1 ? "1 envio com erro" : "\(failed) envios com erro"))
+					// Waiting for a connection isn't an error: it says so, and goes on by itself.
+					let waiting = copying == 0 && active && uploader.offline
+					if waiting { Image(systemName: "wifi.slash").foregroundStyle(palette.text) }
+					else if copying > 0 || active { ProgressView().tint(palette.text).scaleEffect(0.8) } else { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Ink.error) }
+					Text(copying > 0 ? "Preparando \(copying)…" : waiting ? "Sem conexão · \(jobs.filter { $0.state == .done }.count) de \(jobs.count)" : active ? "Enviando \(jobs.filter { $0.state == .done }.count) de \(jobs.count)" : (failed == 1 ? "1 envio com erro" : "\(failed) envios com erro"))
 						.font(Type.text(14, .semibold)).foregroundStyle(palette.text).monospacedDigit().lineLimit(1)
 					Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(palette.muted)
 				}
 				.padding(.horizontal, 16).frame(minHeight: 44)
 			}
 			.buttonStyle(.plain)
-			.glassEffect(.regular.interactive(), in: Capsule())
+			.glass(interactive: true, in: Capsule())
 			.accessibilityHint("Mostra os envios")
+		}
+	}
+}
+
+/// A round button's backing: the kind's paper on its edge where it has cards, glass otherwise.
+private struct RoundChrome: ViewModifier {
+	let p: Palette
+
+	func body(content: Content) -> some View {
+		if let card = p.card {
+			content.background(card, in: Circle()).background((p.cardEdge ?? card), in: Circle().offset(y: 3))
+		} else {
+			content.glass(interactive: true, in: Circle())
 		}
 	}
 }
@@ -686,7 +743,7 @@ struct SaveNote: View {
 	var body: some View {
 		Text(text).font(Type.text(14, .semibold)).foregroundStyle(Ink.text)
 			.padding(.horizontal, 16).frame(height: 40)
-			.glassEffect(.regular, in: Capsule())
+			.glass(in: Capsule())
 	}
 }
 

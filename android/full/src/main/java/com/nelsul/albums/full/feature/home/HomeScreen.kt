@@ -1,6 +1,16 @@
 package com.nelsul.albums.full.feature.home
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -58,6 +68,8 @@ import com.nelsul.albums.core.Album
 import com.nelsul.albums.core.AlbumKind
 import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.ApiError
+import com.nelsul.albums.core.HomeFeed
+import com.nelsul.albums.core.Media
 import com.nelsul.albums.core.InvitePreview
 import com.nelsul.albums.core.Trips
 import com.nelsul.albums.core.upload.Uploads
@@ -72,23 +84,28 @@ import com.nelsul.albums.full.ui.GlassIconButton
 import com.nelsul.albums.full.ui.Icons
 import com.nelsul.albums.full.ui.PillButton
 import com.nelsul.albums.full.ui.Type
+import com.nelsul.albums.full.ui.paletteOf
+import com.nelsul.albums.full.ui.kindFrameBehind
+import com.nelsul.albums.full.ui.kindFrame
 import com.nelsul.albums.full.ui.sharedCover
 import kotlinx.coroutines.launch
 
-private val filters = listOf(null to "Tudo", AlbumKind.Trip to "Viagens", AlbumKind.Wedding to "Casamentos", AlbumKind.Birthday to "Aniversários", AlbumKind.DayOut to "Rolês de dia", AlbumKind.NightOut to "Rolês de noite", AlbumKind.Christmas to "Natal")
-
-/** The albums I'm in, as in Apple Invites: the featured one big, the others in a grid. */
+/**
+ * The home, like iOS: the albums in a row of framed cards (the one happening now first), then the feed,
+ * the photos and videos of every album newest first, each in its album kind's frame ([FeedPost]). The
+ * page's backdrop takes the first album's colors.
+ */
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () -> Unit, onExpired: () -> Unit) {
+fun HomeScreen(onOpen: (String) -> Unit, onPhoto: (String, String) -> Unit, onNewTrip: () -> Unit, onProfile: () -> Unit, onExpired: () -> Unit) {
 	val albums by Repo.albums.collectAsState()
 	val covers by Repo.covers.collectAsState()
 	val me by Repo.me.collectAsState()
 	val arrivals by Uploads.arrivals.collectAsState()
-	var filter by rememberSaveable { mutableStateOf<String?>(null) }
+	val posts by HomeFeed.items.collectAsState()
+	val loadingMore by HomeFeed.loadingMore.collectAsState()
 	var error by remember { mutableStateOf<String?>(null) }
 	var joining by rememberSaveable { mutableStateOf(false) }
 	val requests by Repo.requests.collectAsState()
-	val unread by Repo.unread.collectAsState()
 	val waiting by Repo.waiting.collectAsState()
 	val scope = rememberCoroutineScope()
 	var busyId by remember { mutableStateOf<String?>(null) }
@@ -107,24 +124,50 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 	}
 
 	LaunchedEffect(arrivals, tries) {
+		// Side by side: the feed doesn't wait for the albums (their names and frames come with them).
+		launch {
+			HomeFeed.restore()
+			// With photos on screen (the last ones seen) a lost connection needs no words here.
+			try { HomeFeed.load() } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (HomeFeed.items.value == null) error = e.message }
+		}
 		try { Repo.loadHome(); error = null } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
 	}
 	// Friend requests waiting show as a dot on my avatar. The account service being slow mustn't hold the albums.
 	LaunchedEffect(Unit) { runCatching { Repo.loadPeople() } }
 
-	val shown = albums.orEmpty().filter { a -> filter == null || a.kind == filter }
-	// The featured album: one happening now, else the newest event.
-	val featured = shown.firstOrNull(Repo::happeningNow) ?: shown.firstOrNull()
-	val others = shown.filter { it.id != featured?.id }
-	// Two by two on a phone, more on a tablet or an unfolded phone.
-	val perRow = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 200).coerceIn(2, 5)
+	fun toggleLike(m: Media) {
+		val like = !m.liked
+		Repo.patch(m.albumId, m.id) { it.copy(liked = like, likeCount = (it.likeCount + if (like) 1 else -1).coerceAtLeast(0)) }
+		scope.launch {
+			try {
+				val s = if (like) Api.like(m.id) else Api.unlike(m.id)
+				Repo.patch(m.albumId, m.id) { it.copy(liked = s.liked, likeCount = s.likeCount) }
+			} catch (e: ApiError) {
+				Repo.patch(m.albumId, m.id) { it.copy(liked = m.liked, likeCount = m.likeCount) }
+			}
+		}
+	}
 
-	Box(Modifier.fillMaxSize()) {
-		Backdrop(featured?.albumKind ?: AlbumKind.Trip, featured?.let { coverOf(it, covers) })
-		LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 140.dp)) {
+	val all = albums.orEmpty()
+	// The album happening now leads the row.
+	val row = remember(all) { all.filter(Repo::happeningNow) + all.filterNot(Repo::happeningNow) }
+	val byId = remember(all) { all.associateBy { it.id } }
+	val first = row.firstOrNull()
+	val list = rememberLazyListState()
+	// Scrolled: the posts pass under the clock, so a bar covers it (at the top the backdrop shows there).
+	val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 16 } }
+	val backdrop by animateFloatAsState(if (scrolled) 0f else 1f, label = "backdrop")
+
+	Box(Modifier.fillMaxSize().background(AppColors.bg)) {
+		// The first album's cover behind the page's top; gone once the posts pass over it.
+		Box(Modifier.fillMaxWidth().height(420.dp).graphicsLayer { alpha = backdrop }) {
+			Backdrop(first?.albumKind ?: AlbumKind.Other, first?.let { coverOf(it, covers) },
+				scrim = Brush.verticalGradient(0f to AppColors.bg.copy(alpha = 0.55f), 0.3f to AppColors.bg.copy(alpha = 0.3f), 1f to AppColors.bg))
+		}
+		LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list, contentPadding = PaddingValues(bottom = 140.dp)) {
 			item {
-				Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-					Text("Álbuns", style = Type.title.copy(fontSize = 34.sp), color = AppColors.text, modifier = Modifier.weight(1f))
+				Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+					Text("Início", style = Type.title.copy(fontSize = 34.sp), color = AppColors.text, modifier = Modifier.weight(1f).semantics { heading() })
 					Box {
 						var plus by remember { mutableStateOf(false) }
 						GlassIconButton(Icons.plus, "Novo álbum ou entrar com código", { plus = true })
@@ -142,24 +185,9 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 					}
 				}
 			}
-			item {
-				LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					items(filters) { (kind, label) ->
-						val on = filter == kind?.id
-						// A 36 dp chip in a 44 dp touch area.
-						Box(Modifier.heightIn(min = 44.dp).selectable(on, role = Role.Tab) { filter = kind?.id }, contentAlignment = Alignment.Center) {
-							Box(
-								Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (on) AppColors.pill else AppColors.glassStrong).border(1.dp, if (on) Color.Transparent else AppColors.glassLine, CircleShape)
-									.padding(horizontal = 14.dp, vertical = 6.dp),
-								contentAlignment = Alignment.Center,
-							) { Text(label, style = Type.label, color = if (on) AppColors.pillInk else AppColors.text) }
-						}
-					}
-				}
-			}
 			if (waiting.isNotEmpty()) {
 				item {
-					Text("Convites e pedidos", style = Type.heading, color = AppColors.text, modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp))
+					Text("Convites e pedidos", style = Type.heading, color = AppColors.text, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
 				}
 				// Two at most, so the albums still show on the first screen; the rest a tap away.
 				items(if (allWaiting) waiting else waiting.take(waitingCap), key = { "w" + it.albumId }) { w ->
@@ -173,7 +201,7 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 						modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button) { allWaiting = true }.padding(horizontal = 4.dp, vertical = 12.dp))
 				}
 			}
-			if (error != null && albums != null) item { Text(error!!, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+			if (error != null && albums != null) item { Text(error!!, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
 			when {
 				albums == null && error == null -> item { Text("Carregando…", style = Type.label, color = AppColors.muted, modifier = Modifier.padding(24.dp)) }
 				error != null && albums == null -> item {
@@ -182,21 +210,34 @@ fun HomeScreen(onOpen: (String) -> Unit, onNewTrip: () -> Unit, onProfile: () ->
 						PillButton("Tentar de novo", { error = null; tries++ }, Modifier.padding(top = 16.dp))
 					}
 				}
-				featured == null -> item { Empty(filter == null, onNewTrip) { joining = true } }
+				row.isEmpty() -> item { Empty(true, onNewTrip) { joining = true } }
 				else -> {
-					item { Featured(featured, coverOf(featured, covers)) { onOpen(featured.id) } }
-					if (others.isNotEmpty()) item {
-						Text("Outros álbuns", style = Type.heading, color = AppColors.text, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 10.dp))
-					}
-					items(others.chunked(perRow)) { pair ->
-						Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-							pair.forEach { a -> Small(a, coverOf(a, covers), Modifier.weight(1f)) { onOpen(a.id) } }
-							repeat(perRow - pair.size) { Spacer(Modifier.weight(1f)) }
+					item {
+						LazyRow(Modifier.padding(top = 16.dp), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+							items(row, key = { it.id }) { a -> Small(a, coverOf(a, covers), Modifier.width(150.dp), height = 150.dp) { onOpen(a.id) } }
 						}
 					}
+					val shown = posts
+					when {
+						shown == null -> item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(26.dp), color = AppColors.muted, strokeWidth = 2.5.dp) } }
+						shown.isEmpty() -> item {
+							Text("Nenhuma foto ainda. Abra um álbum e envie as primeiras.", style = Type.body, color = AppColors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 28.dp))
+						}
+						else -> itemsIndexed(shown, key = { _, m -> m.id }) { i, m ->
+							// The next page, as the end of the list comes near.
+							if (i >= shown.size - 6) LaunchedEffect(shown.size) { HomeFeed.more() }
+							// On a tablet a readable column, not the whole width.
+							Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+								FeedPost(m, byId[m.albumId], Modifier.widthIn(max = 620.dp), onPhoto = { onPhoto(m.albumId, m.id) }, onAlbum = { onOpen(m.albumId) }, onLike = { toggleLike(m) })
+							}
+						}
+					}
+					if (loadingMore) item { Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = AppColors.muted, strokeWidth = 2.5.dp) } }
 				}
 			}
 		}
+		// Posts scrolling up fade under the clock instead of running into it.
+		Box(Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - backdrop }.background(Brush.verticalGradient(0f to AppColors.bg, 0.7f to AppColors.bg, 1f to Color.Transparent)).statusBarsPadding().height(14.dp))
 
 		NotificationOffer(albums.orEmpty().isNotEmpty())
 
@@ -250,44 +291,16 @@ private fun SecondaryPill(text: String, onClick: () -> Unit, modifier: Modifier,
 }
 
 @Composable
-private fun Featured(a: Album, cover: String?, onClick: () -> Unit) {
-	val start = Trips.parse(a.startsOn)
-	val end = Trips.parse(a.endsOn ?: a.startsOn)
-	val day = Trips.today(start, end)
-	Box(
-		Modifier.padding(horizontal = 16.dp).padding(top = 14.dp).fillMaxWidth().height(404.dp).sharedCover(a.id).clip(RoundedCornerShape(32.dp))
-			.clickable(role = Role.Button, onClickLabel = "Abrir ${a.title}", onClick = onClick),
-	) {
-		Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 1200)
-		if (day != null) Glass(Modifier.padding(16.dp).height(32.dp), CircleShape) {
-			Row(Modifier.align(Alignment.Center).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-				Box(Modifier.size(8.dp).clip(CircleShape).background(AppColors.live))
-				Text(if (end != null && start != null && end != start) "Dia $day de ${Trips.days(start, end).size}" else "Hoje", style = Type.small, color = AppColors.text, modifier = Modifier.padding(start = 6.dp))
-			}
-		}
-		Glass(Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(), RoundedCornerShape(24.dp)) {
-			Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-				Column(Modifier.weight(1f).padding(end = 10.dp)) {
-					Text(a.title, style = Type.title.copy(fontSize = 30.sp, lineHeight = 32.sp), color = AppColors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-					Text(listOf(a.albumKind.label, Trips.range(start, Trips.parse(a.endsOn)), "${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"}").filter { it.isNotEmpty() }.joinToString(" · "),
-						style = Type.small, color = AppColors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				}
-				Box(Modifier.height(48.dp).clip(CircleShape).background(AppColors.pill).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
-					Text("Abrir", style = Type.button, color = AppColors.pillInk)
-				}
-			}
-		}
-	}
-}
-
-@Composable
-private fun Small(a: Album, cover: String?, modifier: Modifier, onClick: () -> Unit) {
-	Box(modifier.height(190.dp).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClickLabel = "Abrir ${a.title}", onClick = onClick)) {
+private fun Small(a: Album, cover: String?, modifier: Modifier, height: androidx.compose.ui.unit.Dp = 190.dp, onClick: () -> Unit) {
+	val look = paletteOf(a.albumKind)
+	val framed = a.albumKind != AlbumKind.Other
+	Box(modifier.height(height).kindFrameBehind(a.albumKind, 26.dp, small = true).clip(RoundedCornerShape(26.dp)).kindFrame(a.albumKind, 26.dp, small = true)
+		.clickable(role = Role.Button, onClickLabel = "Abrir ${a.title}", onClick = onClick)) {
 		Cover(a.albumKind, cover, Modifier.fillMaxSize(), sizePx = 600)
-		Glass(Modifier.align(Alignment.BottomCenter).padding(6.dp).fillMaxWidth(), RoundedCornerShape(14.dp), color = AppColors.glassStrong) {
+		Glass(Modifier.align(Alignment.BottomCenter).padding(if (framed) 9.dp else 6.dp).fillMaxWidth(), RoundedCornerShape(14.dp), color = AppColors.glassStrong) {
 			Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-				Text(a.title, style = Type.heading.copy(fontSize = 15.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				Text(a.albumKind.label, style = Type.small, color = AppColors.muted)
+				Text(a.title, style = if (framed) kindTitle(look, 15) else Type.heading.copy(fontSize = 15.sp), color = AppColors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+				Text(a.albumKind.label, style = look.label(12f, androidx.compose.ui.text.font.FontWeight.SemiBold), color = if (framed) look.pick else AppColors.muted)
 			}
 		}
 	}
@@ -424,7 +437,8 @@ private fun NotificationOffer(hasAlbums: Boolean) {
 	val granted = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
 	var open by remember { mutableStateOf(false) }
 	LaunchedEffect(hasAlbums, granted) {
-		if (hasAlbums && !granted && !prefs.getBoolean("offered", false)) { kotlinx.coroutines.delay(1200); open = true }
+		// Before Android 13 notifications need no permission: nothing to ask.
+		if (android.os.Build.VERSION.SDK_INT >= 33 && hasAlbums && !granted && !prefs.getBoolean("offered", false)) { kotlinx.coroutines.delay(1200); open = true }
 	}
 	val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
 	fun done() { open = false; prefs.edit().putBoolean("offered", true).apply() }
@@ -436,4 +450,15 @@ private fun NotificationOffer(hasAlbums: Boolean) {
 		confirmButton = { androidx.compose.material3.TextButton({ done(); ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("Ativar") } },
 		dismissButton = { androidx.compose.material3.TextButton(::done) { Text("Agora não") } },
 	)
+}
+
+/** An album's title on its card in the list, in its kind's letters: serif and gold leaf, heavy round, glowing. */
+private fun kindTitle(look: com.nelsul.albums.full.ui.AlbumPalette, size: Int): androidx.compose.ui.text.TextStyle {
+	val glow = look.glow
+	val fill = look.titleFill
+	// Small titles drop the display letters' tight spacing (it squeezed them on the small cards).
+	var s = look.display(size).copy(lineHeight = (size * 1.08).sp).let { if (size < 20) it.copy(letterSpacing = 0.sp) else it }
+	if (glow != null) s = s.copy(shadow = androidx.compose.ui.graphics.Shadow(glow, androidx.compose.ui.geometry.Offset.Zero, 18f))
+	if (fill != null) s = s.copy(brush = androidx.compose.ui.graphics.Brush.verticalGradient(fill))
+	return s
 }

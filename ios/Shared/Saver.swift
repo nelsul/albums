@@ -18,7 +18,8 @@ final class Saver: ObservableObject {
 	@Published private(set) var message: String?
 
 	private var queue: [(url: String, name: String, isVideo: Bool, asNew: Bool, takenAt: Date?)] = []
-	private var running = false
+	/// Published, so "Salvando…" shows as soon as the saving starts, not only when an item ends.
+	@Published private var running = false
 
 	var active: Bool { running }
 	var status: String? {

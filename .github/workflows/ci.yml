@@ -47,7 +47,7 @@ jobs:
       - name: Docker image builds
         run: docker build -t albums-ci .
 
-  # The Android apps: unit tests of :core and the Albums Lite debug build. Not a required check yet.
+  # The Android app: unit tests of :core and the debug build. Not a required check yet.
   android:
     name: android
     runs-on: ubuntu-latest
@@ -63,5 +63,5 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
-      - name: Unit tests and the Lite debug build
-        run: ./gradlew :core:testDebugUnitTest :lite:assembleDebug :full:assembleDebug --no-configuration-cache
+      - name: Unit tests and the debug build
+        run: ./gradlew :core:testDebugUnitTest :full:assembleDebug --no-configuration-cache

@@ -25,7 +25,7 @@ private enum WelcomePhotos {
 }
 
 /// First screen, as in Apple Invites: example albums turning by themselves (or by dragging) over a
-/// backdrop in their colors, then email and code in a glass sheet. The same flow as Lite.
+/// backdrop in their colors, then email and code in a glass sheet.
 struct WelcomeView: View {
 	@EnvironmentObject private var repo: Repo
 	@State private var index = 0
@@ -46,8 +46,9 @@ struct WelcomeView: View {
 			Ink.bg.ignoresSafeArea()
 			// The middle card's photo, blurred behind everything (its colors where there's no photo).
 			kindGradient(current.kind).opacity(0.6)
-				.overlay { if let img = WelcomePhotos.cache[current.photo] { Image(uiImage: img).resizable().scaledToFill().opacity(0.7) } }
-				.blur(radius: 50, opaque: true)
+				// (On a phone kept light, only the colors: no big live blur.)
+				.overlay { if Tuning.shared.effects, let img = WelcomePhotos.cache[current.photo] { Image(uiImage: img).resizable().scaledToFill().opacity(0.7) } }
+				.blur(radius: Tuning.shared.effects ? 50 : 0, opaque: true)
 				.ignoresSafeArea()
 				.animation(.easeInOut(duration: 0.6), value: index)
 			LinearGradient(colors: [Ink.bg.opacity(0.1), Ink.bg.opacity(0.35), Ink.bg], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
@@ -127,13 +128,13 @@ struct WelcomeView: View {
 				Button { signingIn = false; askingCode = false; error = nil } label: {
 					Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).foregroundStyle(Ink.text).frame(width: 44, height: 44)
 				}
-				.glassEffect(.regular.interactive(), in: Circle())
+				.glass(interactive: true, in: Circle())
 				.accessibilityLabel("Fechar")
 			}
 			if askingCode {
 				CodeBoxes(code: $code, wrong: error != nil && code.isEmpty)
-					.onChange(of: code) { _, new in if new.count == 6 { verify() } }
-					.overlay { if busy { ProgressView().tint(Ink.text).padding(10).glassEffect(.regular, in: Circle()) } }
+					.changed(of: code) { new in if new.count == 6 { verify() } }
+					.overlay { if busy { ProgressView().tint(Ink.text).padding(10).glass(in: Circle()) } }
 				// Six digits sign in by themselves: no button to tap.
 				HStack {
 					Button("Usar outro e-mail") { askingCode = false; code = ""; error = nil }
@@ -151,7 +152,7 @@ struct WelcomeView: View {
 			if let error { Text(error).font(Type.label).foregroundStyle(Ink.error) }
 		}
 		.padding(22)
-		.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 34, style: .continuous))
+		.glass(in: RoundedRectangle(cornerRadius: 34, style: .continuous))
 		.padding(12)
 	}
 
@@ -248,7 +249,7 @@ private struct CodeBoxes: View {
 				.focused($focused)
 				.foregroundStyle(.clear).tint(.clear)
 				.accessibilityLabel("Código de 6 dígitos")
-				.onChange(of: code) { _, new in
+				.changed(of: code) { new in
 					let digits = String(new.filter(\.isNumber).prefix(6))
 					if digits != new { code = digits }
 				}
@@ -275,7 +276,7 @@ private struct CodeBoxes: View {
 		.contentShape(Rectangle())
 		.onTapGesture { focused = true }
 		.onAppear { focused = true }
-		.onChange(of: wrong) { _, w in if w { withAnimation(.linear(duration: 0.4)) { shake += 1 } } }
+		.changed(of: wrong) { w in if w { withAnimation(.linear(duration: 0.4)) { shake += 1 } } }
 	}
 }
 
@@ -305,7 +306,7 @@ struct NewProfileView: View {
 			TextField("Seu nome", text: $name)
 				.font(Type.text(17, .medium)).padding(.horizontal, 16).frame(height: 54)
 				.background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-				.onChange(of: name) { _, n in if handle.isEmpty || handle == Handles.suggestion(name: String(n.dropLast()), email: repo.account?.email ?? "") { handle = Handles.suggestion(name: n, email: repo.account?.email ?? "") } }
+				.changed(of: name) { n in if handle.isEmpty || handle == Handles.suggestion(name: String(n.dropLast()), email: repo.account?.email ?? "") { handle = Handles.suggestion(name: n, email: repo.account?.email ?? "") } }
 			HStack(spacing: 2) {
 				Text("@").foregroundStyle(Ink.muted)
 				TextField("seu.arroba", text: $handle).textInputAutocapitalization(.never).autocorrectionDisabled()

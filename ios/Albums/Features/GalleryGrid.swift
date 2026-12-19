@@ -917,6 +917,12 @@ final class PhotoCell: UICollectionViewCell {
 			.withTintColor(selected == true ? UIColor(Ink.butter) : .white, renderingMode: .alwaysOriginal)
 		image.alpha = selected == true ? 0.7 : 1
 		task?.cancel()
+		// Round corners where the kind has them (a trip's photos are stickers on the page): less in a
+		// denser grid, none past 5 per row or at full width.
+		image.layer.cornerRadius = columns == 1 || columns > 5 ? 0 : palette.tileRadius * (columns <= 3 ? 1 : 0.6)
+		image.layer.cornerCurve = .continuous
+		dim.layer.cornerRadius = image.layer.cornerRadius
+		dim.layer.cornerCurve = .continuous
 		image.image = PlaceholderCache.image(m.placeholder).map { UIImage(cgImage: $0) }
 		let pending = m.isPending
 		dim.isHidden = !pending

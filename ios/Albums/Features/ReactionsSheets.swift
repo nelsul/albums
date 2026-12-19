@@ -61,7 +61,7 @@ struct CommentsSheet: View {
 			TextField("Comentar…", text: $draft, axis: .vertical)
 				.lineLimit(1...4).focused($typing)
 				.font(Type.text(16)).padding(.horizontal, 16).padding(.vertical, 12)
-				.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+				.glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
 			Button(action: send) {
 				Image(systemName: "arrow.up").font(.system(size: 18, weight: .bold)).foregroundStyle(Ink.bg)
 					.frame(width: 44, height: 44).background(Ink.text, in: Circle())

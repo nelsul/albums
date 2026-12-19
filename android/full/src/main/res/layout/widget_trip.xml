@@ -12,7 +12,8 @@
 		android:layout_height="match_parent"
 		android:scaleType="centerCrop"
 		android:importantForAccessibility="no" />
-	<View
+	<!-- A FrameLayout, not a View: a widget's layout takes only a few kinds of views. -->
+	<FrameLayout
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
 		android:background="@drawable/widget_fade" />

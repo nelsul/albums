@@ -38,18 +38,22 @@ struct ProfileView: View {
 				}
 				.listRowBackground(Color.clear)
 			}
-			Section("Nome") { TextField("Seu nome", text: $name).onChange(of: name) { _, _ in saved = false } }
+			Section("Nome") { TextField("Seu nome", text: $name).changed(of: name) { _ in saved = false } }
 			Section {
 				HStack(spacing: 2) {
 					Text("@").foregroundStyle(Ink.muted)
 					TextField("seu.arroba", text: $handle).textInputAutocapitalization(.never).autocorrectionDisabled()
-						.onChange(of: handle) { _, _ in saved = false }
+						.changed(of: handle) { _ in saved = false }
 				}
 			} header: { Text("Seu @") } footer: {
 				if let handleProblem { Text(handleProblem).foregroundStyle(Ink.error) } else { Text("Amigos te acham pelo @. De 3 a 20 letras, números, ponto ou _.") }
 			}
 			if let error { Text(error).foregroundStyle(Ink.error) }
 			if saved { Label("Salvo", systemImage: "checkmark.circle.fill").foregroundStyle(Ink.mint).listRowBackground(Color.clear) }
+			Section {
+				NavigationLink(value: Route.storage) { Label("Armazenamento", systemImage: "internaldrive") }
+				NavigationLink(value: Route.performance) { Label("Desempenho", systemImage: "speedometer") }
+			}
 			Section {
 				Button("Sair da conta", role: .destructive) { signingOut = true }
 			}
@@ -64,13 +68,14 @@ struct ProfileView: View {
 			}
 		}
 		.confirmationDialog("Sair da conta?", isPresented: $signingOut, titleVisibility: .visible) {
-			Button("Sair", role: .destructive) { Task { await Push.shared.forget(); await repo.signOut() } }
+			// The photos kept on this iPhone leave with the account.
+			Button("Sair", role: .destructive) { Task { await Push.shared.forget(); await repo.signOut(); await KeptPhotos.shared.remove() } }
 		} message: { Text("Para voltar, entre de novo com o seu e-mail.") }
 		.onAppear {
 			name = repo.account?.name ?? repo.me?.name ?? ""
 			handle = repo.account?.handle ?? repo.me?.handle ?? ""
 		}
-		// Pinch and drag in a circle, then a 512 px JPEG (the same framer as Lite).
+		// Pinch and drag in a circle, then a 512 px JPEG.
 		.avatarPicker(isPresented: $choosingPhoto) { jpeg in upload(jpeg) }
 	}
 
@@ -188,7 +193,9 @@ struct FriendsView: View {
 		.scrollContentBackground(.hidden)
 		.background(Ink.bg.ignoresSafeArea())
 		.navigationTitle("Amigos")
-		.searchable(text: $query, prompt: "Nome ou @")
+		// Always there: under the title it only showed after pulling the list down, and it's the one way
+		// to add someone.
+		.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Nome ou @")
 		.personSheet($open)
 		.confirmationDialog("Desfazer a amizade com \(unfriending?.name ?? "")?", isPresented: Binding(get: { unfriending != nil }, set: { if !$0 { unfriending = nil } }), titleVisibility: .visible) {
 			Button("Desfazer amizade", role: .destructive) { if let f = unfriending { act { try await repo.unfriend(f.id) } } }
