@@ -14,6 +14,7 @@ This is a planning note, not research checked against sources. The API names com
   - the Roteiro (§4), on Apple's map with Apple's free routes between stops.
   - the gallery levels 1 to 15 per row (UIKit), the photo zooming out of its tile, Reels-style photos and videos;
   - each album kind's look (wedding, birthday, day out, night out, Christmas);
+  - the home as a feed: the albums in a row of framed cards, then every album's photos and videos newest first, each in its album kind's frame (`GET /api/feed`);
   - push notifications, the upload Live Activity, `BGContinuedProcessingTask`, the share extension (Maps links into the Roteiro), the trip widget, Siri and Shortcuts, and iPad;
   - its own icon.
   Not yet: HDR (§3, the server's media pipeline), passkeys (the account service and an associated-domains entitlement), the privacy manifest, TestFlight, UI tests and an accessibility pass.

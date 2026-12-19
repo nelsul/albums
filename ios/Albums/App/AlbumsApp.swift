@@ -72,6 +72,8 @@ struct RootView: View {
 		.animation(.easeInOut(duration: 0.25), value: repo.signedIn)
 		.animation(.easeInOut(duration: 0.25), value: repo.needsProfile)
 		.task(id: repo.signedIn) {
+			// Signed out (or the session ended): the next person doesn't open on this one's photos.
+			if !repo.signedIn { HomeFeed.shared.clear() }
 			if repo.signedIn && repo.account == nil { await repo.loadAccount() }
 			if repo.signedIn {
 				Push.shared.open = { album, media in repo.path = [media.map { .photo(albumID: album, mediaID: $0) } ?? .album(album)] }
@@ -82,7 +84,7 @@ struct RootView: View {
 	}
 }
 
-/// Screens pushed on the albums tab. `Repo.path` holds them (shared with Lite, each app has its own Route).
+/// Screens pushed on the home tab. `Repo.path` holds them (shared with Lite, each app has its own Route).
 enum Route: Hashable {
 	case album(String)
 	case members(String)
@@ -122,7 +124,7 @@ struct MainView: View {
 
 	var body: some View {
 		TabView(selection: $tab) {
-			Tab("Álbuns", systemImage: "rectangle.stack.fill", value: 0) {
+			Tab("Início", systemImage: "house.fill", value: 0) {
 				NavigationStack(path: $repo.path) {
 					HomeView().appDestinations()
 				}
