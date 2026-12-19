@@ -11,7 +11,7 @@ One Gradle project, three modules:
 ## The look
 
 - **The app** (welcome, home, anything outside an album) follows Apple Invites: photos first, glass panels, white pills (`ui/Theme.kt` `AppColors`, `ui/Components.kt`).
-- **Inside a trip album**: Cotinha's style with a cozy island feel, in blue (`TripColors`, `TactileButton`, `Sticker`, the boarding-pass day tickets in `feature/album/AlbumScreen.kt`). **Christmas** albums ("Natal") have their own too (`ChristmasPalette`): a pine-green night, Christmas red for the main button, gold for picks and words to tap (red is too dark to read as small text). The other kinds use the app's palette until they get their own.
+- **Inside an album, its kind's look** (`AlbumPalette` and `KindDecor.kt`, the same as the iOS apps): a palette per kind, what the cover wears (confetti and balloons, snow, petals), a themed edge where the cover meets the page (waves, hills with the sun, a skyline, bunting, a string of lights, a gold rule), the dates and people as each kind's own tags, and each card's frame in the album list. A **trip** is an island in the spirit of Animal Crossing: New Horizons: sea-green pages, cream paper day tickets with brown ink, sunny yellow, heavy letters. **Christmas** ("Natal"): a pine-green night, Christmas red for the main button, gold for picks and words to tap (red is too dark to read as small text). Everything is drawn once on a canvas, never animated.
 - Lite has no live blur (it arrives in Android 12): glass is a translucent tint, and backdrops are a 24 px decode of the cover stretched out.
 - Fonts are the system sans for now; `Type` in `ui/Theme.kt` is the one place to swap in Inter and Bricolage Grotesque.
 

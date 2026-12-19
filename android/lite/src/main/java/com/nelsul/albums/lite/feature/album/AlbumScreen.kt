@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.geometry.Offset
@@ -86,6 +87,7 @@ import com.nelsul.albums.lite.ui.Cover
 import com.nelsul.albums.lite.ui.Glass
 import com.nelsul.albums.lite.ui.Icons
 import com.nelsul.albums.lite.ui.Sticker
+import com.nelsul.albums.lite.ui.StickerColor
 import com.nelsul.albums.lite.ui.Stickers
 import com.nelsul.albums.lite.ui.TactileButton
 import com.nelsul.albums.lite.ui.TactileCircle
@@ -114,11 +116,52 @@ data class AlbumPalette(
 	val ok: Color, val okInk: Color,
 	/** Words in the accent's place ("Escolher" a date): the accent, unless it's too dark to read as text (Christmas red). */
 	val accentText: Color = accent,
-)
+	// Each kind's dress (the same as the full app's AlbumPalette and the iOS apps').
+	/** The people tag on the cover; the dates tag is [pick]. */
+	val second: StickerColor = Stickers.peach,
+	/** Solid cards for the day tickets (a trip's cream paper); the surface otherwise. */
+	val card: StickerColor? = null,
+	/** The title in a serif (weddings). */
+	val serif: Boolean = false,
+	/** Heavy letters for the title and labels (a trip). */
+	val rounded: Boolean = false,
+	/** The title's colors, top to bottom (gold leaf at a wedding). */
+	val titleFill: List<Color>? = null,
+	/** A glow behind the title (night out). */
+	val glow: Color? = null,
+	/** How tall the cover's themed edge is ([CoverEdge]), in dp: 0 for none. */
+	val edge: Int = 0,
+	/** The cover fades into the page at the bottom; under a silhouette it only darkens. */
+	val fades: Boolean = true,
+	/** Pale dots behind the days (a trip's printed paper). */
+	val dotted: Boolean = false,
+) {
+	/** The album's title type. */
+	fun display(size: Int): androidx.compose.ui.text.TextStyle = when {
+		serif -> androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = size.sp, lineHeight = (size * 1.08).sp)
+		rounded -> Type.display.copy(fontWeight = FontWeight.Black, fontSize = size.sp, letterSpacing = (-0.5).sp, lineHeight = (size * 1.06).sp)
+		else -> Type.display.copy(fontSize = size.sp, lineHeight = (size * 1.06).sp)
+	}
 
-val TripPalette = AlbumPalette(TripColors.bg, TripColors.surface2, TripColors.text, TripColors.muted, TripColors.dashed, TripColors.accent, TripColors.accentInk, TripColors.accentShadow, TripColors.pressedShadow,
-	TripColors.glass, TripColors.soft, TripColors.surface, TripColors.line,
-	Stickers.butter.fill, Stickers.butter.edge, Stickers.butter.ink, Stickers.peach.fill, Stickers.mint.fill, Stickers.mint.ink)
+	/** Small words in a shape (a tag, a ticket). */
+	fun label(size: Float, weight: FontWeight = FontWeight.ExtraBold): androidx.compose.ui.text.TextStyle =
+		Type.label.copy(fontWeight = if (rounded && weight == FontWeight.ExtraBold) FontWeight.Black else weight, fontSize = size.sp, lineHeight = (size * 1.25f).sp)
+}
+
+/**
+ * An island getaway, in the spirit of Animal Crossing: New Horizons: sea-green pages, cream paper day tickets with brown
+ * ink, sunny yellow, leaf green, heavy letters, waves under the cover. The same as the full app and the iOS apps.
+ */
+val TripPalette = AlbumPalette(
+	bg = Color(0xFF0B6A63), surface = Color(0xFF167A72), text = Color(0xFFFFFBEA), muted = Color(0xFFC8EFE6), dashed = Color(0xFF5FB8AE),
+	accent = Color(0xFFFFD23F), accentInk = Color(0xFF5B4420), accentEdge = Color(0xFFC9980F), ticketEdge = Color(0xFF07504A),
+	glass = Color(0x99074E48), soft = Color(0xFFE6F7F2), tile = Color(0xFF0E5E58), line = Color(0xFF2A8C83),
+	pick = Color(0xFFFFD23F), pickEdge = Color(0xFFC9980F), pickInk = Color(0xFF5B4420),
+	link = Color(0xFFFFD23F), ok = Stickers.mint.fill, okInk = Stickers.mint.ink,
+	second = StickerColor(Color(0xFF9BDB6E), Color(0xFF5FA33B), Color(0xFF21430F)),
+	card = StickerColor(Color(0xFFFBF4DA), Color(0xFFC9B98C), Color(0xFF6B5333)),
+	rounded = true, edge = 40, fades = false, dotted = true,
+)
 val PlainPalette = AlbumPalette(AppColors.bg, Color(0xFF1C1C22), AppColors.text, AppColors.muted, Color(0xFF3A3A44), AppColors.pill, AppColors.pillInk, Color(0xFF9A9AA4), Color(0xFF0E0E12),
 	AppColors.glass, Color(0xFFD1D1D6), Color(0xFF16161C), Color(0xFF2A2A32),
 	AppColors.pill, Color(0xFF9A9AA4), AppColors.pillInk, AppColors.text, AppColors.pill, AppColors.pillInk)
@@ -130,12 +173,45 @@ val ChristmasPalette = AlbumPalette(
 	glass = Color(0x990B1A12), soft = Color(0xFFC8C6BB), tile = Color(0xFF17251C), line = Color(0xFF2C382F),
 	pick = Color(0xFFF2C14E), pickEdge = Color(0xFFB8891F), pickInk = Color(0xFF2A1C00),
 	link = Color(0xFFF2C14E), ok = Stickers.mint.fill, okInk = Stickers.mint.ink, accentText = Color(0xFFF2C14E),
+	second = StickerColor(Color(0xFFC41E34), Color(0xFFA01B2D), Color(0xFFFFF8EC)), edge = 34,
 )
+
+/** A kind's palette from its few colors: the surfaces are the background lifted toward the text (as the full app's). */
+private fun made(bg: Long, accent: Long, accentEdge: Long, accentInk: Long, text: Long, muted: Long, pick: StickerColor, second: StickerColor) : AlbumPalette {
+	val b = Color(bg)
+	val t = Color(text)
+	fun lift(f: Float) = androidx.compose.ui.graphics.lerp(b, t, f)
+	return AlbumPalette(
+		bg = b, surface = lift(0.10f), text = t, muted = Color(muted), dashed = lift(0.25f),
+		accent = Color(accent), accentInk = Color(accentInk), accentEdge = Color(accentEdge), ticketEdge = lift(0.03f),
+		glass = b.copy(alpha = 0.6f), soft = lift(0.8f), tile = lift(0.06f), line = lift(0.16f),
+		pick = pick.fill, pickEdge = pick.edge, pickInk = pick.ink, link = Color(accent), ok = Stickers.mint.fill, okInk = Stickers.mint.ink, second = second,
+	)
+}
+
+/** An invitation: warm darks, champagne and gold leaf, a serif title, petals, a gold rule. */
+val WeddingPalette = made(0xFF15110C, 0xFFD9B45A, 0xFFA2802F, 0xFF241A05, 0xFFF6EEDF, 0xFFC9B99B,
+	StickerColor(Color(0xFFF3E3C3), Color(0xFFC9B38A), Color(0xFF2A2010)), StickerColor(Color(0xFFD9B45A), Color(0xFFA2802F), Color(0xFF241A05)))
+	.copy(serif = true, titleFill = listOf(Color(0xFFFFF3D6), Color(0xFFE9C877), Color(0xFFC79A3E)), edge = 22)
+/** Party: deep purple, hot pink, butter, confetti and balloons, bunting under the cover. */
+val BirthdayPalette = made(0xFF170D22, 0xFFFF5FA2, 0xFFC2306F, 0xFF3A0A1E, 0xFFFFF4FB, 0xFFCDB3DA, Stickers.butter,
+	StickerColor(Color(0xFF9CCBFF), Color(0xFF5F95D0), Color(0xFF0B1B33))).copy(edge = 32)
+/** A day at the park: deep green, mint, sky-blue picks, hills with the sun behind them. */
+val DayOutPalette = made(0xFF0B1712, 0xFF7EE0B0, 0xFF48A87C, 0xFF0A2A1A, 0xFFF1FBF5, 0xFFA6C7B6,
+	StickerColor(Color(0xFF9CCBFF), Color(0xFF5F95D0), Color(0xFF0B1B33)), Stickers.butter).copy(edge = 70, fades = false)
+/** Neon: near black, pink and cyan, a glowing title over a skyline. */
+val NightOutPalette = made(0xFF07050E, 0xFFFF2E93, 0xFFB0105F, 0xFF2B0016, 0xFFFFF2FA, 0xFFB9A7C9,
+	StickerColor(Color(0xFF3BF0FF), Color(0xFF0FA8B8), Color(0xFF00262B)), StickerColor(Color(0xFFFF2E93), Color(0xFFB0105F), Color(0xFFFFF2FA)))
+	.copy(glow = Color(0xFFFF2E93), edge = 44, fades = false)
 
 fun paletteOf(kind: AlbumKind) = when (kind) {
 	AlbumKind.Trip -> TripPalette
 	AlbumKind.Christmas -> ChristmasPalette
-	AlbumKind.Wedding, AlbumKind.Birthday, AlbumKind.DayOut, AlbumKind.NightOut, AlbumKind.Other -> PlainPalette
+	AlbumKind.Wedding -> WeddingPalette
+	AlbumKind.Birthday -> BirthdayPalette
+	AlbumKind.DayOut -> DayOutPalette
+	AlbumKind.NightOut -> NightOutPalette
+	AlbumKind.Other -> PlainPalette
 }
 
 @Composable
@@ -254,7 +330,10 @@ fun AlbumScreen(albumId: String, onBack: () -> Unit, onPhoto: (String) -> Unit, 
 		) {
 			item(span = { GridItemSpan(maxLineSpan) }) { Hero(album, com.nelsul.albums.core.coverOf(album, covers), p, onBack, onInvite = { share(ctx, album) }, onPeople = onPeople,
 				onCover = if (album.isOwner) ({ coverSheet = true }) else null, onEdit = if (album.isOwner) onEdit else null, coverBusy = coverBusy) }
-			if (days.size > 1) item(span = { GridItemSpan(maxLineSpan) }) { DayTickets(days.size, selected, p) { selected = it } }
+			if (days.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
+				// A trip's printed paper behind its days.
+				Box { if (p.dotted) PageDots(Modifier.matchParentSize().fullBleed(16.dp)); DayTickets(days.size, selected, p) { selected = it } }
+			}
 			item(span = { GridItemSpan(maxLineSpan) }) {
 				Row(Modifier.padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
 					val n = items.size + mine.size
@@ -382,9 +461,13 @@ private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, 
 	val start = Trips.parse(a.startsOn)
 	val end = Trips.parse(a.endsOn)
 	Box(Modifier.fillMaxWidth()) {
-		Box(Modifier.fullBleed(16.dp).height(250.dp)) {
+		Box(Modifier.fullBleed(16.dp).height(250.dp).clipToBounds()) {
 			Cover(a.albumKind, cover, Modifier.fillMaxSize())
-			Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 0.75f to p.bg.copy(alpha = 0.8f), 1f to p.bg)))
+			CoverDecor(a.albumKind, Modifier.fillMaxSize())
+			// Into the page's color, or (under a silhouette) only darker, so the silhouette shows.
+			Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 0.75f to (if (p.fades) p.bg.copy(alpha = 0.8f) else Color.Black.copy(alpha = 0.35f)),
+				1f to (if (p.fades) p.bg else Color.Black.copy(alpha = 0.55f)))))
+			CoverEdge(a.albumKind, p, Modifier.align(Alignment.BottomCenter))
 		}
 		Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp)) {
 			Glass(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Voltar", onClick = onBack), CircleShape, color = p.glass) {
@@ -413,15 +496,25 @@ private fun Hero(a: Album, cover: String?, p: AlbumPalette, onBack: () -> Unit, 
 				}
 			}
 		}
-		Column(Modifier.padding(top = 140.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-			Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-				Trips.range(start, end).takeIf { it.isNotEmpty() }?.let { Sticker(it, Stickers.butter, rotation = -3f) }
-				// Who's in: a tap opens the list (44 dp tall to tap, the sticker stays small).
+		// Right above the cover's themed edge (the sun over the hills only reaches its low part).
+		Column(Modifier.padding(top = (140 - (minOf(p.edge, 44) - 6).coerceAtLeast(0)).dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+			Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+				Trips.range(start, end).takeIf { it.isNotEmpty() }?.let { KindTag(it, a.albumKind, p) }
+				// Who's in: a tap opens the list (44 dp tall to tap, the tag stays small).
 				Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Ver pessoas", onClick = onPeople), contentAlignment = Alignment.Center) {
-					Sticker("${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"} ›", Stickers.peach, rotation = 2f)
+					KindTag("${a.memberCount} ${if (a.memberCount == 1) "pessoa" else "pessoas"} ›", a.albumKind, p, people = true)
 				}
 			}
-			Text(a.title, style = Type.display, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+			val glow = p.glow
+			val fill = p.titleFill
+			Text(a.title, style = p.display(34).let { s ->
+				when {
+					glow != null -> s.copy(shadow = androidx.compose.ui.graphics.Shadow(glow, Offset.Zero, 30f))
+					// Over a photo that isn't faded into the page, the words need their own shade.
+					!p.fades -> s.copy(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 4f), 12f))
+					else -> s
+				}.let { if (fill != null) it.copy(brush = Brush.verticalGradient(fill)) else it }
+			}, color = p.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
 			if (a.place.isNotEmpty()) Text(a.place, style = Type.label.copy(fontWeight = FontWeight.Normal), color = p.soft)
 		}
 	}
@@ -442,11 +535,13 @@ private fun DayTickets(count: Int, selected: Int?, p: AlbumPalette, onPick: (Int
 
 @Composable
 private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, onClick: () -> Unit) {
-	val fill = if (on) p.pick else p.surface
-	val edge = if (on) p.pickEdge else p.ticketEdge
-	val ink = if (on) p.pickInk else p.text
+	// A trip's cards are cream paper with brown ink; the picked one leans, like a note pinned on a board.
+	val card = p.card
+	val fill = if (on) p.pick else card?.fill ?: p.surface
+	val edge = if (on) p.pickEdge else card?.edge ?: p.ticketEdge
+	val ink = if (on) p.pickInk else card?.ink ?: p.text
 	val shape = RoundedCornerShape(16.dp)
-	Box(Modifier.width(if (big.isEmpty()) 64.dp else 58.dp).height(62.dp)) {
+	Box(Modifier.width(if (big.isEmpty()) 64.dp else 58.dp).height(62.dp).graphicsLayer { rotationZ = if (on && card != null) -3f else 0f }) {
 		Box(Modifier.fillMaxWidth().height(58.dp).offset(y = 4.dp).clip(shape).background(edge))
 		Box(
 			Modifier.fillMaxWidth().height(58.dp).clip(shape).background(fill)
@@ -459,8 +554,8 @@ private fun Ticket(top: String, big: String, on: Boolean, p: AlbumPalette, onCli
 			contentAlignment = Alignment.Center,
 		) {
 			Column(horizontalAlignment = Alignment.CenterHorizontally) {
-				Text(top, style = Type.small.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp), color = ink.copy(alpha = 0.75f))
-				if (big.isNotEmpty()) Text(big, style = Type.title.copy(fontSize = 20.sp, lineHeight = 22.sp), color = ink)
+				Text(top, style = p.label(10f).copy(letterSpacing = 0.8.sp), color = ink.copy(alpha = 0.75f))
+				if (big.isNotEmpty()) Text(big, style = (if (p.rounded) p.display(20) else Type.title).copy(fontSize = 20.sp, lineHeight = 22.sp), color = ink)
 			}
 		}
 	}
