@@ -66,14 +66,8 @@ struct PhotoView: View {
 
 	var body: some View {
 		let media = live(current)
-		Group {
-			if #available(iOS 17, *), !Compat.legacy {
-				pages
-			} else {
-				// Before iOS 17 a scroll view has no paging of its own: UIKit's, one page per screen.
-				Pager(items: items, current: $current) { m, active in page(m, active: active) }
-			}
-		}
+		// UIKit's pages on every iOS (`Pager`): a page that zooms is a scroll view inside them.
+		Pager(items: items, current: $current) { m, active in page(m, active: active) }
 		.onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
 		.background(Color.black)
 		.ignoresSafeArea()
@@ -121,23 +115,6 @@ struct PhotoView: View {
 			Button("Apagar", role: .destructive) { deleteCurrent() }
 		} message: { Text("Some do álbum para todos, com curtidas e comentários.") }
 		.alert(error ?? "", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} }
-	}
-
-	@available(iOS 17, *)
-	private var pages: some View {
-		ScrollView(.vertical) {
-			LazyVStack(spacing: 0) {
-				ForEach(items) { m in
-					page(m, active: m.id == current)
-						.containerRelativeFrame([.horizontal, .vertical])
-						.id(m.id)
-				}
-			}
-			.scrollTargetLayout()
-		}
-		.scrollTargetBehavior(.paging)
-		.scrollPosition(id: $current)
-		.scrollIndicators(.hidden)
 	}
 
 	/// The pictures of the two items before and after, in the versions the pages will ask for, and the
@@ -203,7 +180,19 @@ struct PhotoView: View {
 		}
 	}
 
-	@ViewBuilder private func page(_ m: Media, active: Bool) -> some View {
+	/// A page: the photo or the video, zoomed with a pinch and moved with a finger once zoomed
+	/// (`Zoomable`). Zooming hides the buttons, as tapping does.
+	private func page(_ m: Media, active: Bool) -> some View {
+		Zoomable(active: active, aspect: m.aspect, onZoom: { zoomed in
+			if zoomed, chrome { withAnimation(.easeInOut(duration: 0.2)) { chrome = false } }
+		}) { zoomed in
+			picture(m, active: active, zoomed: zoomed)
+		}
+	}
+
+	@ViewBuilder private func picture(_ m: Media, active: Bool, zoomed: Bool) -> some View {
+		// Zoomed, the whole display version (1600 px), whatever the photo quality chosen.
+		let pixels = zoomed ? max(pixels, 1600) : pixels
 		ZStack {
 			Color.black
 			if m.isVideo, active, let url = URL(string: m.playURL), !m.playURL.isEmpty {

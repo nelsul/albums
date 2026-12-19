@@ -9,7 +9,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -215,6 +223,11 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 	Box(Modifier.fillMaxSize().background(Color.Black)) {
 		VerticalPager(pager, Modifier.fillMaxSize(), key = { items[it].id }, beyondViewportPageCount = 1) { i ->
 			val m = items[i]
+			// Zoomed with a pinch and, once zoomed, moved with a finger, like the gallery app. Off the
+			// screen the page goes back to its size; zooming hides the buttons, as a tap does.
+			val zoom = remember(m.id) { PageZoom() }
+			val zoomed by remember(zoom) { derivedStateOf { zoom.scale > 1.01f } }
+			LaunchedEffect(pager.currentPage) { if (i != pager.currentPage) zoom.reset() }
 			Box(Modifier.fillMaxSize().pointerInput(m.id) {
 				detectTapGestures(onTap = { chrome = !chrome; touchedAt = android.os.SystemClock.uptimeMillis() }, onDoubleTap = {
 					// The photo as it is now (the gesture outlives the item it started with: liked since?).
@@ -222,15 +235,21 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 					if (!now.liked) undoLike = now
 					toggleLike(now, only = true); burst++
 				})
+			}.pointerInput(m.id) {
+				zoomGestures(zoom, onZoomed = { chrome = false }, onRelease = { scope.launch { zoom.settle() } })
+			}.graphicsLayer {
+				scaleX = zoom.scale; scaleY = zoom.scale
+				translationX = zoom.offset.x; translationY = zoom.offset.y
 			}, contentAlignment = Alignment.Center) {
 				val aspect = (if (m.isVideo && i == pager.currentPage) videoAspect else null) ?: m.aspect ?: 1f
 				// Upright, as wide as the screen; sideways, whole within the screen (a portrait photo was cut).
-				Box((if (landscape) Modifier.aspectRatio(aspect) else Modifier.fillMaxWidth().aspectRatio(aspect)).sharedMedia(m.id, enabled = i == startIndex)) {
+				Box((if (landscape) Modifier.aspectRatio(aspect) else Modifier.fillMaxWidth().aspectRatio(aspect)).onSizeChanged { zoom.picture = it }.sharedMedia(m.id, enabled = i == startIndex)) {
 					if (m.placeholder.isNotEmpty()) Placeholder(m.placeholder, Modifier.fillMaxSize(), ContentScale.Crop, blur = true)
 					if (m.gridUrl.isNotEmpty()) MediaImage(m.gridUrl, Modifier.fillMaxSize(), sizePx = 480, contentScale = ContentScale.Crop)
-					if (m.fullUrl.isNotEmpty()) MediaImage(m.fullUrl, Modifier.fillMaxSize(), sizePx = com.nelsul.albums.full.Tuning.photoPx(ctx), contentScale = ContentScale.Crop, description = (if (m.isVideo) "Vídeo de " else "Foto de ") + m.uploader.name.ifEmpty { "alguém" })
+					if (m.fullUrl.isNotEmpty()) MediaImage(m.fullUrl, Modifier.fillMaxSize(), sizePx = com.nelsul.albums.full.Tuning.photoPx(ctx).let { if (zoomed) maxOf(it, 1600) else it }, contentScale = ContentScale.Crop, description = (if (m.isVideo) "Vídeo de " else "Foto de ") + m.uploader.name.ifEmpty { "alguém" })
 					if (m.isVideo && i == pager.currentPage && m.playUrl.isNotEmpty() && started) {
-						PlayerSurface(player, Modifier.fillMaxSize().graphicsLayer { alpha = if (rendered) 1f else 0f })
+						// A TextureView: it zooms and fades with the page (a SurfaceView is a window of its own).
+						PlayerSurface(player, Modifier.fillMaxSize().graphicsLayer { alpha = if (rendered) 1f else 0f }, surfaceType = androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW)
 					}
 				}
 				if (m.isVideo && i == pager.currentPage && m.playUrl.isNotEmpty() && !started) Glass(
@@ -430,3 +449,75 @@ private fun ItemMap(m: Media, p: AlbumPalette, onClose: () -> Unit) {
 	}
 }
 
+/** How much a full-screen page is zoomed and where it was dragged to. */
+@androidx.compose.runtime.Stable
+private class PageZoom {
+	var scale by androidx.compose.runtime.mutableFloatStateOf(1f)
+	var offset by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+
+	/** The picture's size on the page at zoom 1 (the page is the screen; the rest of it is black). */
+	var picture = androidx.compose.ui.unit.IntSize.Zero
+
+	/**
+	 * A pinch ([zoomBy]) around the fingers ([centroid]) and a drag ([pan]), kept between 1 and 5 times.
+	 * It moves as far as the picture goes, not into the black around it; while the picture is still
+	 * shorter (or narrower) than the screen it stays in the middle.
+	 */
+	fun transform(zoomBy: Float, pan: androidx.compose.ui.geometry.Offset, centroid: androidx.compose.ui.geometry.Offset, size: androidx.compose.ui.unit.IntSize) {
+		val next = (scale * zoomBy).coerceIn(1f, 5f)
+		val z = next / scale
+		val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+		// What's under the fingers stays under them: the page scales around its middle, so it shifts.
+		val moved = offset * z + (centroid - center) * (1 - z) + pan
+		val shown = if (picture.width > 0 && picture.height > 0) picture else size
+		val maxX = ((shown.width * next - size.width) / 2f).coerceAtLeast(0f)
+		val maxY = ((shown.height * next - size.height) / 2f).coerceAtLeast(0f)
+		scale = next
+		offset = androidx.compose.ui.geometry.Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
+	}
+
+	/** The fingers lifted barely zoomed: back to its size. */
+	suspend fun settle() {
+		if (scale >= 1.05f) return
+		val from = scale
+		val start = offset
+		androidx.compose.animation.core.animate(0f, 1f) { t, _ ->
+			scale = from + (1f - from) * t
+			offset = start * (1 - t)
+		}
+		reset()
+	}
+
+	fun reset() { scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero }
+}
+
+/**
+ * Two fingers zoom and move the page; one finger moves it once it's zoomed. At its normal size a
+ * one-finger drag is left alone (the pager takes it: the next photo); zoomed, every drag is the
+ * picture's, as on iOS: back to its size first, then the next photo.
+ */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.zoomGestures(zoom: PageZoom, onZoomed: () -> Unit, onRelease: () -> Unit) {
+	awaitEachGesture {
+		awaitFirstDown(requireUnconsumed = false)
+		// Left barely zoomed by a gesture that was cut short (a call coming in): its size again, or one
+		// finger couldn't change photos.
+		if (zoom.scale < 1.05f) zoom.reset()
+		try {
+			do {
+				val event = awaitPointerEvent()
+				val pressed = event.changes.count { it.pressed }
+				if (pressed >= 2 || zoom.scale > 1f) {
+					val zoomBy = if (pressed >= 2) event.calculateZoom() else 1f
+					val pan = event.calculatePan()
+					if (zoomBy != 1f || pan != androidx.compose.ui.geometry.Offset.Zero) {
+						zoom.transform(zoomBy, pan, event.calculateCentroid(useCurrent = false), size)
+						if (zoom.scale > 1.01f) onZoomed()
+						event.changes.forEach { if (it.positionChanged()) it.consume() }
+					}
+				}
+			} while (event.changes.any { it.pressed })
+		} finally {
+			onRelease()
+		}
+	}
+}
