@@ -15,6 +15,7 @@ struct AlbumView: View {
 	/// The app chose the day (today, on a trip that's on): if today has no photos, it shows them all.
 	@State private var dayAuto = true
 	@State private var showMembers = false
+	@State private var deletingAlbum = false
 	/// The grid's scroll position, observed only by the cover (for its parallax) and the top bar.
 	@State private var scroll = ScrollState()
 	@State private var dayPicked = false
@@ -101,6 +102,9 @@ struct AlbumView: View {
 		.destination(item: $opened) { m in
 			PhotoView(albumID: albumID, items: items, start: m.id).zoomed(from: m.id, in: zoom)
 		}
+		.eraseAlbumDialog(album, isPresented: $deletingAlbum) { error = $0 }
+		// No longer a trip (its kind was changed): every photo again, not one day's.
+		.changed(of: isTrip) { trip in if !trip { day = nil } }
 		.sheet(isPresented: $showUploads) { UploadsView(albumID: albumID) }
 		.sheet(isPresented: $editing) { if let album { EditAlbumView(album: album) } }
 		.sheet(item: $mapping) { m in ItemMap(media: m).presentationDetents([.medium, .large]) }
@@ -120,7 +124,8 @@ struct AlbumView: View {
 		.task(id: albumID) {
 			// "Adicionar fotos a … no Albums" (Siri, Shortcuts) opens the picker right away.
 			if IntentRouter.pickPhotosIn == albumID { IntentRouter.pickPhotosIn = nil; picking = true }
-			if !dayPicked { day = Trips.today(start, end); dayPicked = true }
+			// Only a trip opens on today's day: the other kinds have no tickets to leave it by.
+			if !dayPicked { day = isTrip ? Trips.today(start, end) : nil; dayPicked = true }
 			if let loadedAt {
 				// Back from a photo, the map or the Roteiro: a light look at what's new, at most once a minute.
 				if Date().timeIntervalSince(loadedAt) > 60 { await load(full: false) }
@@ -145,7 +150,8 @@ struct AlbumView: View {
 	/// lands.)
 	private func headerKey(items: [Media], all: [Media]) -> AnyHashable {
 		let a = album
-		return [a?.title ?? "", a.flatMap(repo.coverOf) ?? "", "\(a?.memberCount ?? 0)", a?.startsOn ?? "", a?.endsOn ?? "",
+		// The kind too: changed in "Editar álbum", the header dresses as the new one at once.
+		return [a?.kind ?? "", a?.place ?? "", a?.title ?? "", a.flatMap(repo.coverOf) ?? "", "\(a?.memberCount ?? 0)", a?.startsOn ?? "", a?.endsOn ?? "",
 			"\(day ?? 0)", "\(items.count)", "\(all.count)", error ?? "", "\(repo.feeds[albumID] == nil)",
 			"\(Trips.today(start, end) ?? 0)", "\(reduceMotion)\(tuning.effects)\(tuning.maps)", "\(typeSize)", "\(loading != nil)",
 			// The days' photo counts (VoiceOver reads them on the tickets).
@@ -358,6 +364,8 @@ struct AlbumView: View {
 				if album?.coverURL.isEmpty == false || album?.coverMediaID != nil {
 					Button { changeCover { try await API.clearCover(albumID) } } label: { Label("Capa automática", systemImage: "wand.and.stars") }
 				}
+				Divider()
+				Button(role: .destructive) { deletingAlbum = true } label: { Label("Apagar álbum", systemImage: "trash") }
 			}
 		} label: {
 			Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundStyle(p.cardInk ?? p.text).frame(width: 44, height: 44)
@@ -747,11 +755,52 @@ struct SaveNote: View {
 	}
 }
 
-/// The owner changes the album's name, place and dates.
+/// Deletes an album for everyone and forgets it on this iPhone: its uploads under way, its photos in
+/// the feed, what was kept of it. Back to the home screen.
+@MainActor func eraseAlbum(_ id: String, repo: Repo) async throws {
+	try await API.deleteAlbum(id)
+	Uploader.shared.dropAlbum(id)
+	repo.dropAlbum(id)
+	HomeFeed.shared.forget(album: id)
+	await KeptPhotos.shared.remove { $0 == id }
+	repo.path = []
+}
+
+extension View {
+	/// "Apagar o álbum?", saying what goes and for whom, then the deletion. Only the owner is offered it.
+	func eraseAlbumDialog(_ album: Album?, isPresented: Binding<Bool>, failed: @escaping (String?) -> Void) -> some View {
+		modifier(EraseAlbumDialog(album: album, isPresented: isPresented, failed: failed))
+	}
+}
+
+private struct EraseAlbumDialog: ViewModifier {
+	let album: Album?
+	@Binding var isPresented: Bool
+	let failed: (String?) -> Void
+	@EnvironmentObject private var repo: Repo
+
+	func body(content: Content) -> some View {
+		let people = album?.memberCount ?? 1
+		content.confirmationDialog("Apagar \(album?.title ?? "este álbum")?", isPresented: $isPresented, titleVisibility: .visible) {
+			Button("Apagar álbum", role: .destructive) {
+				guard let id = album?.id else { return }
+				Task { do { try await eraseAlbum(id, repo: repo) } catch { failed(repo.handle(error)) } }
+			}
+		} message: {
+			Text("Todas as fotos e vídeos, curtidas, comentários e o roteiro são apagados\(people > 1 ? " para as \(people) pessoas do álbum" : ""). Não dá para desfazer.")
+		}
+	}
+}
+
+/// The owner changes the album's kind, name, place and dates, or deletes it. Changing the kind keeps
+/// everything: a trip turned into a night out keeps its Roteiro, places and dates on the server, and
+/// they're back when it's a trip again.
 struct EditAlbumView: View {
 	let album: Album
 	@EnvironmentObject private var repo: Repo
 	@Environment(\.dismiss) private var dismiss
+	@State private var kind = AlbumKind.other
+	@State private var deleting = false
 	@State private var title = ""
 	@State private var place = ""
 	@State private var start = Date()
@@ -766,14 +815,25 @@ struct EditAlbumView: View {
 		NavigationStack {
 			Form {
 				Section {
+					KindPicker(kind: $kind).listRowInsets(EdgeInsets())
+				} header: { Text("Tipo") } footer: {
+					if album.albumKind == .trip && kind != .trip {
+						Text("O roteiro, os lugares e as datas da viagem ficam guardados: voltam se o álbum voltar a ser Viagem.")
+					} else if kind != album.albumKind {
+						Text("Muda só o visual do álbum. As fotos, as pessoas e tudo o mais continuam.")
+					}
+				}
+				Section {
 					TextField("Nome do álbum", text: $title)
 					TextField("Lugar (opcional)", text: $place)
 				}
 				Section {
-					Toggle("Tem datas", isOn: $hasDates)
-					if hasDates {
-						DatePicker(album.albumKind == .trip ? "Ida" : "Dia", selection: $start, displayedComponents: .date)
-						if album.albumKind == .trip { DatePicker("Volta", selection: $end, in: start..., displayedComponents: .date) }
+					// A trip always has its days (they become the album's tickets).
+					// (The app's tint is white: a switch that's on would be white on white.)
+					if kind != .trip { Toggle("Tem data", isOn: $hasDates).tint(Ink.mint) }
+					if hasDates || kind == .trip {
+						DatePicker(kind == .trip ? "Ida" : "Dia", selection: $start, displayedComponents: .date)
+						if kind == .trip { DatePicker("Volta", selection: $end, in: start..., displayedComponents: .date) }
 					}
 				}
 				Section {
@@ -783,10 +843,16 @@ struct EditAlbumView: View {
 					Text("O código e os links compartilhados antes param de funcionar. Quem já está no álbum continua.")
 				}
 				if let error { Text(error).foregroundStyle(Ink.error) }
+				Section {
+					Button("Apagar álbum", role: .destructive) { deleting = true }.disabled(busy)
+				} footer: {
+					Text("Apaga o álbum para todo mundo, com as fotos, os vídeos e o roteiro.")
+				}
 			}
 			.environment(\.locale, Locale(identifier: "pt_BR"))
 			.scrollContentBackground(.hidden)
 			.background(Ink.bg.ignoresSafeArea())
+			.eraseAlbumDialog(album, isPresented: $deleting) { error = $0 }
 			.navigationTitle("Editar álbum")
 			.navigationBarTitleDisplayMode(.inline)
 			.confirmationDialog("Gerar um novo código?", isPresented: $confirmingCode, titleVisibility: .visible) {
@@ -800,6 +866,7 @@ struct EditAlbumView: View {
 			}
 		}
 		.onAppear {
+			kind = album.albumKind
 			title = album.title
 			place = album.place
 			let s = Day(album.startsOn), e = Day(album.endsOn ?? album.startsOn)
@@ -813,12 +880,16 @@ struct EditAlbumView: View {
 
 	private func save() {
 		busy = true; error = nil
-		let s = hasDates ? Day(start, in: .current).iso : nil
-		let e = hasDates ? (album.albumKind == .trip ? Day(max(end, start), in: .current).iso : s) : nil
+		let dated = hasDates || kind == .trip
+		let s = dated ? Day(start, in: .current).iso : nil
+		// Not a trip: one day. If that day wasn't touched, the end the album had stays (a trip's return,
+		// kept for when it's a trip again).
+		let e = !dated ? nil : kind == .trip ? Day(max(end, start), in: .current).iso : (s == album.startsOn ? album.endsOn ?? s : s)
 		Task {
 			defer { busy = false }
 			do {
-				repo.put(try await API.updateAlbum(album.id, title: title.trimmingCharacters(in: .whitespaces), place: place.trimmingCharacters(in: .whitespaces), startsOn: s, endsOn: e))
+				repo.put(try await API.updateAlbum(album.id, title: title.trimmingCharacters(in: .whitespaces), place: place.trimmingCharacters(in: .whitespaces), startsOn: s, endsOn: e,
+					kind: kind == album.albumKind ? nil : kind))
 				dismiss()
 			} catch { self.error = repo.handle(error) }
 		}

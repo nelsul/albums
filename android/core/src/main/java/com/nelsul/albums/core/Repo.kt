@@ -67,8 +67,19 @@ object Repo {
 		me.value = Api.syncMe()
 	}
 
+	/**
+	 * Deletes an album for everyone (only its owner can) and forgets it on this phone: its uploads
+	 * under way, its photos in the feed, what was kept of it.
+	 */
+	suspend fun eraseAlbum(id: String) {
+		Api.deleteAlbum(id)
+		com.nelsul.albums.core.upload.Uploads.dropAlbum(id)
+		dropAlbum(id)
+	}
+
 	/** I left an album, or it's gone: forget it here. */
 	fun dropAlbum(id: String) {
+		HomeFeed.forgetAlbum(id)
 		albums.update { l -> l?.filterNot { it.id == id } }
 		// What was kept of it on this phone goes with it.
 		KeptPhotos.pruneAlbums((albums.value ?: emptyList()).mapTo(HashSet()) { it.id })

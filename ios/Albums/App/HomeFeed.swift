@@ -63,6 +63,11 @@ final class HomeFeed: ObservableObject {
 		change(&items![i])
 	}
 
+	/// An album deleted or left: its photos leave the feed.
+	func forget(album id: String) {
+		items?.removeAll { $0.albumID == id }
+	}
+
 	/// Signed out: the next person doesn't see this one's photos.
 	func clear() {
 		items = nil

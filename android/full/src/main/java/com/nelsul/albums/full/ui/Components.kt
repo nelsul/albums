@@ -1,5 +1,8 @@
 package com.nelsul.albums.full.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -274,6 +277,34 @@ private fun ProgressiveLayers(m: com.nelsul.albums.core.Media, full: Boolean, mo
 			if (best.isNotEmpty() && best != quick) MediaImage(best, Modifier.fillMaxSize(), sizePx = fullPx ?: com.nelsul.albums.full.Tuning.photoPx(LocalContext.current), contentScale = contentScale, description = "Foto de ${m.uploader.name}")
 		}
 	}
+}
+
+/**
+ * "Apagar o álbum?", saying what goes and for whom, then the deletion (`Repo.eraseAlbum`). Only the
+ * owner is offered it. [onDone] once it's gone; [onFailed] with the server's words.
+ */
+@Composable
+fun EraseAlbumDialog(album: com.nelsul.albums.core.Album, onDismiss: () -> Unit, onDone: () -> Unit, onFailed: (com.nelsul.albums.core.ApiError) -> Unit) {
+	val scope = androidx.compose.runtime.rememberCoroutineScope()
+	val people = album.memberCount
+	// The dialog stays (saying so) until the server answers: closing it first would stop the deletion
+	// with it, since the work belongs to the dialog.
+	var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+	androidx.compose.material3.AlertDialog(
+		onDismissRequest = { if (!busy) onDismiss() },
+		title = { Text("Apagar ${album.title}?") },
+		text = { Text("Todas as fotos e vídeos, curtidas, comentários e o roteiro são apagados${if (people > 1) " para as $people pessoas do álbum" else ""}. Não dá para desfazer.") },
+		confirmButton = {
+			androidx.compose.material3.TextButton({
+				busy = true
+				scope.launch {
+					try { com.nelsul.albums.core.Repo.eraseAlbum(album.id); onDismiss(); onDone() }
+					catch (e: com.nelsul.albums.core.ApiError) { onDismiss(); onFailed(e) }
+				}
+			}, enabled = !busy) { Text(if (busy) "Apagando…" else "Apagar álbum", color = Color(0xFFE5484D)) }
+		},
+		dismissButton = { androidx.compose.material3.TextButton(onDismiss, enabled = !busy) { Text("Cancelar") } },
+	)
 }
 
 /** "Are you sure?" before something that can't be taken back: [action] in red when [destructive]. */

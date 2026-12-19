@@ -55,8 +55,8 @@ An album is one event. `kind` is one of `trip`, `wedding`, `birthday`, `day_out`
 | `GET /api/albums` | the albums I'm in, newest event first |
 | `POST /api/albums` `{kind, title, place?, starts_on?, ends_on?}` | 201 with the album; I'm its owner |
 | `GET /api/albums/{id}` | one album. 404 if it doesn't exist or I'm not in it |
-| `PATCH /api/albums/{id}` `{kind?, title?, place?, starts_on?, ends_on?}` | owner only. Only the fields sent change; `null` clears a date. `kind: "other"` keeps a kind the app doesn't know (header `X-Albums-Kinds`, above) |
-| `DELETE /api/albums/{id}` | owner only, 204. Gone for everyone |
+| `PATCH /api/albums/{id}` `{kind?, title?, place?, starts_on?, ends_on?}` | owner only. Only the fields sent change; `null` clears a date. `kind: "other"` keeps a kind the app doesn't know (header `X-Albums-Kinds`, above). The kind is only how the album looks: changing it keeps everything, a trip's dates and Roteiro (places, stops, stays) included, so they're there when it's a trip again |
+| `DELETE /api/albums/{id}` | owner only, 204. Gone for everyone, with its photos and videos, their likes and comments, and its Roteiro (the apps offer it as "Apagar álbum" in the album's menu, in "Editar álbum" and in its people) |
 
 Rules: `title` 1–80 letters, `place` up to 120, `ends_on` not before `starts_on`.
 

@@ -77,12 +77,13 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /**
- * A new album of any kind, or the owner editing one: name, dates and where, in the kind's own look. Editing
- * also makes a new invite code (the old links stop working).
+ * A new album of any kind, or the owner editing one: kind, name, dates and where, in the kind's own look.
+ * Changing the kind keeps everything (a trip's Roteiro stays on the server and is back when it's a trip
+ * again). Editing also makes a new invite code (the old links stop working) and deletes the album.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String) -> Unit, onExpired: () -> Unit) {
+fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String) -> Unit, onExpired: () -> Unit, onDeleted: () -> Unit = {}) {
 	var kind by rememberSaveable { mutableStateOf(editing?.albumKind ?: AlbumKind.Trip) }
 	var title by rememberSaveable { mutableStateOf(editing?.title ?: "") }
 	var place by rememberSaveable { mutableStateOf(editing?.place ?: "") }
@@ -103,7 +104,9 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 		scope.launch {
 			try {
 				if (editing != null) {
-					val a = Api.updateAlbum(editing.id, title.trim(), place.trim(), start, end ?: start)
+					// The kind only when it changed. Nothing else goes with it: the dates, the place and (on the
+					// server) the Roteiro stay, so a trip turned into something else is a trip again later.
+					val a = Api.updateAlbum(editing.id, title.trim(), place.trim(), start, end ?: start, kind = kind.id.takeIf { kind != editing.albumKind })
 					Repo.put(a)
 					onDone(a.id)
 				} else {
@@ -123,7 +126,7 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 				}
 				Text(if (editing != null) "Editar álbum" else "Novo álbum", style = Type.title, color = p.text, modifier = Modifier.padding(start = 12.dp))
 			}
-			if (editing == null) {
+			run {
 				// The kind sets the album's look, so it's picked first and the screen takes its colors.
 				// Cards in each kind's own colors: the look the album will have inside.
 				androidx.compose.foundation.lazy.LazyRow(Modifier.padding(top = 18.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -147,6 +150,10 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 					}
 				}
 			}
+			if (editing != null && kind != editing.albumKind) Text(
+				if (editing.albumKind == AlbumKind.Trip) "O roteiro, os lugares e as datas da viagem ficam guardados: voltam se o álbum voltar a ser Viagem."
+				else "Muda só o visual do álbum. As fotos, as pessoas e tudo o mais continuam.",
+				style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted, modifier = Modifier.padding(top = 10.dp, start = 4.dp))
 			Spacer(Modifier.height(20.dp))
 
 			Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(22.dp))) {
@@ -189,6 +196,17 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 					style = Type.small.copy(fontWeight = FontWeight.Normal), color = if (note != null) p.text else p.muted, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
 			}
 			error?.let { Text(it, style = Type.label, color = androidx.compose.ui.graphics.Color(0xFFFF9C9C), modifier = Modifier.padding(top = 12.dp, start = 4.dp)) }
+			if (editing != null) {
+				var erasing by remember { mutableStateOf(false) }
+				Spacer(Modifier.height(18.dp))
+				Text("Apagar álbum", style = Type.label.copy(fontWeight = FontWeight.ExtraBold), color = androidx.compose.ui.graphics.Color(0xFFFF9C9C),
+					modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(18.dp)).background(p.surface)
+						.clickable(role = Role.Button) { erasing = true }.padding(horizontal = 16.dp, vertical = 16.dp))
+				Text("Apaga o álbum para todo mundo, com as fotos, os vídeos e o roteiro.",
+					style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+				if (erasing) com.nelsul.albums.full.ui.EraseAlbumDialog(editing, onDismiss = { erasing = false }, onDone = onDeleted,
+					onFailed = { e -> if (e.isUnauthorized) onExpired() else error = e.message })
+			}
 			Spacer(Modifier.height(24.dp))
 		}
 		// Below the fields, not over them: with the keyboard open, the fields scroll above the button.

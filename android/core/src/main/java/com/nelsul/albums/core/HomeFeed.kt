@@ -78,6 +78,9 @@ object HomeFeed {
 	/** Changes one item in place (a like). */
 	fun patch(id: String, change: (Media) -> Media) = items.update { l -> l?.map { if (it.id == id) change(it) else it } }
 
+	/** An album deleted or left: its photos leave the feed. */
+	fun forgetAlbum(albumId: String) = items.update { l -> l?.filter { it.albumId != albumId } }
+
 	/** A photo deleted: gone from the feed too. */
 	fun forget(id: String) = items.update { l -> l?.filter { it.id != id } }
 

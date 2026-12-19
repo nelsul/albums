@@ -114,25 +114,27 @@ fun StorageScreen(onBack: () -> Unit) {
 						val on = remember(changes, a.id) { KeptPhotos.keeps(a.id) }
 						val bytes = usage?.get(a.id) ?: 0L
 						Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-							Row(Modifier.weight(1f).toggleable(on, role = Role.Switch) { now ->
-								scope.launch { KeptPhotos.setKeeps(a.id, now); changes++; reload() }
-							}, verticalAlignment = Alignment.CenterVertically) {
+							val set: (Boolean) -> Unit = { now -> scope.launch { KeptPhotos.setKeeps(a.id, now); changes++; reload() } }
+							Row(Modifier.weight(1f).toggleable(on, role = Role.Switch, onValueChange = set), verticalAlignment = Alignment.CenterVertically) {
 								Cover(a.albumKind, coverOf(a, covers), Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)), sizePx = 132)
 								Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
 									Text(a.title, style = Type.body.copy(fontWeight = FontWeight.Bold, fontSize = 16.sp), color = AppColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
 									Text(if (bytes > 0) size(bytes) else "Nada guardado", style = Type.small, color = AppColors.muted)
 								}
-								Switch(on, null, colors = switchColors())
 							}
+							// The bin, in sight, in the color of things that delete; before the switch, so the switches line up.
 							// Only what's kept of this album goes; its choice stays.
-							if (bytes > 0) Box(Modifier.padding(start = 6.dp).size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Apagar o que está guardado de ${a.title}") { clearing = a }, contentAlignment = Alignment.Center) {
-								Icon(Icons.trash, "Apagar o que está guardado de ${a.title}", Modifier.size(20.dp), tint = AppColors.muted)
+							if (bytes > 0) Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Apagar o que está guardado de ${a.title}") { clearing = a }, contentAlignment = Alignment.Center) {
+								Box(Modifier.size(36.dp).clip(CircleShape).background(AppColors.error.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+									Icon(Icons.trash, "Apagar o que está guardado de ${a.title}", Modifier.size(18.dp), tint = AppColors.error)
+								}
 							}
+							Switch(on, set, Modifier.padding(start = 6.dp), colors = switchColors())
 						}
 					}
 				}
 			}
-			Note("Escolha álbum por álbum. A lixeira apaga só o que está guardado daquele álbum.")
+			Note("Escolha álbum por álbum. A lixeira apaga só o que está guardado daquele álbum; o álbum continua guardando o que você vir depois.")
 
 			GhostButton("Apagar tudo o que está guardado", { clearingAll = true }, Modifier.fillMaxWidth().padding(top = 8.dp), color = AppColors.error, enabled = total > 0)
 

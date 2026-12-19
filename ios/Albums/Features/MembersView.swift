@@ -63,7 +63,7 @@ struct MembersView: View {
 						Label("Compartilhar código · \(album.inviteCode)", systemImage: "square.and.arrow.up")
 					}
 					if isOwner {
-						Button(role: .destructive) { deleting = true } label: { Label("Excluir álbum", systemImage: "trash") }
+						Button(role: .destructive) { deleting = true } label: { Label("Apagar álbum", systemImage: "trash") }
 					} else {
 						Button(role: .destructive) { leaving = true } label: { Label("Sair do álbum", systemImage: "rectangle.portrait.and.arrow.right") }
 					}
@@ -93,9 +93,7 @@ struct MembersView: View {
 		.confirmationDialog("Sair de \(album?.title ?? "este álbum")?", isPresented: $leaving, titleVisibility: .visible) {
 			Button("Sair", role: .destructive) { leave() }
 		} message: { Text("Você deixa de ver as fotos. As que enviou continuam no álbum. Para voltar, o dono precisa aprovar.") }
-		.confirmationDialog("Excluir \(album?.title ?? "este álbum")?", isPresented: $deleting, titleVisibility: .visible) {
-			Button("Excluir", role: .destructive) { deleteAlbum() }
-		} message: { Text("Todas as fotos e vídeos, curtidas e comentários são apagados para todo mundo que está no álbum. Não dá para desfazer.") }
+		.eraseAlbumDialog(album, isPresented: $deleting) { error = $0 }
 		.task { await load() }
 		.refreshable { await load() }
 		.sheet(item: $open) { person in
@@ -146,17 +144,6 @@ struct MembersView: View {
 		guard let me = repo.me?.id else { return }
 		Task {
 			do { try await API.removeMember(albumID, me); repo.dropAlbum(albumID); repo.path = [] } catch { self.error = repo.handle(error) }
-		}
-	}
-
-	private func deleteAlbum() {
-		Task {
-			do {
-				try await API.deleteAlbum(albumID)
-				Uploader.shared.dropAlbum(albumID)
-				repo.dropAlbum(albumID)
-				repo.path = []
-			} catch { self.error = repo.handle(error) }
 		}
 	}
 }

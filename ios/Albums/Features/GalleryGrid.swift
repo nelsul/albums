@@ -9,7 +9,8 @@ import UIKit
 /// Photos: a snapshot of the grid follows the fingers and fades out while the grid at the next level,
 /// already laid out and loading its pictures, grows in under it, with the photo under the fingers
 /// staying there. Only two layers scale (no layout per frame), and a long pinch goes on through the
-/// levels. Tiles are plain image views fed by Nuke at their own pixel size, prefetched ahead of
+/// levels. With the header on screen it stands still (a picture of it over both layers) and only the
+/// photos zoom under it. Tiles are plain image views fed by Nuke at their own pixel size, prefetched ahead of
 /// scrolling; the placeholder shows first, so a fast scroll never shows an empty tile.
 struct GalleryGrid<Header: View>: UIViewRepresentable {
 	let items: [Media]
@@ -297,6 +298,9 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		let anchorAt: CGPoint?
 	}
 	private var step: Step?
+	/// The header, standing still over a level change: a picture of it as it was, on the page's color,
+	/// above both layers. Only the photos zoom; the cover, the tags, the days and the title don't move.
+	private var headerCover: UIView?
 	/// A step finishing or going back on its own (after the fingers lift): a new pinch waits.
 	private var settling = false
 	/// No level change going on: the menu and the header may change the layout.
@@ -362,6 +366,8 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		if path.section == 0 {
 			let cell = cv.dequeueReusableCell(withReuseIdentifier: "h", for: path) as! HeaderCell
 			cell.show(headerView, onHeight: measured)
+			// During a level change its picture stands in for it (`headerCover`).
+			cell.alpha = headerCover == nil ? 1 : 0
 			return cell
 		}
 		let cell = cv.dequeueReusableCell(withReuseIdentifier: "p", for: path) as! PhotoCell
@@ -618,6 +624,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		let at = anchor.flatMap { cv.layoutAttributesForItem(at: $0) }.map { cv.convert($0.center, to: host) }
 		guard let snapshot = cv.snapshotView(afterScreenUpdates: false) else {
 			// Only off screen: the grid stays at the level it's at (a long pinch may have passed some).
+			uncoverHeader()
 			cv.isScrollEnabled = true
 			asked = nil
 			if level != wanted { setLevel(level) }
@@ -625,6 +632,15 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		}
 		snapshot.frame = host.convert(cv.bounds, from: cv)
 		host.addSubview(snapshot)
+		coverHeader(cv, in: host)
+		if let cover = headerCover {
+			// The snapshot shows only the photos: the header on it would grow and slide with them.
+			let below = CALayer()
+			below.backgroundColor = UIColor.black.cgColor
+			below.frame = CGRect(x: 0, y: cover.frame.maxY, width: snapshot.bounds.width, height: max(snapshot.bounds.height - cover.frame.maxY, 0))
+			snapshot.layer.mask = below
+			host.bringSubviewToFront(cover)
+		}
 		cv.isScrollEnabled = false
 		regrid(from: level, to: to, under: snapshot, offset: cv.contentOffset, anchor: anchor, at: at, point: point, base: base, motion: motion)
 	}
@@ -648,7 +664,9 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		case .still: 1
 		}
 		let layout = GridLayout(columns: to.rawValue)
-		if motion == .still {
+		// With the header on screen the grid stays scrolled as it was: the header doesn't move, and the
+		// photos zoom under it.
+		if motion == .still || headerCover != nil {
 			layout.landing = GridLayout.kept(offset.y, height: cv.bounds.height)
 		} else if let anchor, let old {
 			// Where the photo lands: as far from the fingers as it was, times the zoom (the layers' zoom:
@@ -681,6 +699,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		}
 		// Tiles still on screen from the level before (the ones placed just now are already set up).
 		cv.reconfigureItems(at: cv.indexPathsForVisibleItems.filter { $0.section == 1 && !fresh.contains($0) })
+		if headerCover != nil { cv.cellForItem(at: IndexPath(item: 0, section: 0))?.alpha = 0 }
 		let s = Step(from: from, to: to, snapshot: snapshot, pivot: pivot, ratio: ratio, zoom: zoom, base: base, oldOffset: offset, anchor: anchor, anchorAt: old)
 		step = s
 		apply(s, t: 0)
@@ -696,6 +715,32 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 		// Quicker than linear in the middle, like Photos: mostly one level or the other.
 		let fade = t * t * (3 - 2 * t)
 		s.snapshot.alpha = 1 - fade
+	}
+
+	/// Puts a picture of the header, where it is, above the layers of a level change, and hides the
+	/// real one under it. Nothing when the header isn't on screen.
+	private func coverHeader(_ cv: UICollectionView, in host: UIView) {
+		guard headerCover == nil, let frame = cv.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame else { return }
+		let visible = frame.intersection(cv.bounds)
+		guard !visible.isNull, visible.height > 1,
+			let picture = cv.resizableSnapshotView(from: visible, afterScreenUpdates: false, withCapInsets: .zero) else { return }
+		let cover = UIView(frame: host.convert(visible, from: cv))
+		// The page's color under it: photos zooming behind don't show through its gaps.
+		cover.backgroundColor = UIColor(palette.bg)
+		cover.clipsToBounds = true
+		cover.isUserInteractionEnabled = false
+		picture.frame = cover.bounds
+		cover.addSubview(picture)
+		host.addSubview(cover)
+		headerCover = cover
+		cv.cellForItem(at: IndexPath(item: 0, section: 0))?.alpha = 0
+	}
+
+	private func uncoverHeader() {
+		guard let cover = headerCover else { return }
+		headerCover = nil
+		collectionView?.cellForItem(at: IndexPath(item: 0, section: 0))?.alpha = 1
+		cover.removeFromSuperview()
 	}
 
 	/// A scale around a point of the host, for a view centered in it.
@@ -744,6 +789,7 @@ final class GalleryCoordinator: NSObject, UICollectionViewDataSource, UICollecti
 			cv.reconfigureItems(at: cv.indexPathsForVisibleItems.filter { $0.section == 1 && !fresh.contains($0) })
 		}
 		s.snapshot.removeFromSuperview()
+		uncoverHeader()
 		cv.isScrollEnabled = true
 		step = nil
 		let landed = complete ? s.to : s.from

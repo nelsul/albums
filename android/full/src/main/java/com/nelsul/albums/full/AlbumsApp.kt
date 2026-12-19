@@ -153,8 +153,11 @@ fun AlbumsApp(entry: Entry? = null, onEntryUsed: () -> Unit = {}) {
 					val id = e.toRoute<EditAlbumRoute>().id
 					val list by Repo.albums.collectAsState()
 					val album = list?.firstOrNull { it.id == id }
-					if (album == null) LaunchedEffect(Unit) { nav.popBackStack() }
-					else AlbumFormScreen(album, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() }, onExpired = expired)
+					// Deleted from this very screen: it's already on its way to the home, nothing to go back from.
+					var deleted by androidx.compose.runtime.remember { mutableStateOf(false) }
+					if (album == null) { if (!deleted) LaunchedEffect(Unit) { nav.popBackStack() } }
+					else AlbumFormScreen(album, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() }, onExpired = expired,
+						onDeleted = { deleted = true; nav.navigate(TabsRoute()) { popUpTo(0) { inclusive = true } } })
 				}
 				composable<AlbumRoute> { e ->
 					val r = e.toRoute<AlbumRoute>()

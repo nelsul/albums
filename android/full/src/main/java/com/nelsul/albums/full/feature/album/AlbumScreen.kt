@@ -124,6 +124,7 @@ fun AlbumScreen(
 	/** Where a sideways drag began, and what was picked before it (it adds to that, or takes from it). */
 	var dragBase by remember { mutableStateOf<Pair<Set<String>, Boolean>?>(null) }
 	var tab by rememberSaveable { mutableStateOf(AlbumTab.Photos) }
+	var erasing by remember { mutableStateOf(false) }
 	// Maps turned off (Perfil › Desempenho): no Mapa tab, no "Ver no mapa", and the Roteiro is the day's list.
 	val maps = com.nelsul.albums.full.Tuning.maps
 	var levelShown by remember { mutableStateOf(GalleryLevel.saved(ctx)) }
@@ -195,6 +196,8 @@ fun AlbumScreen(
 	val days = Trips.days(start, end)
 	val isTrip = album.albumKind == AlbumKind.Trip && days.isNotEmpty()
 	var day by rememberSaveable(albumId) { mutableStateOf(start?.let { s -> Trips.today(s, end)?.let { n -> s.plusDays(n - 1L) } }) }
+	// Only a trip is seen one day at a time: the other kinds have no tickets to leave a day by.
+	LaunchedEffect(isTrip) { if (!isTrip) day = null }
 	/** The day was picked for the person (today), not by them: an empty today gives way to every day. */
 	var dayAuto by rememberSaveable(albumId) { mutableStateOf(true) }
 	val all = feed.orEmpty()
@@ -259,6 +262,16 @@ fun AlbumScreen(
 					selecting = selection != null,
 					onDragEnd = { dragBase = null },
 				background = p.bg,
+					// The same three pieces as the grid's first items, for the copy that stands still while
+					// the photos change level.
+					header = { slot ->
+						// (With the grid's own gap between its items, so each piece is where the grid has it.)
+						Column(verticalArrangement = Arrangement.spacedBy(gapOf(slot.columns))) {
+							Box { Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else heroHeight, live = slot.live) }
+							if (isTrip) Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it } }
+							Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) } }
+						}
+					},
 					onDragSelect = { a, b ->
 						val i = items.indexOfFirst { it.id == a }
 						val j = items.indexOfFirst { it.id == b }
@@ -271,14 +284,15 @@ fun AlbumScreen(
 					},
 				) { slot ->
 					item(span = { GridItemSpan(maxLineSpan) }, key = "hero", contentType = "hero") {
-						Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else heroHeight, live = slot.live)
+						// The cover, the days and the title stand still while the photos change level (`still`).
+						Box(slot.still()) { Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else heroHeight, live = slot.live) }
 					}
 					if (isTrip) item(span = { GridItemSpan(maxLineSpan) }, key = "days", contentType = "days") {
 						// A trip's printed paper behind its days and title.
-						Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it } }
+						Box(slot.still()) { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it } }
 					}
 					item(span = { GridItemSpan(maxLineSpan) }, key = "head", contentType = "head") {
-						Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) } }
+						Box(slot.still()) { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) } }
 					}
 					error?.let { e -> item(span = { GridItemSpan(maxLineSpan) }, key = "error") { Text(e, style = Type.label, color = AppColors.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
 					if (selection == null) items(mine, key = { "local-" + it.id }, contentType = { "local" }) { j -> LocalTile(j, p, onClick = onUploads) }
@@ -323,7 +337,8 @@ fun AlbumScreen(
 					uploads = onUploads, people = onPeople, invite = { share(ctx, album) }, edit = onEdit,
 					coverFromAlbum = { tab = AlbumTab.Photos; choosingCover = true },
 					coverPhoto = { coverPicker.pick() },
-					coverAuto = { changeCover { Api.clearCover(albumId) } })
+					coverAuto = { changeCover { Api.clearCover(albumId) } },
+					erase = { erasing = true })
 			}
 		}
 
@@ -379,6 +394,8 @@ fun AlbumScreen(
 		com.nelsul.albums.full.feature.people.AvatarCropHost(coverPicker)
 	}
 
+	if (erasing) com.nelsul.albums.full.ui.EraseAlbumDialog(album, onDismiss = { erasing = false }, onDone = onBack,
+		onFailed = { e -> if (e.isUnauthorized) onExpired() else error = e.message })
 	saving?.let { picked ->
 		SaveChoice(picked, onDismiss = { saving = null }) { selection = null; dragBase = null }
 	}
@@ -425,7 +442,7 @@ private fun TabBar(tab: AlbumTab, tabs: List<AlbumTab>, p: AlbumPalette, onTab: 
 private fun AlbumMenu(
 	open: Boolean, a: Album, p: AlbumPalette, onClose: () -> Unit,
 	select: () -> Unit, map: () -> Unit, uploads: () -> Unit, people: () -> Unit, invite: () -> Unit, edit: () -> Unit,
-	coverFromAlbum: () -> Unit, coverPhoto: () -> Unit, coverAuto: () -> Unit,
+	coverFromAlbum: () -> Unit, coverPhoto: () -> Unit, coverAuto: () -> Unit, erase: () -> Unit,
 ) {
 	@Composable fun row(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, run: () -> Unit) =
 		DropdownMenuItem({ Text(text, style = Type.body, color = p.text) }, { onClose(); run() },
@@ -442,6 +459,9 @@ private fun AlbumMenu(
 			row("Capa: uma foto do álbum", Icons.image, coverFromAlbum)
 			row("Capa: enviar outra foto", Icons.camera, coverPhoto)
 			if (a.coverUrl.isNotEmpty()) row("Capa automática", Icons.retry, coverAuto)
+			HorizontalDivider(color = p.line)
+			DropdownMenuItem({ Text("Apagar álbum", style = Type.body, color = AppColors.error) }, { onClose(); erase() },
+				leadingIcon = { Icon(Icons.trash, null, Modifier.size(20.dp), tint = AppColors.error) }, modifier = Modifier.heightIn(min = 48.dp))
 		}
 	}
 }

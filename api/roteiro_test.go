@@ -295,3 +295,75 @@ func TestPlaceImages(t *testing.T) {
 		t.Fatalf("place deleted, image kept: %d", code)
 	}
 }
+
+// A trip turned into another kind of album and back keeps everything: its dates, its places, the
+// stops of its days and where people sleep. The kind is only how the album looks.
+func TestChangingTheKindKeepsTheRoteiro(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno")
+	al := newSharedAlbum(t, ta)
+	ana := ta.as("ana")
+	rt := al + "/roteiro"
+
+	var album Album
+	if code := ana.do("PATCH", al, map[string]any{"kind": "trip", "title": "Praia", "place": "Floripa", "starts_on": "2026-11-16", "ends_on": "2026-11-20"}, &album); code != 200 {
+		t.Fatalf("dates: %d", code)
+	}
+	var mercado TripPlace
+	if code := ana.do("POST", rt+"/places", map[string]any{"name": "Mercado Público", "lat": -27.597, "lng": -48.554}, &mercado); code != 201 {
+		t.Fatalf("place: %d", code)
+	}
+	var before Roteiro
+	if code := ana.do("PUT", rt+"/days/2026-11-17", map[string]any{"stops": []map[string]any{{"time": "9h", "place_id": mercado.ID, "note": "Pastel"}}}, &before); code != 200 || len(before.Stops) != 1 {
+		t.Fatalf("day: %d %+v", code, before)
+	}
+	if code := ana.do("POST", rt+"/stays", map[string]any{"kind": "hotel", "name": "Pousada", "lat": -27.6, "lng": -48.5, "check_in": "2026-11-16", "check_out": "2026-11-20"}, nil); code != 201 {
+		t.Fatalf("stay: %d", code)
+	}
+
+	// A night out now, as the apps send it: the kind with everything else as it was.
+	if code := ana.do("PATCH", al, map[string]any{"kind": "night_out", "title": "Praia", "place": "Floripa", "starts_on": "2026-11-16", "ends_on": "2026-11-20"}, &album); code != 200 || album.Kind != "night_out" {
+		t.Fatalf("to night out: %d %+v", code, album)
+	}
+	// And a trip again.
+	if code := ana.do("PATCH", al, map[string]any{"kind": "trip"}, &album); code != 200 || album.Kind != "trip" {
+		t.Fatalf("back to trip: %d %+v", code, album)
+	}
+	if album.StartsOn == nil || *album.StartsOn != "2026-11-16" || album.EndsOn == nil || *album.EndsOn != "2026-11-20" || album.Place != "Floripa" {
+		t.Fatalf("dates and place after the round trip: %+v", album)
+	}
+	var after Roteiro
+	if code := ana.do("GET", rt, nil, &after); code != 200 {
+		t.Fatalf("roteiro: %d", code)
+	}
+	if len(after.Places) != 1 || after.Places[0].ID != mercado.ID || len(after.Stops) != 1 || after.Stops[0].Note != "Pastel" || len(after.Stays) != 1 || after.Stays[0].Name != "Pousada" {
+		t.Fatalf("roteiro after the round trip: %+v", after)
+	}
+}
+
+// Deleting an album takes everything of it, for everyone: only its owner can.
+func TestDeletingAnAlbumTakesItsRoteiroAndPhotos(t *testing.T) {
+	ta := newTestApp(t, "ana", "bruno")
+	al := newSharedAlbum(t, ta)
+	ana, bruno := ta.as("ana"), ta.as("bruno")
+	m := upload(t, ta, "bruno", al, 1024, nil)
+	if code := ana.do("POST", al+"/roteiro/places", map[string]any{"name": "Mercado Público", "lat": -27.597, "lng": -48.554}, nil); code != 201 {
+		t.Fatalf("place: %d", code)
+	}
+	if code := bruno.do("DELETE", al, nil, nil); code != 403 {
+		t.Fatalf("a member deletes: %d", code)
+	}
+	if code := ana.do("DELETE", al, nil, nil); code != 204 {
+		t.Fatalf("the owner deletes: %d", code)
+	}
+	for _, path := range []string{al, al + "/roteiro", al + "/media", "/api/media/" + m.ID} {
+		if code := bruno.do("GET", path, nil, nil); code != 404 {
+			t.Fatalf("%s after the deletion: %d", path, code)
+		}
+	}
+	var feed struct {
+		Items []Media `json:"items"`
+	}
+	if code := bruno.do("GET", "/api/feed", nil, &feed); code != 200 || len(feed.Items) != 0 {
+		t.Fatalf("the home feed after the deletion: %d %+v", code, feed)
+	}
+}
