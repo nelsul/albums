@@ -11,7 +11,14 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.nelsul.albums.core.Api
 import com.nelsul.albums.core.Http
+import com.nelsul.albums.core.Repo
+import com.nelsul.albums.core.TokenStore
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +58,9 @@ data class UploadJob(
 	/** When it was picked (epoch ms, the same for one pick), and when it finished: "Enviando 2 de 3" counts a pick. */
 	val createdAt: Long = 0,
 	val doneAt: Long? = null,
+	/** Whose upload it is: the session it was picked in (a hash of it) and that person's id. Nobody else's app sends it. */
+	val session: String = "",
+	val owner: String = "",
 ) {
 	enum class State { Waiting, Uploading, Finishing, Done, Failed }
 	val active get() = state == State.Waiting || state == State.Uploading || state == State.Finishing
@@ -59,6 +69,7 @@ data class UploadJob(
 /** All upload jobs, persisted as JSON in the app's files; the workers update them as they go. */
 object Uploads {
 	const val CHANNEL = "uploads"
+	private const val TAG = "upload"
 	private lateinit var file: File
 	private lateinit var work: WorkManager
 	private lateinit var prefs: android.content.SharedPreferences
@@ -82,6 +93,10 @@ object Uploads {
 		val old = System.currentTimeMillis() - 86_400_000
 		_jobs.value = runCatching { Http.json.decodeFromString<List<UploadJob>>(file.readText()) }.getOrDefault(emptyList())
 			.filterNot { it.state == UploadJob.State.Done && (it.doneAt ?: 0) < old }
+			// Queued by a version that didn't write whose they are: this session's, or nobody's.
+			.mapNotNull { j -> if (j.session.isNotEmpty()) j else session().takeIf { it.isNotEmpty() }?.let { j.copy(session = it) } }
+		Inbox.init(context)
+		sweep()
 		context.getSystemService(NotificationManager::class.java)
 			.createNotificationChannel(NotificationChannel(CHANNEL, "Envios", NotificationManager.IMPORTANCE_LOW))
 	}
@@ -98,6 +113,61 @@ object Uploads {
 		}
 	}
 
+	/** Deletes the copies of shared files that no upload needs any more (a sent video's at once: it can be 1 GB). */
+	private fun sweep() = writer.execute {
+		runCatching { Inbox.sweep(_jobs.value.filterNot { it.isVideo && it.state == UploadJob.State.Done }.map { it.sourceUri }) }
+	}
+
+	/** A shared file was handed over (or given up on): what no upload took goes. */
+	fun sharedDone(files: Collection<File>) { files.forEach(Inbox::release); sweep() }
+
+	private fun session() = Repo.fingerprint(TokenStore.token)
+
+	/** Picked in the session that's signed in now. */
+	fun isMine(job: UploadJob) = job.session.isNotEmpty() && job.session == session()
+
+	/**
+	 * Who is signed in is known. After an expired session, that person's uploads go on in the new one; another
+	 * person's are dropped (the server forgets unfinished ones by itself).
+	 */
+	fun claim(me: String) {
+		val now = session()
+		if (now.isEmpty()) return
+		val before = _jobs.value
+		if (before.all { it.session == now && it.owner.isNotEmpty() }) return
+		val gone = before.filter { it.session != now && it.owner != me }
+		val back = before.filter { it.session != now && it.owner == me && it.state != UploadJob.State.Done }.mapTo(HashSet()) { it.id }
+		val goneIds = gone.mapTo(HashSet()) { it.id }
+		gone.forEach { work.cancelUniqueWork(it.id); setSent(it.id, null) }
+		synchronized(this) {
+			_jobs.update { l ->
+				l.filterNot { it.id in goneIds }.map {
+					if (it.id in back) it.copy(session = now, state = UploadJob.State.Waiting, error = null) else it.copy(session = now, owner = me)
+				}
+			}
+			save()
+		}
+		back.forEach(::enqueue)
+		sweep()
+	}
+
+	/**
+	 * Signing out ("Envios em andamento param"): every upload stops and is forgotten, so the next person on this
+	 * phone never sends them. Called with the session still open, so the server drops the unfinished ones too.
+	 */
+	suspend fun signOut() {
+		work.cancelAllWorkByTag(TAG)
+		val gone = synchronized(this) { _jobs.value.also { _jobs.value = emptyList(); save() } }
+		gone.forEach { work.cancelUniqueWork(it.id) }
+		_sent.value = emptyMap()
+		sweep()
+		withTimeoutOrNull(3000) {
+			coroutineScope {
+				gone.filter { it.state != UploadJob.State.Done }.mapNotNull { it.mediaId }.map { id -> async { runCatching { Api.deleteMedia(id) } } }.awaitAll()
+			}
+		}
+	}
+
 	fun get(id: String) = _jobs.value.firstOrNull { it.id == id }
 
 	@Synchronized
@@ -108,7 +178,7 @@ object Uploads {
 
 	fun setSent(id: String, bytes: Long?) = _sent.update { if (bytes == null) it - id else it + (id to bytes) }
 
-	fun arrived() = _arrivals.update { it + 1 }
+	fun arrived() { _arrivals.update { it + 1 }; sweep() }
 
 	fun setWifiOnly(on: Boolean) {
 		wifiOnly.value = on
@@ -141,6 +211,7 @@ object Uploads {
 		fun gone(j: UploadJob) = j.state == UploadJob.State.Done && j.mediaId in ready && (j.albumId to j.createdAt) !in going
 		if (_jobs.value.none(::gone)) return
 		synchronized(this) { _jobs.update { l -> l.filterNot(::gone) }; save() }
+		sweep()
 	}
 
 	/** Queues picked files for an album. The same gallery item already on its way is skipped. */
@@ -152,7 +223,7 @@ object Uploads {
 				UploadJob(
 					id = UUID.randomUUID().toString(), albumId = albumId, sourceUri = p.sourceUri.toString(), assetId = p.assetId,
 					name = p.name, mime = p.mime, size = p.size, isVideo = p.isVideo, takenAt = p.takenAt?.let(Instant::toString),
-					wifiOnly = wifi, createdAt = now,
+					wifiOnly = wifi, createdAt = now, session = session(), owner = Repo.me.value?.id.orEmpty(),
 				)
 			}
 		if (fresh.isEmpty()) return
@@ -174,6 +245,7 @@ object Uploads {
 		work.cancelUniqueWork(id)
 		synchronized(this) { _jobs.update { it.filterNot { j -> j.id == id } }; save() }
 		setSent(id, null)
+		sweep()
 		if (job.mediaId != null && job.state != UploadJob.State.Done) UploadWorker.cancelOnServer(job.mediaId)
 	}
 
@@ -183,9 +255,13 @@ object Uploads {
 		if (gone.isEmpty()) return
 		gone.forEach { work.cancelUniqueWork(it.id); setSent(it.id, null) }
 		synchronized(this) { _jobs.update { it.filterNot { j -> j.albumId == albumId } }; save() }
+		sweep()
 	}
 
-	fun clearFinished() = synchronized(this) { _jobs.update { it.filterNot { j -> j.state == UploadJob.State.Done } }; save() }
+	fun clearFinished() {
+		synchronized(this) { _jobs.update { it.filterNot { j -> j.state == UploadJob.State.Done } }; save() }
+		sweep()
+	}
 
 	/** One unique work per file; WorkManager keeps it across restarts and retries when the network returns. */
 	fun enqueue(id: String) {
@@ -195,7 +271,7 @@ object Uploads {
 			.setConstraints(Constraints.Builder().setRequiredNetworkType(if (job.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
 			.setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
 			.apply { if (!job.wifiOnly) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
-			.addTag("upload")
+			.addTag(TAG)
 			.build()
 		work.enqueueUniqueWork(id, ExistingWorkPolicy.REPLACE, req)
 	}

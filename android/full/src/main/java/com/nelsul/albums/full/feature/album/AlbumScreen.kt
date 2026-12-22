@@ -146,13 +146,25 @@ fun AlbumScreen(
 	}
 	val coverPicker = com.nelsul.albums.full.feature.people.rememberCoverPicker { jpeg -> changeCover { Api.setCoverPhoto(albumId, jpeg) } }
 
-	LaunchedEffect(albumId) {
-		try { Repo.loadAlbum(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
+	/** Loads, and with nothing to show for lack of a connection, tries again until it's back. */
+	suspend fun load(quiet: Boolean, shows: () -> Boolean, call: suspend () -> Unit) {
+		while (true) {
+			try {
+				call()
+				return
+			} catch (e: ApiError) {
+				if (e.isUnauthorized) return onExpired()
+				if (!shows() || !quiet) error = e.message
+				if (shows() || e.status in 1..499) return
+			}
+			kotlinx.coroutines.delay(5000)
+			// (What failed is on its way again; if it fails once more, it says so again.)
+			error = null
+		}
 	}
-	LaunchedEffect(albumId) {
-		// (With the list kept on this phone on screen, a lost connection needs no words in its place.)
-		try { Repo.openFeed(albumId) } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (Repo.feeds.value[albumId] == null) error = e.message }
-	}
+	LaunchedEffect(albumId) { load(quiet = false, { Repo.albums.value?.any { it.id == albumId } == true }) { Repo.loadAlbum(albumId) } }
+	// (With the list kept on this phone on screen, a lost connection needs no words in its place.)
+	LaunchedEffect(albumId) { load(quiet = true, { Repo.feeds.value[albumId] != null }) { Repo.openFeed(albumId) } }
 	// This phone's finished uploads that the album now shows ready: their rows can go.
 	fun forgetArrived() = Repo.feeds.value[albumId]?.let { f -> Uploads.forgetArrived(f.filter { !it.isPending }.mapTo(HashSet()) { it.id }) }
 	// Files that arrive while the album is open (the ones before are in the feed it loads when it opens).
@@ -208,7 +220,10 @@ fun AlbumScreen(
 	val shown = if (day == null) all else grouped[day].orEmpty()
 	val feedById = remember(all) { all.associateBy { it.id } }
 	// This phone's own files on their way show from the local picture until the album has them sharp.
-	val mine = jobs.filter { j -> j.albumId == albumId && (j.state != UploadJob.State.Done || feedById[j.mediaId]?.isPending != false) }
+	val allMine = jobs.filter { j -> j.albumId == albumId && (j.state != UploadJob.State.Done || feedById[j.mediaId]?.isPending != false) }
+	// "Tudo" counts what the grid shows: the album's photos and this phone's on their way, each once.
+	val total = allMine.size + allMine.mapNotNullTo(HashSet()) { it.mediaId }.let { ids -> all.count { it.id !in ids } }
+	val mine = allMine
 		// Without a capture date: the day it was picked (it was left out of every day).
 		.filter { day == null || localDay(it.takenAt ?: java.time.Instant.ofEpochMilli(it.createdAt).takeIf { _ -> it.createdAt > 0 }?.toString()) == day }
 	val localIds = mine.mapNotNull { it.mediaId }.toSet()
@@ -268,7 +283,7 @@ fun AlbumScreen(
 						// (With the grid's own gap between its items, so each piece is where the grid has it.)
 						Column(verticalArrangement = Arrangement.spacedBy(gapOf(slot.columns))) {
 							Box { Hero(album, coverOf(album, covers), p, slot.grid, onPeople, height = if (emptyHere) 260.dp else heroHeight, live = slot.live) }
-							if (isTrip) Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it } }
+							if (isTrip) Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); DayTickets(days, day, total, grouped, p) { dayAuto = false; day = it } }
 							Box { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) } }
 						}
 					},
@@ -289,7 +304,7 @@ fun AlbumScreen(
 					}
 					if (isTrip) item(span = { GridItemSpan(maxLineSpan) }, key = "days", contentType = "days") {
 						// A trip's printed paper behind its days and title.
-						Box(slot.still()) { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); DayTickets(days, day, all.size, grouped, p) { dayAuto = false; day = it } }
+						Box(slot.still()) { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); DayTickets(days, day, total, grouped, p) { dayAuto = false; day = it } }
 					}
 					item(span = { GridItemSpan(maxLineSpan) }, key = "head", contentType = "head") {
 						Box(slot.still()) { if (p.dotted) com.nelsul.albums.full.ui.PageDots(Modifier.matchParentSize()); SectionHeader(day, items.size + mine.size, feed != null, selection, p, levelShown) { zoom.move(it) } }

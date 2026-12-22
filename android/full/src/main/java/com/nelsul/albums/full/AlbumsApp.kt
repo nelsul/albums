@@ -100,6 +100,8 @@ fun AlbumsApp(entry: Entry? = null, onEntryUsed: () -> Unit = {}) {
 	val scope = rememberCoroutineScope()
 	val signOut: () -> Unit = {
 		scope.launch {
+			// Before the session ends: what was on its way stops here, or the next person would send it as theirs.
+			com.nelsul.albums.core.upload.Uploads.signOut()
 			Accounts.logout()
 			Repo.clear()
 			// The next person on this phone doesn't find this one's photos on it.

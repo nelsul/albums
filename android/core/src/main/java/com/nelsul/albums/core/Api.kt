@@ -127,6 +127,10 @@ object Api {
 	suspend fun homeFeed(before: String? = null, limit: Int = 30): Feed = get("/api/feed", mapOf("before" to before, "limit" to limit.toString()))
 	suspend fun media(id: String): Media = get("/api/media/$id")
 	suspend fun deleteMedia(id: String) = delete("/api/media/$id")
+	@Serializable private data class Caption(val caption: String)
+	/** Only whoever sent it; up to 2000 characters. */
+	suspend fun setCaption(id: String, caption: String): Media = Http.json.decodeFromString(
+		Http.execute(Http.request(base, "PATCH", "/api/media/$id", body = Http.jsonBody(Caption(caption)))))
 
 	@Serializable private data class Unread(val unread: Int = 0)
 	@Serializable private data class CoverMedia(@SerialName("media_id") val mediaId: String)

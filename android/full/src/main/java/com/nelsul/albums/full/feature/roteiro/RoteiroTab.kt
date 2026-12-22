@@ -83,6 +83,7 @@ import com.nelsul.albums.full.ui.MediaImage
 import com.nelsul.albums.full.ui.Stickers
 import com.nelsul.albums.full.ui.TactileCircle
 import com.nelsul.albums.full.ui.Type
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -126,7 +127,16 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 	suspend fun load() {
 		try { roteiro = Api.roteiro(albumId); error = null } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else error = e.message }
 	}
-	LaunchedEffect(albumId) { load() }
+	val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+	// Opened without the network: it loads by itself once the network is back (while the screen is in front).
+	LaunchedEffect(albumId) {
+		load()
+		while (roteiro == null) {
+			kotlinx.coroutines.delay(5000)
+			lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+			load()
+		}
+	}
 
 	val r = roteiro
 	val stops = if (r != null && d != null && !showingPlaces) r.stops(d) else emptyList()
@@ -190,7 +200,7 @@ fun RoteiroTab(album: Album, p: AlbumPalette, day: LocalDate?, onDay: (LocalDate
 						if (!id.startsWith("stay-")) { openPlace = id; openStop = stops.firstOrNull { it.placeId == id }?.id } else stays = true
 					}
 					else Box(Modifier.fillMaxSize().background(p.surface), contentAlignment = Alignment.Center) {
-						Text(if (r == null) "Carregando…" else if (showingPlaces) "Os lugares da viagem aparecem aqui." else "Os lugares do dia aparecem aqui.", style = Type.body, color = p.muted)
+						Text(if (r == null) (if (error == null) "Carregando…" else "O mapa aparece quando a conexão voltar.") else if (showingPlaces) "Os lugares da viagem aparecem aqui." else "Os lugares do dia aparecem aqui.", style = Type.body, color = p.muted)
 					}
 					Text("Mapa e lugares © OpenStreetMap", style = Type.small.copy(fontSize = 10.sp), color = Color(0xFF333333),
 						modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xCCFFFFFF)).padding(horizontal = 6.dp, vertical = 2.dp))

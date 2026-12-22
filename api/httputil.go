@@ -33,7 +33,14 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// serverError logs what went wrong and answers 500. A request its own app cancelled (the person left the
+// screen) is no failure: nobody reads the answer, and it filled the log with errors.
 func (a *App) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		a.log.Debug("request cancelled by the client", "path", r.URL.Path)
+		w.WriteHeader(499)
+		return
+	}
 	a.log.Error("request failed", "path", r.URL.Path, "err", err)
 	writeError(w, 500, "Algo deu errado. Tente de novo.")
 }

@@ -18,13 +18,19 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +46,7 @@ import coil3.compose.AsyncImage
 import com.nelsul.albums.core.upload.UploadJob
 import com.nelsul.albums.core.upload.Uploads
 import com.nelsul.albums.core.Repo
+import com.nelsul.albums.full.ui.AppColors
 import com.nelsul.albums.full.ui.Icons
 import com.nelsul.albums.full.ui.StickerColor
 import com.nelsul.albums.full.ui.Stickers
@@ -66,6 +73,8 @@ fun UploadScreen(albumId: String, onBack: () -> Unit) {
 	}
 	val done = mine.sumOf(::bytesDone)
 	val active = mine.count { it.active }
+	val failed = mine.count { it.state == UploadJob.State.Failed }
+	var cancelling by remember { mutableStateOf<UploadJob?>(null) }
 	val p = paletteOf(album?.albumKind ?: com.nelsul.albums.core.AlbumKind.Trip)
 
 	Box(Modifier.fillMaxSize().background(p.bg)) {
@@ -81,6 +90,8 @@ fun UploadScreen(albumId: String, onBack: () -> Unit) {
 							when {
 								active > 0 -> "Enviando $active ${if (active == 1) "arquivo" else "arquivos"}"
 								mine.isEmpty() -> "Nada sendo enviado"
+								failed == 1 -> "1 envio com erro"
+								failed > 1 -> "$failed envios com erro"
 								else -> "Tudo enviado"
 							},
 							style = Type.title.copy(fontSize = 22.sp), color = p.text,
@@ -99,10 +110,10 @@ fun UploadScreen(albumId: String, onBack: () -> Unit) {
 					Text("Continua mesmo se você fechar o app.", style = Type.small.copy(fontWeight = FontWeight.Normal), color = p.muted, modifier = Modifier.padding(top = 10.dp))
 				}
 			}
-			items(mine, key = { it.id }) { j -> JobRow(j, bytesDone(j), p) }
+			items(mine, key = { it.id }) { j -> JobRow(j, bytesDone(j), p) { cancelling = j } }
 			item {
 				Row(
-					Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.tile).clickable(role = Role.Switch) { Uploads.setWifiOnly(!wifiOnly) }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+					Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.tile).toggleable(wifiOnly, role = Role.Switch) { Uploads.setWifiOnly(it) }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
 					verticalAlignment = Alignment.CenterVertically,
 				) {
 					Column(Modifier.weight(1f)) {
@@ -117,10 +128,20 @@ fun UploadScreen(albumId: String, onBack: () -> Unit) {
 			TactileButton("Voltar para o álbum", { Uploads.clearFinished(); onBack() }, Modifier.fillMaxWidth(), fill = p.accent, edge = p.accentEdge, ink = p.accentInk)
 		}
 	}
+	// (Sent while the question was open: nothing left to cancel.)
+	cancelling?.takeIf { c -> mine.any { it.id == c.id && it.state != UploadJob.State.Done } }?.let { j ->
+		AlertDialog(
+			onDismissRequest = { cancelling = null },
+			title = { Text("Cancelar este envio?") },
+			text = { Text("${if (j.isVideo) "O vídeo" else "A foto"} não vai para o álbum. O arquivo continua no seu celular.") },
+			confirmButton = { TextButton({ Uploads.cancel(j.id); cancelling = null }) { Text("Cancelar envio", color = AppColors.error) } },
+			dismissButton = { TextButton({ cancelling = null }) { Text("Voltar") } },
+		)
+	}
 }
 
 @Composable
-private fun JobRow(j: UploadJob, done: Long, p: AlbumPalette) {
+private fun JobRow(j: UploadJob, done: Long, p: AlbumPalette, onCancel: () -> Unit) {
 	val (label, color) = when (j.state) {
 		UploadJob.State.Done -> "Pronto" to Stickers.mint
 		UploadJob.State.Failed -> "Erro" to Stickers.peach
@@ -141,6 +162,9 @@ private fun JobRow(j: UploadJob, done: Long, p: AlbumPalette) {
 					Icon(Icons.retry, "Tentar de novo", Modifier.size(20.dp), tint = p.text)
 				}
 			} else Text(label, style = Type.small.copy(fontWeight = FontWeight.ExtraBold), color = color.ink, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(color.fill).padding(horizontal = 9.dp, vertical = 5.dp))
+			if (j.state != UploadJob.State.Done) Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Cancelar envio", onClick = onCancel), contentAlignment = Alignment.Center) {
+				Icon(Icons.close, "Cancelar envio", Modifier.size(18.dp), tint = p.muted)
+			}
 		}
 	}
 }

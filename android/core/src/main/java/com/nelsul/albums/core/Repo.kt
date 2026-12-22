@@ -147,7 +147,7 @@ object Repo {
 		albums.value = list
 		// Photos kept of an album the person left (or of another account's) go.
 		KeptPhotos.pruneAlbums(list.mapTo(HashSet()) { it.id })
-		meJob.await()?.let { if (same(session)) me.value = it }
+		meJob.await()?.let { if (same(session)) { me.value = it; com.nelsul.albums.core.upload.Uploads.claim(it.id) } }
 		launch { runCatching { Api.unreadNotifications() }.getOrNull()?.let { if (same(session)) unread.value = it } }
 		// Automatic covers come with each album; only an older server needs one small request per album.
 		list.filter { it.autoCoverUrl == null && it.id !in covers.value && it.coverUrl.isEmpty() }.map { a ->
@@ -158,8 +158,20 @@ object Repo {
 	}
 
 	suspend fun loadAlbum(id: String): Album {
+		val session = TokenStore.token
 		val a = Api.album(id)
-		albums.update { list -> list?.let { l -> if (l.any { it.id == id }) l.map { if (it.id == id) a else it } else listOf(a) + l } }
+		// Opened by a link or a notification right after signing in, before the home loaded: the list comes with
+		// it (the album is shown from the list, and without one it stayed on "Carregando…").
+		if (albums.value == null) {
+			val list = Api.albums()
+			if (same(session)) albums.compareAndSet(null, list)
+		}
+		// And who I am: what I may do with my own photos (the caption, deleting) depends on it.
+		if (me.value == null) try {
+			val mine = Api.me()
+			if (same(session)) { me.value = mine; com.nelsul.albums.core.upload.Uploads.claim(mine.id) }
+		} catch (e: ApiError) { if (e.isUnauthorized) throw e }
+		if (same(session)) albums.update { list -> list?.let { l -> if (l.any { it.id == id }) l.map { if (it.id == id) a else it } else listOf(a) + l } }
 		return a
 	}
 

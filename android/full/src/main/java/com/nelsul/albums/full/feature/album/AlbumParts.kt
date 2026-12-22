@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -332,6 +333,10 @@ internal fun Tile(m: Media, p: AlbumPalette, columns: Int, tilePx: Int, chosen: 
 				.background(p.tile)
 				.then(if (chosen || picked == true) Modifier.border(3.dp, p.pick) else Modifier)
 				.graphicsLayer { alpha = if (picked != null && !m.canSave) 0.4f else 1f }
+				.semantics {
+					contentDescription = "${if (m.isVideo) "Vídeo" else "Foto"} de ${m.uploader.name.ifEmpty { "alguém" }}, ${m.whenText}"
+					if (picked != null) toggleableState = androidx.compose.ui.state.ToggleableState(picked)
+				}
 				.combinedClickable(
 					role = if (picked != null) Role.Checkbox else Role.Image,
 					onClickLabel = if (picked != null) (if (picked) "Desmarcar" else "Escolher") else "Abrir",

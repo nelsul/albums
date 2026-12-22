@@ -244,7 +244,12 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 					},
 					dismissButton = { TextButton(colors = words, onClick = { picking = false }) { Text("Cancelar") } },
 				) {
-					DateRangePicker(
+					// Again in here: a dialog is a window of its own and starts from the phone's language ("Today, segunda-feira").
+					androidx.compose.runtime.CompositionLocalProvider(
+						androidx.compose.ui.platform.LocalConfiguration provides conf,
+						androidx.compose.ui.platform.LocalContext provides ptCtx,
+						androidx.compose.ui.platform.LocalResources provides ptCtx.resources,
+					) { DateRangePicker(
 						state, Modifier.height(480.dp),
 						colors = DatePickerDefaults.colors(todayContentColor = p.accentText, todayDateBorderColor = p.accentText),
 						title = { Text("Datas", Modifier.padding(start = 24.dp, top = 16.dp)) },
@@ -254,7 +259,7 @@ fun AlbumFormScreen(editing: Album? = null, onBack: () -> Unit, onDone: (String)
 								Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
 						},
 						showModeToggle = false,
-					)
+					) }
 				}
 			}
 		}
