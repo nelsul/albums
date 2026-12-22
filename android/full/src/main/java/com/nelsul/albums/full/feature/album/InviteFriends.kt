@@ -66,6 +66,8 @@ fun InviteFriendsSheet(
 	var sent by remember { mutableStateOf(emptySet<String>()) }
 	var error by remember { mutableStateOf<String?>(null) }
 	val scope = rememberCoroutineScope()
+	// Back closes the invites, not the album's people behind them.
+	androidx.activity.compose.BackHandler(onBack = onClose)
 	LaunchedEffect(Unit) {
 		try { Repo.loadPeople() } catch (e: ApiError) { if (e.isUnauthorized) onExpired() else if (friends == null) error = e.message }
 	}

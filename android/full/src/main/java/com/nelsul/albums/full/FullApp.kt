@@ -14,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -31,7 +30,11 @@ class FullApp : Application(), SingletonImageLoader.Factory {
 		LiveUpload.start(this, scope)
 		// When the albums load: the widget's trip and the launcher's shortcuts follow.
 		scope.launch {
-			Repo.albums.filterNotNull().debounce(1500).collect { list ->
+			Repo.albums.debounce(1500).collect { loaded ->
+				// Signed out: the last person's trip leaves the widget and the shortcuts too. (Without a list yet but
+				// signed in, they stay as they are until it loads.)
+				if (loaded == null && TokenStore.token != null) return@collect
+				val list = loaded.orEmpty()
 				val now = list.firstOrNull(Repo::happeningNow)
 				Shortcuts.update(this@FullApp, list, now)
 				runCatching { TripWidget.update(this@FullApp, list, Repo.covers.value) }

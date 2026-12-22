@@ -43,7 +43,7 @@ class TripWidget : AppWidgetProvider() {
 			val next = trips.filter { Trips.parse(it.startsOn)!!.isAfter(today) }.minByOrNull { Trips.parse(it.startsOn)!! }
 			val a = now ?: next
 			val e = prefs(ctx).edit()
-			if (a == null) e.clear().apply()
+			if (a == null) { e.clear().apply(); coverFile(ctx).delete() }
 			else {
 				val s = Trips.parse(a.startsOn)!!
 				val end = Trips.parse(a.endsOn ?: a.startsOn) ?: s

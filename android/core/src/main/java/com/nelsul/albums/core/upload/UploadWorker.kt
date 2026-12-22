@@ -17,6 +17,8 @@ import com.nelsul.albums.core.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -41,6 +43,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 	companion object {
 		const val JOB = "job"
 		private const val MAX_ATTEMPTS = 8
+		private const val EXPIRED = "Sua sessão expirou. Entre de novo e toque em “Tentar de novo”."
 		private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 		fun cancelOnServer(mediaId: String) { scope.launch { runCatching { Api.deleteMedia(mediaId) } } }
 	}
@@ -75,6 +78,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 		val id = inputData.getString(JOB) ?: return@withContext Result.failure()
 		val job = Uploads.get(id) ?: return@withContext Result.failure()
 		if (job.state == UploadJob.State.Done) return@withContext Result.success()
+		if (!Uploads.isMine(job)) return@withContext fail(id, EXPIRED)
 		// Big files: a progress notification, and Android keeps us running.
 		if (job.size > 8 * 1024 * 1024) runCatching { setForeground(foreground(0)) }
 		try {
@@ -84,14 +88,17 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 			Uploads.setSent(id, null)
 			when {
 				e.status == 0 || e.status >= 500 -> retryOrFail(id, "Conexão instável. Toque em “Tentar de novo”.")
-				e.status == 401 -> fail(id, "Sua sessão expirou. Entre de novo e toque em “Tentar de novo”.")
+				e.status == 401 -> fail(id, EXPIRED)
 				e.status == 409 -> { finished(id); Result.success() } // the server already has it
 				else -> fail(id, e.message)
 			}
 		} catch (e: IOException) {
 			Log.w("Upload", "part failed: ${e.message}")
 			Uploads.setSent(id, null)
-			retryOrFail(id, "Conexão instável. Toque em “Tentar de novo”.")
+			if (isStopped) Result.retry() else retryOrFail(id, "Conexão instável. Toque em “Tentar de novo”.")
+		} catch (e: NotMine) {
+			Uploads.setSent(id, null)
+			fail(id, EXPIRED)
 		} catch (e: SecurityException) {
 			fail(id, "O app perdeu o acesso a este arquivo. Escolha de novo.")
 		}
@@ -105,12 +112,21 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 		return Result.failure()
 	}
 
+	/** The upload was cancelled, or its person signed out, while it was on its way. */
+	private class NotMine : Exception()
+
+	/** The job as it is now, if it's still wanted and still this session's: asked before every request. */
+	private suspend fun still(id: String): UploadJob {
+		currentCoroutineContext().ensureActive()
+		return Uploads.get(id)?.takeIf(Uploads::isMine) ?: throw NotMine()
+	}
+
 	private suspend fun run(id: String) {
-		var job = Uploads.get(id)!!
+		var job = still(id)
 		if (job.mediaId == null) {
 			val started: Started = Api.post("/api/albums/${job.albumId}/media", Start(job.name, job.mime, job.size, job.takenAt))
 			Uploads.update(id) { it.copy(mediaId = started.media.id, partSize = started.partSize, partCount = started.partCount, state = UploadJob.State.Uploading) }
-			job = Uploads.get(id)!!
+			job = still(id)
 		} else Uploads.update(id) { it.copy(state = UploadJob.State.Uploading, error = null) }
 
 		// First a ~480 px preview, so the album shows the photo to everyone at once (as Apple Photos does)
@@ -127,18 +143,18 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 		val missing = (1..job.partCount).filter { it !in job.etags }
 		var urls = emptyMap<Int, String>()
 		for (n in missing) {
+			val done = still(id).etags.size * job.partSize
 			if (n !in urls) urls = Api.post<Parts, PartUrls>("/api/media/${job.mediaId}/parts", Parts(missing.filter { it >= n }.take(100)))
 				.parts.associate { it.number to it.url }
 			val start = (n - 1) * job.partSize
 			val length = minOf(job.partSize, job.size - start)
-			val done = Uploads.get(id)!!.etags.size * job.partSize
 			val etag = putPart(urls.getValue(n), Uri.parse(job.sourceUri), start, length) { bytes -> Uploads.setSent(id, minOf(job.size, done + bytes)) }
 			Uploads.update(id) { it.copy(etags = it.etags + (n to etag)) }
 			if (job.size > 8 * 1024 * 1024) runCatching { setForeground(foreground(((done + length) * 100 / job.size).toInt())) }
 		}
 
 		Uploads.update(id) { it.copy(state = UploadJob.State.Finishing) }
-		val etags = Uploads.get(id)!!.etags.toSortedMap().values.toList()
+		val etags = still(id).etags.toSortedMap().values.toList()
 		try {
 			Api.post<Complete, Media>("/api/media/${job.mediaId}/complete", Complete(etags))
 		} catch (e: ApiError) {
@@ -175,6 +191,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 					var left = length
 					var sent = 0L
 					while (left > 0) {
+						if (isStopped) throw IOException("stopped")
 						val r = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
 						if (r < 0) throw IOException("O arquivo mudou durante o envio.")
 						sink.write(buf, 0, r)

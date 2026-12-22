@@ -294,17 +294,27 @@ internal fun PlaceSheet(
 		if (uris.isEmpty()) return@rememberLauncherForActivityResult
 		busy = true
 		scope.launch {
+			var latest = place
+			var unread = 0
+			error = null
 			try {
-				var latest = place
 				for (u in uris) {
+					// One this phone can't open (a broken file, a format it doesn't know) is skipped, and said.
 					val jpeg = withContext(Dispatchers.IO) {
-						val b = AvatarImage.decode(ctx, u, 1600)
-						ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+						runCatching { AvatarImage.decode(ctx, u, 1600).let { b -> ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray() } }.getOrNull()
 					}
-					latest = Api.addPlaceImage(album.id, place.id, jpeg)
+					if (jpeg == null) unread++ else latest = Api.addPlaceImage(album.id, place.id, jpeg)
 				}
-				onChanged(latest)
-			} catch (e: ApiError) { error = e.message } finally { busy = false }
+				if (unread > 0) error = when {
+					uris.size == 1 -> "Não deu para ler essa imagem. Tente outra."
+					unread == 1 -> "Não deu para ler uma das imagens. Tente outra."
+					else -> "Não deu para ler $unread imagens. Tente outras."
+				}
+			} catch (e: ApiError) { error = e.message } finally {
+				// What did get there shows, even when a later one failed.
+				if (latest !== place) onChanged(latest)
+				busy = false
+			}
 		}
 	}
 	Sheet(p, onClose) {

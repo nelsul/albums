@@ -146,6 +146,8 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 	var likesFor by remember { mutableStateOf<String?>(null) }
 	var mapFor by remember { mutableStateOf<Media?>(null) }
 	var saving by remember { mutableStateOf<Media?>(null) }
+	var captioning by remember { mutableStateOf<Media?>(null) }
+	var caption by remember { mutableStateOf("") }
 	var burst by remember { mutableIntStateOf(0) }
 	var menu by remember { mutableStateOf(false) }
 	val scope = rememberCoroutineScope()
@@ -182,7 +184,8 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 	DisposableEffect(player) {
 		val l = object : Player.Listener {
 			override fun onRenderedFirstFrame() { rendered = true }
-			override fun onPlayerError(error: androidx.media3.common.PlaybackException) { videoFailed = true }
+			// (Null once it's tried again.)
+			override fun onPlayerErrorChanged(error: androidx.media3.common.PlaybackException?) { videoFailed = error != null }
 			override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
 				if (size.width > 0 && size.height > 0) videoAspect = size.width * size.pixelWidthHeightRatio / size.height
 			}
@@ -285,6 +288,8 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 							menu = false
 							scope.launch { try { Repo.put(Api.setCover(albumId, current.id)) } catch (e: ApiError) { error = e.message } }
 						}, leadingIcon = { Icon(Icons.image, null, tint = p.text) })
+						if (current.uploader.id == me?.id) DropdownMenuItem({ Text("Editar legenda", color = p.text) }, { menu = false; caption = current.caption; captioning = current },
+							leadingIcon = { Icon(Icons.edit, null, tint = p.text) })
 						if (canDelete) DropdownMenuItem({ Text("Apagar para todo mundo", color = AppColors.error) }, { menu = false; confirm = true },
 							leadingIcon = { Icon(Icons.trash, null, tint = AppColors.error) })
 					}
@@ -327,7 +332,7 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 					if (landscape) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) { actions() }
 					else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) { actions() }
 				}
-				if (current.isVideo && current.playUrl.isNotEmpty()) VideoControls(player, p) { touchedAt = android.os.SystemClock.uptimeMillis() }
+				if (current.isVideo && current.playUrl.isNotEmpty()) VideoControls(player, p, videoFailed) { touchedAt = android.os.SystemClock.uptimeMillis() }
 			}
 		}
 		LaunchedEffect(current.id, chrome, touchedAt) {
@@ -361,6 +366,28 @@ fun PhotoScreen(albumId: String, mediaId: String, day: String?, onBack: () -> Un
 	mapFor?.let { m -> ItemMap(m, p) { mapFor = null } }
 	saving?.let { m -> SaveChoice(listOf(m), onDismiss = { saving = null }) }
 
+	captioning?.let { m ->
+		AlertDialog(
+			onDismissRequest = { captioning = null },
+			title = { Text("Legenda") },
+			text = {
+				androidx.compose.material3.OutlinedTextField(caption, { caption = it.take(2000) }, Modifier.fillMaxWidth(),
+					placeholder = { Text("Escreva uma legenda") }, maxLines = 6)
+			},
+			confirmButton = {
+				TextButton(onClick = {
+					captioning = null
+					val text = caption.trim()
+					if (text != m.caption) scope.launch {
+						error = null
+						try { val saved = Api.setCaption(m.id, text); Repo.patch(albumId, m.id) { it.copy(caption = saved.caption) } } catch (e: ApiError) { error = e.message }
+					}
+				}) { Text("Salvar") }
+			},
+			dismissButton = { TextButton(onClick = { captioning = null }) { Text("Cancelar") } },
+		)
+	}
+
 	if (confirm) AlertDialog(
 		onDismissRequest = { confirm = false },
 		title = { Text("Apagar para todo mundo?") },
@@ -388,8 +415,11 @@ private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, count:
 			.combinedClickable(role = Role.Button, onClickLabel = label, onLongClick = onLong, onLongClickLabel = onLong?.let { "Ver quem curtiu" }, onClick = onClick),
 			contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(26.dp), tint = tint) }
 		// The number of likes opens who liked.
+		// (The same height with no likes yet: the first one moved the heart up, and a second tap in the same
+		// place opened the list.)
 		if (count != null) Text(count, style = Type.small.copy(fontWeight = FontWeight.Bold), color = Color.White,
-			modifier = if (onCount != null) Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Ver quem curtiu", onClick = onCount).wrapContentSize() else Modifier)
+			modifier = if (onLong != null) Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).clip(CircleShape)
+				.then(if (onCount != null) Modifier.clickable(role = Role.Button, onClickLabel = "Ver quem curtiu", onClick = onCount) else Modifier).wrapContentSize() else Modifier)
 	}
 }
 
@@ -398,7 +428,7 @@ private fun Int.formatted(): String = java.text.NumberFormat.getIntegerInstance(
 
 /** Play and pause, the sound, and where the video is, which can be dragged. */
 @Composable
-private fun VideoControls(player: ExoPlayer, p: AlbumPalette, onTouch: () -> Unit) {
+private fun VideoControls(player: ExoPlayer, p: AlbumPalette, failed: Boolean, onTouch: () -> Unit) {
 	val ctx = LocalContext.current
 	var playing by remember { mutableStateOf(player.isPlaying) }
 	var muted by remember { mutableStateOf(player.volume == 0f) }
@@ -414,7 +444,6 @@ private fun VideoControls(player: ExoPlayer, p: AlbumPalette, onTouch: () -> Uni
 	}
 	Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
 		// A video that failed: the same button tries again.
-		val failed = player.playerError != null
 		Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (failed) "Tentar de novo" else if (playing) "Pausar" else "Tocar") {
 			if (failed) { player.prepare(); player.play() } else if (player.playWhenReady) player.pause() else player.play()
 			playing = player.playWhenReady; onTouch()
@@ -493,7 +522,8 @@ private class PageZoom {
 /**
  * Two fingers zoom and move the page; one finger moves it once it's zoomed. At its normal size a
  * one-finger drag is left alone (the pager takes it: the next photo); zoomed, every drag is the
- * picture's, as on iOS: back to its size first, then the next photo.
+ * picture's, as on iOS: back to its size first, then the next photo. A sideways drag does nothing, but
+ * it's taken here, or it would end as a tap and hide the buttons.
  */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.zoomGestures(zoom: PageZoom, onZoomed: () -> Unit, onRelease: () -> Unit) {
 	awaitEachGesture {
@@ -501,6 +531,9 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.zoomGest
 		// Left barely zoomed by a gesture that was cut short (a call coming in): its size again, or one
 		// finger couldn't change photos.
 		if (zoom.scale < 1.05f) zoom.reset()
+		var moved = androidx.compose.ui.geometry.Offset.Zero
+		/** Which way the drag went, once it went far enough to tell. */
+		var sideways: Boolean? = null
 		try {
 			do {
 				val event = awaitPointerEvent()
@@ -513,6 +546,10 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.zoomGest
 						if (zoom.scale > 1.01f) onZoomed()
 						event.changes.forEach { if (it.positionChanged()) it.consume() }
 					}
+				} else if (pressed == 1) {
+					moved += event.calculatePan()
+					if (sideways == null && moved.getDistance() > viewConfiguration.touchSlop) sideways = kotlin.math.abs(moved.x) > kotlin.math.abs(moved.y)
+					if (sideways == true) event.changes.forEach { if (it.positionChanged()) it.consume() }
 				}
 			} while (event.changes.any { it.pressed })
 		} finally {

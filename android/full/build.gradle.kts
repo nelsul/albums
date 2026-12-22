@@ -23,8 +23,8 @@ android {
 		// Live Updates in 16) is used where it's there, with what older ones show instead.
 		minSdk = 30
 		targetSdk = 37
-		versionCode = 7
-		versionName = "0.2.3"
+		versionCode = 8
+		versionName = "0.2.4"
 		// 64-bit and 32-bit ARM (cheap Android 11 phones are often 32-bit). MapLibre's native code is most
 		// of the app, so the emulator's x86_64 goes only in debug builds.
 		ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
